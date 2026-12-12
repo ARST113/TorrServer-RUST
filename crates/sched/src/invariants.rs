@@ -287,12 +287,12 @@ impl Scheduler {
     /// route that wants it holds it back:
     /// - the critical push, for every active reader with the piece in its critical
     ///   range: no work for a snubbed peer or an unsampled one at its critical cap,
-    ///   the slow rule at that reader's deadline for the block, and memory admission
-    ///   for critical work;
+    ///   the slow rule at that reader's slow-rule deadline for the block
+    ///   (`Reader::slow_dl_secs`), and memory admission for critical work;
     /// - the class fill, for every open reader with the piece in its urgent,
     ///   readahead or index ranges: the slow rule for the whole piece at that
-    ///   reader's deadline for the piece start, and memory admission for normal
-    ///   work.
+    ///   reader's slow-rule deadline for the piece start, and memory admission for
+    ///   normal work.
     ///
     /// Mixing the two (judging one reader by another's rule) reports a peer the
     /// fill held back on purpose. The copy limit and I7 hold on every route.
@@ -331,7 +331,7 @@ impl Scheduler {
                         || r.ranges[RA].contains(&pu)
                         || r.index.iter().any(|rg| rg.contains(&pu)))
             })
-            .any(|r| !self.slow_skip(s, p, r.deadline_secs(start, &self.cfg), true));
+            .any(|r| !self.slow_skip(s, p, r.slow_dl_secs(start, &self.cfg), true));
         if !crit_route && !class_route {
             return Ok(());
         }
@@ -372,8 +372,7 @@ impl Scheduler {
             let by_class = class_route && !unreservable;
             let by_crit = !by_class && crit_route && !(unreservable && crit_full) && {
                 let off = self.lay.offset(g);
-                crit_readers()
-                    .any(|r| !self.slow_skip(s, p, r.deadline_secs(off, &self.cfg), false))
+                crit_readers().any(|r| !self.slow_skip(s, p, r.slow_dl_secs(off, &self.cfg), false))
             };
             if !by_class && !by_crit {
                 continue;

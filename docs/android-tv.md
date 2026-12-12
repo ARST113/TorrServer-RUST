@@ -68,6 +68,8 @@ Open a torrent and hold **OK** on a file, or press the remote's **Menu** key whi
 
 The app's **Phone** button shows the console's network address, a one-time pairing code such as `XXXX-XXXX`, and a QR code with both. Scan the code with a phone on the same network to open the console already signed in, or open the address in any browser there and type the code under **Or a pairing code**. A code signs in one browser, within five minutes; **New code** makes another. Changes made in the browser appear on the TV within about 5 seconds.
 
+On Android 17 and later, Android asks at launch to allow Seedpipe **Nearby devices** (local network access). Allow it: without it no phone or other device on the network reaches the console, the API, DLNA or LSD, and peers on the LAN are unreachable; playback on the TV and peers on the internet still work. If you declined, allow it in Android's **Settings > Apps > Seedpipe > Permissions**.
+
 The console uses plain HTTP, so use it only on a network you trust. To guard against DNS rebinding, it accepts only requests addressed to an IP literal, so over a VPN such as Tailscale use the shown address with the TV's VPN IP (`<tv-ip>`) rather than its DNS name. Rejected sign-ins are limited to about one per second.
 
 The management token (also of the form `XXXX-XXXX`) is the API credential. The **Phone** screen shows it only with **Control from network** or **Web apps** on (see [Settings](#settings)). Unless **Control from network** is on, the REST API under `/api/v1`, and the token on playback routes, are accepted only from the TV itself; the one exception is `GET /metrics` with `Authorization: Bearer <token>`, so a Prometheus server on the LAN can scrape it.
@@ -78,7 +80,7 @@ The management token (also of the form `XXXX-XXXX`) is the API credential. The *
 
 **Playback.** **Video player** and **Buffer before play**, as described in [Playing](#playing). They apply at once.
 
-**Streaming engine.** The same engine settings as the web console: **Memory cache for video**, **Peers per torrent**, **BitTorrent port**, **Stall timeout**, **DHT peer discovery**, **UPnP port mapping** and **NAT-PMP and PCP port mapping**. The TV profile's default cache is 32 MiB. When the BitTorrent port could not be bound, its row reads **Running on** the free port used instead, with the reason below it, or **Not listening** when no port could be bound ([outbound-only mode](guide.md#outbound-only-mode)). Changes apply with **Save and restart**, which restarts the engine in place and interrupts playback for a few seconds; it does nothing when no setting changed (a port that just failed to bind does not count), and asks first while a video plays on the TV or another device. **Reset to defaults** clears the edits back to the defaults, to be saved the same way.
+**Streaming engine.** The same engine settings as the web console: **Memory cache for video**, **Grow the cache while downloading**, **Peers per torrent**, **BitTorrent port**, **Stall timeout**, **DHT peer discovery**, **UPnP port mapping** and **NAT-PMP and PCP port mapping**. The TV profile's default cache is 32 MiB. **Grow the cache while downloading** (on by default, the setting `cache_burst_mib`) lets it grow up to 128 MiB while a video downloads at full speed, so slower peers can help; the app allows that only on a TV with at least 2 GiB of RAM that Android does not call low-RAM, only while more than 1 GiB is free above Android's low-memory threshold, and gives the memory back at once when Android asks for some, then waits a minute before growing again. When the BitTorrent port could not be bound, its row reads **Running on** the free port used instead, with the reason below it, or **Not listening** when no port could be bound ([outbound-only mode](guide.md#outbound-only-mode)). Changes apply with **Save and restart**, which restarts the engine in place and interrupts playback for a few seconds; it does nothing when no setting changed (a port that just failed to bind does not count), and asks first while a video plays on the TV or another device. **Reset to defaults** clears the edits back to the defaults, to be saved the same way.
 
 **Phone and service.** Each of the first four switches asks first and restarts the engine, which interrupts playback for a few seconds; unsaved edits to the engine settings stay unsaved.
 
@@ -140,7 +142,7 @@ Uninstalling the app, or clearing its storage in Android's app settings, deletes
 
 ## Build from source
 
-Build with JDK 17, Android SDK platform 36 (the app's targetSdk, as CI uses; `SEEDPIPE_TV_PLATFORM=android-NN` compiles against another, API 33 or later) and Build Tools 37.0.0, the Android NDK, and the Rust Android targets. Set `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_NDK_HOME` for those installations.
+Build with JDK 17, Android SDK platform `android-37.2` (the newest release of the app's targetSdk 37, as CI uses; `SEEDPIPE_TV_PLATFORM=android-NN` compiles against another, API 37 or later) and Build Tools 37.0.0, the Android NDK (r30, `30.0.16248370`, as CI pins), and the Rust Android targets. Set `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_NDK_HOME` for those installations.
 
 ```bash
 rustup target add armv7-linux-androideabi aarch64-linux-android

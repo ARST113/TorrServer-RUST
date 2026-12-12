@@ -18,6 +18,12 @@ pub struct BudgetStats {
     pub critical_over_cap: u64,
     /// `release` of more slabs than were held (a scheduler accounting bug).
     pub release_underflow: u64,
+    /// Highest cap set (a cache burst raises it).
+    pub peak_cap: u32,
+    /// Cap changes, and those that put the cap below the slabs held (the cap no
+    /// longer bounded the memory in use: a burst shrink bug).
+    pub cap_changes: u64,
+    pub cap_below_held: u64,
 }
 
 /// Slab budget with a cap and an emergency headroom of one piece for
@@ -36,7 +42,10 @@ impl CountingBudget {
             cap: cap_slabs,
             emergency: emergency_slabs,
             held: 0,
-            stats: BudgetStats::default(),
+            stats: BudgetStats {
+                peak_cap: cap_slabs,
+                ..BudgetStats::default()
+            },
         }
     }
 
@@ -49,6 +58,16 @@ impl CountingBudget {
 
     pub fn cap(&self) -> u32 {
         self.cap
+    }
+    /// Change the cap, as a cache burst does. Lowering it below the slabs held is
+    /// counted ([`BudgetStats::cap_below_held`]); a correct shrink never does.
+    pub fn set_cap(&mut self, cap_slabs: u32) {
+        if cap_slabs < self.held {
+            self.stats.cap_below_held += 1;
+        }
+        self.cap = cap_slabs;
+        self.stats.cap_changes += 1;
+        self.stats.peak_cap = self.stats.peak_cap.max(cap_slabs);
     }
     pub fn emergency(&self) -> u32 {
         self.emergency
@@ -151,6 +170,19 @@ mod tests {
         assert_eq!(b.held(), 0);
         assert_eq!(b.stats().release_underflow, 1);
         assert_eq!(b.stats().released_slabs, 8);
+    }
+
+    #[test]
+    fn cap_changes_are_counted() {
+        let mut b = CountingBudget::new(8, 2);
+        assert_eq!(b.try_reserve(6, Admit::Normal), Ok(()));
+        b.set_cap(16);
+        assert_eq!(b.try_reserve(10, Admit::Normal), Ok(()));
+        b.set_cap(16);
+        b.set_cap(12);
+        assert_eq!(b.over_cap(), 4);
+        let st = b.stats();
+        assert_eq!((st.peak_cap, st.cap_changes, st.cap_below_held), (16, 3, 1));
     }
 
     #[test]

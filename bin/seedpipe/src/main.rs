@@ -594,6 +594,16 @@ enum Cmd {
         /// A bare number means bytes. The engine may raise the budget to fit four pieces.
         #[arg(long, value_name = "SIZE", default_value = "64MiB", value_parser = parse_size)]
         cache: u64,
+        /// Most the cache may grow to while the stream downloads flat out, e.g.
+        /// 256MiB, or off.
+        ///
+        /// The cache grows in steps toward this total while the player's reads
+        /// are download-bound and more readahead helps, only as far as half the
+        /// memory available beyond 1 GiB (never on a host under 2 GiB), and
+        /// shrinks back to --cache about 10 s after. A value at or under
+        /// --cache is off.
+        #[arg(long, value_name = "SIZE|off", default_value = "256MiB", value_parser = parse_burst)]
+        cache_burst: u64,
         /// Target number of connected BitTorrent peers.
         #[arg(
             long = "peer-target",
@@ -688,6 +698,15 @@ fn parse_size(s: &str) -> Result<u64, String> {
     };
     n.checked_mul(mult)
         .ok_or_else(|| format!("size too large: {s}"))
+}
+
+/// A cache burst size ([`parse_size`]), or `off` (0).
+fn parse_burst(s: &str) -> Result<u64, String> {
+    if s.trim().eq_ignore_ascii_case("off") {
+        Ok(0)
+    } else {
+        parse_size(s)
+    }
 }
 
 /// A non-negative, finite number of seconds.
@@ -1031,6 +1050,7 @@ async fn run(cmd: Cmd) -> Result<(), daemon::Failure> {
             playlist,
             listen,
             cache,
+            cache_burst,
             peers_target,
             dial_concurrency,
             sleep_after,
@@ -1056,6 +1076,7 @@ async fn run(cmd: Cmd) -> Result<(), daemon::Failure> {
             }
             let engine = Engine::start(EngineConfig {
                 cache_bytes: cache,
+                cache_burst_bytes: cache_burst,
                 peer_target: peers_target,
                 dial_concurrency,
                 sleep_after: std::time::Duration::from_secs(u64::from(sleep_after)),
@@ -1063,6 +1084,12 @@ async fn run(cmd: Cmd) -> Result<(), daemon::Failure> {
                 ..cfg
             })
             .await;
+            // The burst grows only as far as the host's memory allows, as `serve`.
+            let (burst_stop, burst_watch) = tokio::sync::watch::channel(false);
+            tokio::spawn(seedpipe::host::watch_burst_allowance(
+                engine.clone(),
+                burst_watch,
+            ));
             if !print_url {
                 eprintln!("resolving metadata...");
             }
@@ -1228,6 +1255,7 @@ async fn run(cmd: Cmd) -> Result<(), daemon::Failure> {
                 status::erase();
             }
             let _ = stop_tx.send(());
+            let _ = burst_stop.send(true);
             if let Some(mut c) = child {
                 let _ = c.start_kill();
             }
@@ -1914,6 +1942,10 @@ mod tests {
     #[test]
     fn sizes() {
         assert_eq!(parse_size("64MiB"), Ok(64 << 20));
+        assert_eq!(super::parse_burst("off"), Ok(0));
+        assert_eq!(super::parse_burst(" OFF "), Ok(0));
+        assert_eq!(super::parse_burst("256MiB"), Ok(256 << 20));
+        assert!(super::parse_burst("of").is_err());
         assert_eq!(parse_size("512MB"), Ok(512_000_000));
         assert_eq!(parse_size("1GiB"), Ok(1 << 30));
         assert_eq!(parse_size("4096"), Ok(4096));

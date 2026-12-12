@@ -421,8 +421,19 @@ fn render(engine: &Engine, profile: Option<&'static str>, out: &mut Writer) {
     );
     out.gauge(
         "seedpipe_cache_capacity_bytes",
-        "Piece cache cap in effect (raised to hold 4 pieces of the largest torrent).",
+        "Piece cache cap in effect (raised to hold 4 pieces of the largest torrent, and by the cache burst).",
         cache.cap * slab,
+    );
+    let burst = engine.burst_status();
+    out.gauge(
+        "seedpipe_cache_burst_limit_bytes",
+        "Most the piece cache cap may burst to now: the configured burst within the platform's allowance (the configured cap when off).",
+        burst.limit,
+    );
+    out.gauge(
+        "seedpipe_cache_burst_target_bytes",
+        "Piece cache cap the burst wants now (the configured cap unless a reader is download-bound).",
+        burst.target,
     );
     out.gauge(
         "seedpipe_cache_charged_bytes",

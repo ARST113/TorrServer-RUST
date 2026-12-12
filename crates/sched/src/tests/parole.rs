@@ -1467,3 +1467,105 @@ fn parole_a_taker_that_stays_loses_by_its_slot_until_it_leaves() {
     assert_eq!(lost_by(&h, 0, M_HOST), 1, "its loss went to the host");
     assert_eq!(h.s.pieces[0].outpaced.as_slice(), &[(PeerSlot(1), 1)]);
 }
+
+/// The head rescue leaves parole pieces to parole: a slow owner's unsent or
+/// on-wire blocks are neither moved nor raced (parole's own takeover may still
+/// hand the generation on), and nothing more counts against the owner: the run
+/// is command for command, counter for counter the run without the rescue.
+#[test]
+fn parole_rescue_does_not_touch_parole_pieces() {
+    let run = |on_wire: bool, rescue: u32| {
+        let cfg = SchedConfig {
+            head_rescue_pieces: rescue,
+            ..SchedConfig::default()
+        };
+        let mut h = H::new(256 * KIB as u32, 512 * MIB, 64 * MIB, cfg);
+        for s in 0..3 {
+            h.join(s, None, true);
+        }
+        h.sample(0, 5e6, ticks::ms(30));
+        h.sample(1, 5e6, ticks::ms(30));
+        h.sample(2, 0.2e6, ticks::ms(30));
+        // The head pieces failed with mixed holders: one peer each from now on.
+        for pc in &mut h.s.pieces[..8] {
+            pc.mixed_fails = 2;
+        }
+        h.unchoke(2);
+        let mut cmds = h.open(1, 0, None);
+        let head: Vec<BlockKey> = super::requests_to(&cmds, 2)
+            .into_iter()
+            .filter(|k| k.piece.0 == 0)
+            .collect();
+        assert!(!head.is_empty());
+        assert_eq!(h.s.parole_owner(0), Some(PeerSlot(2)));
+        if on_wire {
+            for &key in &head {
+                cmds.extend(h.ev(Event::Sent {
+                    peer: PeerSlot(2),
+                    key,
+                }));
+            }
+        }
+        cmds.extend(h.unchoke(0));
+        cmds.extend(h.unchoke(1));
+        cmds.extend(h.ev(Event::ReaderWaiting {
+            id: seedpipe_types::ReaderId(1),
+            piece: PieceIdx(0),
+        }));
+        for k in 1..6 {
+            h.at(h.now + ticks::ms(100 * k));
+            h.s.eta_refresh_at = 0;
+            cmds.extend(h.tick());
+        }
+        let st = h.s.stats().clone();
+        assert_eq!((st.rescue_retracts, st.rescue_dups), (0, 0));
+        let slow = h.s.peers[2].as_ref().unwrap();
+        (cmds, st, slow.timeouts_no_data, slow.strikes_sole)
+    };
+    for on_wire in [false, true] {
+        assert_eq!(run(on_wire, 2), run(on_wire, 0), "on the wire: {on_wire}");
+    }
+}
+
+/// A slow parole owner is never slow-replaceable: dropping it would throw its
+/// generation away (and its turn). The same peer without parole is.
+#[test]
+fn parole_owner_not_slow_replaceable() {
+    let slow = |parole: bool| {
+        let cfg = SchedConfig {
+            turnover_min_peers: 4,
+            ..SchedConfig::default()
+        };
+        let mut h = H::new(256 * KIB as u32, 512 * MIB, 64 * MIB, cfg);
+        for s in 0..4 {
+            h.join(s, None, true);
+        }
+        h.at(h.now + ticks::secs(20));
+        h.sample(0, 5e6, ticks::ms(30));
+        h.sample(1, 5e6, ticks::ms(30));
+        h.sample(3, 5e6, ticks::ms(30));
+        h.sample(2, 0.2e6, ticks::ms(30));
+        if parole {
+            for pc in &mut h.s.pieces[..8] {
+                pc.mixed_fails = 2;
+            }
+        }
+        h.unchoke(2);
+        h.open(1, 0, None);
+        assert_eq!(h.s.parole_owner(0).is_some(), parole);
+        h.unchoke(0);
+        h.unchoke(1);
+        h.unchoke(3);
+        h.ev(Event::ReaderWaiting {
+            id: seedpipe_types::ReaderId(1),
+            piece: PieceIdx(0),
+        });
+        for (s, rate) in [(0, 5e6), (1, 5e6), (3, 5e6), (2, 0.2e6)] {
+            h.s.peers[s].as_mut().unwrap().force_sat(rate, 5);
+        }
+        let now = h.now;
+        (h.s.slow_set(now).to_vec(), h.s.replaceable(now))
+    };
+    assert_eq!(slow(false), (vec![2], 1));
+    assert_eq!(slow(true), (vec![], 0));
+}

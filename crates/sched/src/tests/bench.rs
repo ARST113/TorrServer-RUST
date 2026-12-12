@@ -84,6 +84,7 @@ fn bench_fill_128p_4r() {
                 id: ReaderId(r as u64),
                 file: FileIdx(r as u32),
                 pos: *p,
+                end: None,
                 hints,
             },
             now,

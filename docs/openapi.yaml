@@ -1950,6 +1950,7 @@ components:
       description: Overrides of the profile defaults. Null or omitted means the default.
       properties:
         cache_mib: {type: [integer, 'null'], minimum: 16, maximum: 4096, description: 'Payload memory cache in MiB. 32-bit builds (for example armeabi-v7a TV boxes) allow at most 512, and the TV app clamps the cache to a quarter of the device''s RAM at start.'}
+        cache_burst_mib: {type: [integer, 'null'], minimum: 0, maximum: 4096, description: 'The most the cache may grow to, in MiB, while a stream reads as fast as the swarm delivers; it goes back to cache_mib about 10 s after. 0, or not above cache_mib, turns it off; else at least 16. Within half the memory free beyond 1 GiB on desktop, and the memory the TV app grants.'}
         peers: {type: [integer, 'null'], minimum: 1, maximum: 500, description: Connected peers to aim for per torrent.}
         bt_port: {type: [integer, 'null'], minimum: 0, maximum: 65535, description: BitTorrent port; 0 picks a free port at every start.}
         dht: {type: [boolean, 'null'], description: DHT peer discovery.}
@@ -1998,7 +1999,7 @@ components:
         locked:
           type: array
           description: Fields fixed by launch options; saved values for them are ignored.
-          items: {type: string, enum: [cache_mib, peers, bt_port, dht, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib, update_check]}
+          items: {type: string, enum: [cache_mib, cache_burst_mib, peers, bt_port, dht, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib, update_check]}
         persisted: {type: boolean, description: Whether settings can be saved (persistence is on).}
         restart_supported: {type: boolean, description: Whether POST /api/v1/restart works on this host.}
         restart_required: {type: boolean, description: Whether the next start would run with different settings. A bt_port this start failed to bind does not count; see bt_port_error.}
@@ -2079,7 +2080,10 @@ components:
         torrents: {$ref: '#/components/schemas/Count'}
         cache:
           type: object
-          required: [configured_bytes, budget_bytes, charged_bytes, live_bytes, hot_free_bytes, orphan_bytes, cross_torrent_evictions]
+          required: [configured_bytes, budget_bytes, charged_bytes, live_bytes, hot_free_bytes, orphan_bytes, cross_torrent_evictions, burst]
+          properties:
+            budget_bytes: {$ref: '#/components/schemas/Count', description: 'The cap in effect: configured_bytes, raised for large pieces, or grown by the burst.'}
+            burst: {$ref: '#/components/schemas/CacheBurst'}
           additionalProperties: {$ref: '#/components/schemas/Count'}
         streams:
           type: object
@@ -2157,6 +2161,21 @@ components:
             pieces_total: {$ref: '#/components/schemas/Count'}
             pieces_verified_resident: {const: 0}
         streams: {type: array, maxItems: 0}
+    CacheBurstState:
+      type: string
+      enum: ['off', idle, active, shrinking]
+      description: 'off: no burst (not configured, or no memory allowance); idle: at the configured cap; active: grown while a stream reads as fast as the swarm delivers; shrinking: going back, dropping pieces already read.'
+    CacheBurst:
+      type: object
+      description: 'The cache burst: one budget above the configured cache, shared by every torrent (DESIGN.md §6.4).'
+      required: [state, base_bytes, target_bytes, limit_bytes, max_bytes, allowance_bytes]
+      properties:
+        state: {$ref: '#/components/schemas/CacheBurstState'}
+        base_bytes: {$ref: '#/components/schemas/Count', description: 'The cap without the burst: the configured cache, raised for large pieces.'}
+        target_bytes: {$ref: '#/components/schemas/Count', description: The cap the burst is heading for.}
+        limit_bytes: {$ref: '#/components/schemas/Count', description: 'The most it may grow to now: the configured burst within base plus the allowance.'}
+        max_bytes: {$ref: '#/components/schemas/Count', description: The configured burst (cache_burst).}
+        allowance_bytes: {type: [integer, 'null'], minimum: 0, description: 'The memory the platform allows above the base; null for no limit.'}
     FailedTorrentStatus:
       type: object
       description: A torrent whose actor kept panicking. It serves nothing until removed and added again.
@@ -2182,7 +2201,7 @@ components:
         piece_size_bytes: {$ref: '#/components/schemas/Count'}
         peers:
           type: object
-          required: [connected, unchoked, inbound, outbound, target, dials_in_flight]
+          required: [connected, unchoked, inbound, outbound, target, dials_in_flight, dropped_slow]
           additionalProperties: {$ref: '#/components/schemas/Count'}
         transfer:
           type: object
@@ -2190,11 +2209,15 @@ components:
           additionalProperties: {$ref: '#/components/schemas/Count'}
         cache:
           type: object
-          required: [reserved_bytes, pieces_total, pieces_verified_resident, pieces_partial, hash_failures, evictions]
+          required: [reserved_bytes, pieces_total, pieces_verified_resident, pieces_partial, hash_failures, evictions, cap_bytes, burst, bound_readahead_secs]
+          properties:
+            cap_bytes: {$ref: '#/components/schemas/Count', description: 'The cap the torrent''s scheduler works with: the process-wide cache cap, burst included, as of its last turn.'}
+            burst: {$ref: '#/components/schemas/CacheBurstState'}
+            bound_readahead_secs: {type: [number, 'null'], description: 'Seconds of reading the readahead of the least-covered stream that reads as fast as the swarm delivers covers; the burst grows the cache while this is under 20. Null when no stream is download-bound.'}
           additionalProperties: {$ref: '#/components/schemas/Count'}
         requests:
           type: object
-          required: [on_wire, target_depth, timeouts]
+          required: [on_wire, target_depth, timeouts, rescue_retracts, rescue_dups]
           additionalProperties: {$ref: '#/components/schemas/Count'}
         stall_warnings: {$ref: '#/components/schemas/Count'}
         streams: {type: array, items: {$ref: '#/components/schemas/Stream'}}

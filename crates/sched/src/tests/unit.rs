@@ -1712,7 +1712,10 @@ fn download_bound_reader_reads_ahead_to_its_share() {
         "readahead {} MiB should reach the share of a 64 MiB cache",
         info.readahead_bytes >> 20
     );
-    assert!(info.readahead_bytes <= cap * 8 / 10, "R2 still bounds it");
+    assert!(
+        info.readahead_bytes <= cap * 95 / 100,
+        "R2b still bounds it"
+    );
     assert!(
         info.window < info.readahead_bytes,
         "play-rate window {}",
@@ -1728,6 +1731,141 @@ fn download_bound_reader_reads_ahead_to_its_share() {
         ra_end >= pos + 40 * MIB,
         "readahead range follows the extent"
     );
+}
+
+/// The R2b bound on the readahead extents of the open download-bound readers:
+/// `min(bulk share x cap, cap - keep_behind - 1 piece) - pinned - critical`.
+fn r2b_bound(h: &H) -> u64 {
+    let cfg = h.s.config();
+    let (cap, pl) = (h.s.cap_bytes(), h.s.lay.piece_len);
+    let keep_behind = cfg
+        .keep_behind
+        .min(((1.0 - cfg.readahead_share) * cap as f64) as u64);
+    let room = ((cap as f64 * cfg.bulk_readahead_share) as u64).min(cap - keep_behind - pl);
+    // Pins count once per file, as in `replan`; every reader here reads file 0.
+    let pinned = h.s.readers.first().map_or(0, |r| r.pinned_bytes);
+    let crit = h.s.readers.iter().filter(|r| r.active()).count() as u64
+        * (cfg.critical_bytes.div_ceil(pl) + 1)
+        * pl;
+    room - pinned - crit
+}
+
+/// One download-bound reader at `cap` under `cfg`, driven as in
+/// `download_bound_reader_reads_ahead_to_its_share`.
+fn bulk_reader(cfg: SchedConfig, cap: u64) -> H {
+    let mut h = H::new((256 * KIB) as u32, 2048 * MIB, cap, cfg);
+    h.join(0, None, true);
+    h.unchoke(0);
+    h.open(1, 0, None);
+    let mut pos = 0;
+    advance_waiting(&mut h, &mut pos, 4 * MIB, 25e6, 30);
+    assert!(h.s.readers[0].bulk, "rho ~1.2 is download-bound");
+    h
+}
+
+/// R2b: a download-bound reader's readahead extent grows past the R2 share to
+/// the bulk share, less what is kept behind it, a piece to make progress with,
+/// the pins and the critical ranges. Its window, urgent span and protection of
+/// what lies behind it are those of R2.
+#[test]
+fn bulk_readahead_r2b() {
+    let r2 = SchedConfig {
+        bulk_readahead_share: SchedConfig::default().readahead_share,
+        ..SchedConfig::default()
+    };
+    for cap in [32 * MIB, 64 * MIB] {
+        let h = bulk_reader(SchedConfig::default(), cap);
+        let r = &h.s.readers[0];
+        let bound = r2b_bound(&h);
+        assert!(
+            r.readahead <= bound,
+            "{} MiB cap: readahead {} > R2b bound {}",
+            cap >> 20,
+            r.readahead,
+            bound
+        );
+        let info = h.s.reader_info(ReaderId(1)).unwrap();
+        let old = bulk_reader(r2.clone(), cap);
+        let old_info = old.s.reader_info(ReaderId(1)).unwrap();
+        assert_eq!(info.window, old_info.window, "window keeps R2");
+        assert_eq!(info.window_secs, old_info.window_secs);
+        assert_eq!(info.urgent, old_info.urgent, "urgent span keeps R2");
+        assert_eq!(info.critical, old_info.critical);
+        assert_eq!(
+            r.prot.first().map(|x| x.start),
+            old.s.readers[0].prot.first().map(|x| x.start),
+            "what is kept behind keeps R2"
+        );
+        if cap == 64 * MIB {
+            let crit = (h.s.config().critical_bytes.div_ceil(256 * KIB) + 1) * 256 * KIB;
+            let r2 = cap * 8 / 10 - r.pinned_bytes - crit;
+            assert!(
+                r.readahead > r2,
+                "readahead {} MiB should pass the R2 share",
+                r.readahead >> 20
+            );
+        }
+    }
+}
+
+/// A reader that is not download-bound gets the same extent with or without the
+/// bulk share: R2b never applies to it.
+#[test]
+fn bulk_share_leaves_players_alone() {
+    let run = |bulk_readahead_share: f64| {
+        let cfg = SchedConfig {
+            bulk_readahead_share,
+            ..SchedConfig::default()
+        };
+        let mut h = H::new((256 * KIB) as u32, 2048 * MIB, 64 * MIB, cfg);
+        h.join(0, None, true);
+        h.unchoke(0);
+        h.open(1, 0, None);
+        let mut pos = 0;
+        // ~2.6 MB/s against a 40 MB/s download: well ahead of the swarm.
+        advance_waiting(&mut h, &mut pos, 512 * KIB, 40e6, 30);
+        assert!(!h.s.readers[0].bulk);
+        h.s.reader_info(ReaderId(1)).unwrap()
+    };
+    let (with, without) = (run(0.95), run(0.8));
+    assert_eq!(with.readahead_bytes, without.readahead_bytes);
+    assert_eq!(with.readahead, without.readahead);
+    assert_eq!(with.urgent, without.urgent);
+}
+
+/// Two download-bound readers split the bulk share: their extents together stay
+/// inside the R2b bound.
+#[test]
+fn bulk_readers_share_r2b() {
+    let pl = 256 * KIB;
+    let cap = 64 * MIB;
+    let mut h = H::simple(pl as u32, 2048 * MIB, cap);
+    h.join(0, None, true);
+    h.unchoke(0);
+    h.open(1, 0, None);
+    h.open(2, 1024 * MIB, None);
+    let mut pos = [0, 1024 * MIB];
+    for _ in 0..30 {
+        let t = h.now + ticks::ms(200);
+        h.at(t);
+        h.sample(0, 40e6, ticks::ms(50));
+        let now = h.now;
+        h.s.rate_dl.force(12e6, now);
+        for (i, pos) in pos.iter_mut().enumerate() {
+            let id = i as u64 + 1;
+            h.ev(Event::ReaderWaiting {
+                id: ReaderId(id),
+                piece: PieceIdx((*pos / pl) as u32),
+            });
+            // ~10.5 MB/s each against a 12 MB/s download: rho ~1.1.
+            *pos += 2 * MIB;
+            h.moved(id, *pos);
+        }
+    }
+    assert!(h.s.readers.iter().all(|r| r.bulk), "both download-bound");
+    let total: u64 = h.s.readers.iter().map(|r| r.readahead).sum();
+    let bound = r2b_bound(&h);
+    assert!(total <= bound, "readahead {total} > R2b bound {bound}");
 }
 
 /// A player well ahead of the swarm (rho ~16) keeps its play-rate window even
@@ -2752,6 +2890,7 @@ fn memory_and_slow_rule_hold_a_block_back_for_different_readers() {
         id: ReaderId(2),
         file: seedpipe_types::FileIdx(1),
         pos: 64 * MIB,
+        end: None,
         hints: crate::MediaHints {
             bytes_per_sec: None,
             index,
@@ -2816,6 +2955,7 @@ fn open_at(sim: &mut Sim, id: u64, file: u32, pos: u64) -> ReaderId {
         id: ReaderId(id),
         file: seedpipe_types::FileIdx(file),
         pos,
+        end: None,
         hints: Default::default(),
     });
     ReaderId(id)

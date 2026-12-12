@@ -526,6 +526,10 @@ async fn status_distinguishes_a_connected_swarm_from_ready_stream_bytes() {
     let status: serde_json::Value = serde_json::from_slice(&status.body).unwrap();
     assert_eq!(status["peers"]["connected"], 1);
     assert_eq!(status["peers"]["unchoked"], 1);
+    // Turnover and head-rescue counters (none in a one-seeder swarm).
+    assert_eq!(status["peers"]["dropped_slow"], 0);
+    assert_eq!(status["requests"]["rescue_retracts"], 0);
+    assert!(status["requests"]["rescue_dups"].is_u64());
     assert_eq!(status["streams"][0]["buffer_ready_bytes"], 0);
     assert!(status["streams"][0]["waiting_ms"].is_u64());
     assert!(

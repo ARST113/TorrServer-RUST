@@ -17,6 +17,18 @@
 //! - `waste` = dup + stale + abandoned (bytes downloaded for nothing, excluding the
 //!   unavoidable cost of corrupt peers).
 //!
+//! Throughput (fast-seeder scenarios, sampled once a second without adding events):
+//!
+//! - fast set: peers offering at least 4 times the median peer rate (empty in a
+//!   uniform swarm, where the shortfall is then 0).
+//! - `throughput_shortfall_pct` = 100 × (1 − read / (fast set's combined rate × time
+//!   since the first open)), floored at 0: how far the players fell short of what the
+//!   fast peers alone could have delivered.
+//! - `head_wait_p90_ms`: 90th percentile of reader wait episodes (from a
+//!   `ReaderWaiting` until the piece was readable, or the reader went away).
+//! - `peak_verified_ahead_mib`: the most published bytes past the piece the slowest
+//!   open reader is in, over the once-a-second samples.
+//!
 //! Seek latency: from the `ReaderOpen` at a new position until every piece covering
 //! the next `seek_unit` bytes (1 MiB, clipped at the end of the file) is published at
 //! the same time. The first open of each player is a "startup" sample and is kept
@@ -114,6 +126,9 @@ pub struct MemoryStats {
     /// Peak number of pieces in the Partial state at once.
     pub peak_partials: u32,
     pub final_held_slabs: u32,
+    /// Highest and last cap in slabs: `cap_slabs` unless a cache burst moved it.
+    pub peak_cap_slabs: u32,
+    pub final_cap_slabs: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -130,6 +145,8 @@ pub struct ReaderStats {
     pub paused_events: u64,
     /// Evictions of a piece that an open reader was positioned in.
     pub evicted_in_use: u64,
+    /// Every wait episode: (start, duration).
+    pub waits: Vec<(Tick, Tick)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -178,6 +195,52 @@ pub struct PeerReport {
     /// Times this peer was named in a `Reset` strike list.
     pub strikes: u32,
     pub disconnected: Option<DropReason>,
+    /// The upload rate the scenario gave it (bytes/s).
+    pub rate: u64,
+    /// It held every piece at the start (`Holdings::All`).
+    pub seed: bool,
+    /// When it last connected.
+    pub last_join: Option<Tick>,
+    /// Total time connected.
+    pub connected_time: Tick,
+}
+
+impl PeerReport {
+    /// Bytes sent per second connected, as a fraction of its rate.
+    pub fn utilisation(&self) -> f64 {
+        let offered = self.rate as f64 * ticks::as_secs_f64(self.connected_time);
+        if offered > 0.0 {
+            self.bytes_sent as f64 / offered
+        } else {
+            0.0
+        }
+    }
+}
+
+/// Counters of the fast-seeder machinery (turnover and head rescue), from
+/// [`crate::Driver::turnover_stats`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TurnoverStats {
+    pub slow_drops: u64,
+    pub rescue_retracts: u64,
+    pub rescue_dups: u64,
+}
+
+/// State sampled once a second (at whole seconds of virtual time).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sample {
+    pub at: Tick,
+    /// Cumulative bytes handed to players.
+    pub read: u64,
+    /// Peers connected.
+    pub connected: u32,
+    /// Published bytes past the piece the slowest open reader is in.
+    pub verified_ahead: u64,
+    /// Partial pieces in the store.
+    pub partials: u32,
+    /// The cap in slabs (it moves only with a cache burst) and the slabs held.
+    pub cap_slabs: u32,
+    pub held_slabs: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -214,6 +277,12 @@ pub struct SimReport {
     pub sched: SchedStats,
     pub budget: BudgetStats,
     pub hash_max_queue_wait: Tick,
+    pub turnover: TurnoverStats,
+    pub timeline: Vec<Sample>,
+    /// Peers dialed from the standby pool (only with a peer cap).
+    pub dials: u32,
+    /// When each peer was dropped as slow (`DropReason::Slow`).
+    pub slow_drop_times: Vec<Tick>,
 }
 
 fn pct(part: u64, whole: u64) -> f64 {
@@ -311,11 +380,17 @@ impl SimReport {
                 self.bytes.wrong_served
             ));
         }
-        let limit = self.memory.cap_slabs + self.memory.emergency_slabs;
-        if self.memory.peak_held_slabs > limit {
+        let cap = self.memory.cap_slabs.max(self.memory.peak_cap_slabs);
+        if self.memory.peak_held_slabs > cap + self.memory.emergency_slabs {
             f.push(format!(
-                "peak reservation {} slabs > cap {} + headroom",
-                self.memory.peak_held_slabs, self.memory.cap_slabs
+                "peak reservation {} slabs > cap {cap} + headroom",
+                self.memory.peak_held_slabs
+            ));
+        }
+        if self.budget.cap_below_held > 0 {
+            f.push(format!(
+                "{} cap change(s) below the slabs held",
+                self.budget.cap_below_held
             ));
         }
         if self.budget.release_underflow > 0 {
@@ -345,6 +420,101 @@ impl SimReport {
                 self.summary()
             );
         }
+    }
+
+    /// Wait episodes that started at or after `from`.
+    pub fn head_wait_stats(&self, from: Tick) -> LatencyStats {
+        LatencyStats::from_samples(
+            self.readers
+                .waits
+                .iter()
+                .filter(|w| w.0 >= from)
+                .map(|w| w.1)
+                .collect(),
+        )
+    }
+
+    /// Peers offering at least 4 times the median peer rate (none in a uniform
+    /// swarm).
+    pub fn fast_set(&self) -> impl Iterator<Item = &PeerReport> {
+        let mut rates: Vec<u64> = self.peers.iter().map(|p| p.rate).collect();
+        rates.sort_unstable();
+        let median = rates.get(rates.len() / 2).copied().unwrap_or(0);
+        self.peers
+            .iter()
+            .filter(move |p| p.rate > 0 && p.rate >= median.saturating_mul(4))
+    }
+
+    /// Combined rate of the fast set in bytes/s.
+    pub fn fast_offered(&self) -> u64 {
+        self.fast_set().map(|p| p.rate).sum()
+    }
+
+    /// Bytes/s read by players between the samples at `from` and `to` (whole
+    /// seconds, clipped to the run).
+    pub fn read_rate(&self, from: Tick, to: Tick) -> f64 {
+        let at = |t: Tick| {
+            self.timeline
+                .iter()
+                .rev()
+                .find(|s| s.at <= t)
+                .copied()
+                .unwrap_or_default()
+        };
+        let (a, b) = (at(from), at(to));
+        if b.at <= a.at {
+            return 0.0;
+        }
+        (b.read - a.read) as f64 / ticks::as_secs_f64(b.at - a.at)
+    }
+
+    /// See the module docs.
+    pub fn throughput_shortfall_pct(&self) -> f64 {
+        let Some(start) = self.seeks.first().map(|s| s.opened_at) else {
+            return 0.0;
+        };
+        let offered =
+            self.fast_offered() as f64 * ticks::as_secs_f64(self.sim_end.saturating_sub(start));
+        if offered <= 0.0 {
+            return 0.0;
+        }
+        (100.0 * (1.0 - self.bytes.read_by_players as f64 / offered)).max(0.0)
+    }
+
+    pub fn peak_verified_ahead_mib(&self) -> f64 {
+        let peak = self.timeline.iter().map(|s| s.verified_ahead).max();
+        peak.unwrap_or(0) as f64 / (1024.0 * 1024.0)
+    }
+
+    /// Most partial pieces at any whole second from `from` on (the start-up
+    /// burst, before any rate sample, excluded).
+    pub fn peak_partials_from(&self, from: Tick) -> u32 {
+        self.timeline
+            .iter()
+            .filter(|s| s.at >= from)
+            .map(|s| s.partials)
+            .max()
+            .unwrap_or(0)
+    }
+
+    pub fn peak_connected(&self) -> u32 {
+        self.timeline.iter().map(|s| s.connected).max().unwrap_or(0)
+    }
+
+    /// Lower-is-better throughput metrics for the fast-seeder golden files (kept
+    /// apart from [`Self::golden_metrics`] so older golden files stay complete).
+    pub fn throughput_metrics(&self) -> Vec<(String, f64)> {
+        vec![
+            (
+                "throughput_shortfall_pct".into(),
+                self.throughput_shortfall_pct(),
+            ),
+            ("head_wait_p90_ms".into(), ms(self.head_wait_stats(0).p90)),
+            (
+                "peak_verified_ahead_mib".into(),
+                self.peak_verified_ahead_mib(),
+            ),
+        ]
     }
 
     /// Lower-is-better metrics for golden regression files.
@@ -428,6 +598,13 @@ impl SimReport {
             m.peak_partials,
             m.final_held_slabs
         );
+        if m.peak_cap_slabs != m.cap_slabs || m.final_cap_slabs != m.cap_slabs {
+            let _ = writeln!(
+                o,
+                "   burst peak-cap={} final-cap={} cap-changes={}",
+                m.peak_cap_slabs, m.final_cap_slabs, self.budget.cap_changes
+            );
+        }
         let r = &self.readers;
         let _ = writeln!(
             o,
@@ -462,6 +639,22 @@ impl SimReport {
             c.disconnects,
             c.discovers
         );
+        if !self.timeline.is_empty() {
+            let t = &self.turnover;
+            let _ = writeln!(
+                o,
+                "   throughput fast-offered={:.1}MB/s shortfall={:.1}% head-wait p90={:.0}ms peak-verified-ahead={:.1}MiB peak-connected={} dials={} slow-drops={} rescue retract={} dup={}",
+                self.fast_offered() as f64 / 1e6,
+                self.throughput_shortfall_pct(),
+                ms(self.head_wait_stats(0).p90),
+                self.peak_verified_ahead_mib(),
+                self.peak_connected(),
+                self.dials,
+                t.slow_drops,
+                t.rescue_retracts,
+                t.rescue_dups
+            );
+        }
         for v in self.violations.iter().take(5) {
             let _ = writeln!(o, "   VIOLATION {v}");
         }
@@ -508,6 +701,11 @@ impl SimReport {
         mj.num("peak_held_slabs", m.peak_held_slabs);
         mj.num("peak_store_slabs", m.peak_store_slabs);
         mj.num("peak_partials", m.peak_partials);
+        // Only when a burst moved the cap, so reports without one stay as they were.
+        if m.peak_cap_slabs != m.cap_slabs || m.final_cap_slabs != m.cap_slabs {
+            mj.num("peak_cap_slabs", m.peak_cap_slabs);
+            mj.num("final_cap_slabs", m.final_cap_slabs);
+        }
         j.raw("memory", &mj.finish());
         let r = &self.readers;
         let mut rj = Json::obj();
@@ -531,6 +729,17 @@ impl SimReport {
         cj.num("disconnects", c.disconnects);
         cj.num("discovers", c.discovers);
         j.raw("commands", &cj.finish());
+        let t = &self.turnover;
+        let mut tj = Json::obj();
+        tj.f64("shortfall_pct", self.throughput_shortfall_pct());
+        tj.num("head_wait_p90_us", self.head_wait_stats(0).p90);
+        tj.f64("peak_verified_ahead_mib", self.peak_verified_ahead_mib());
+        tj.num("peak_connected", self.peak_connected());
+        tj.num("dials", self.dials);
+        tj.num("slow_drops", t.slow_drops);
+        tj.num("rescue_retracts", t.rescue_retracts);
+        tj.num("rescue_dups", t.rescue_dups);
+        j.raw("throughput", &tj.finish());
         j.finish()
     }
 }

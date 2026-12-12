@@ -6,7 +6,7 @@ set -euo pipefail
 
 app=$(cd "$(dirname "$0")" && pwd)
 main="$app/src/main/java/io/seedpipe/tv"
-plain=(Episodes Format I18n Links MediaTypes MemoryPressure PosterCache StreamWatch Subtitle Updates Video WatchNextPlan)
+plain=(CacheBurst Episodes Format I18n Links MediaTypes MemoryPressure PosterCache StreamWatch Subtitle Updates Video WatchNextPlan)
 java_bin=${JAVA_HOME:+$JAVA_HOME/bin/}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

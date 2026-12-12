@@ -473,6 +473,7 @@ final class I18n {
                 + " Чтобы удалить всё, очистите хранилище приложения в настройках Android.",
         "Ask every time", "Спрашивать каждый раз",
         "Memory cache for video", "Кэш видео в памяти",
+        "Grow the cache while downloading", "Наращивать кэш при загрузке",
         "Peers per torrent", "Пиров на торрент",
         "BitTorrent port", "Порт BitTorrent",
         "Stall timeout", "Тайм-аут простоя",
@@ -481,6 +482,10 @@ final class I18n {
         "UPnP port mapping", "Проброс порта через UPnP",
         "How far ahead to buffer. Larger values smooth fast connections but can slow startup on slow ones.",
         "Насколько вперёд буферизовать. Большие значения сглаживают быстрые соединения, но могут замедлить старт на медленных.",
+        "Lets the cache grow while a video downloads at full speed, only while the TV has plenty of free memory.",
+        "Кэш растёт, пока видео загружается на полной скорости, и только пока у телевизора много свободной памяти.",
+        "Up to %d MiB", "До %d MiB",
+        "Off: the memory cache is this large already", "Выкл.: кэш в памяти уже такого размера",
         "How many peers to keep connected for each torrent.", "Сколько пиров держать подключёнными для каждого торрента.",
         "The port other peers connect to. Automatic picks a free port and keeps it while it stays free.",
         "Порт, к которому подключаются другие пиры. «Автоматически» выбирает свободный порт и держит его, пока он свободен.",
@@ -589,5 +594,10 @@ final class I18n {
         "The update was cancelled.", "Обновление отменено.",
         "Android cannot install this update over this copy of Seedpipe.", "Android не может установить это обновление поверх этой копии Seedpipe.",
         "The update was not installed (%s).", "Обновление не установлено (%s).",
+        // Android 17+ local network permission
+        "Without Nearby devices access, phones and other devices on the network cannot reach Seedpipe."
+                + " Allow it in Android Settings > Apps > Seedpipe > Permissions.",
+        "Без доступа к устройствам поблизости телефоны и другие устройства в сети не смогут подключиться"
+                + " к Seedpipe. Разрешите его в настройках Android: Приложения > Seedpipe > Разрешения.",
     };
 }

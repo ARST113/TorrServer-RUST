@@ -55,6 +55,10 @@ public final class SeedpipeService extends Service {
     private String shownText = READY_TEXT;
     /** When {@link #checkMemory} last trimmed (elapsedRealtime), -1 before; worker thread only. */
     private long lastSelfTrimMs = -1;
+    /** How far the cache may grow while a stream downloads flat out, from the device's memory. */
+    private final CacheBurst burst = new CacheBurst();
+    /** The allowance the engine was last given ({@link #burstAllowanceNative}); worker thread only. */
+    private long sentAllowance;
     /**
      * Held while the service runs so that LSD (BEP 14) hears other peers' multicast announces on
      * Wi-Fi, which Android otherwise filters out, and DLNA (when on) hears TVs' SSDP searches;
@@ -104,6 +108,12 @@ public final class SeedpipeService extends Service {
      * streams are about to read; returns the bytes released (0 while stopped).
      */
     private static native long trimNative(int percent);
+    /**
+     * Lets the engine's cache grow {@code bytes} above its configured size while a stream
+     * downloads flat out ({@link CacheBurst}); 0 shrinks it back at once. Kept across restarts
+     * in place; a fresh start begins at 0.
+     */
+    private static native void burstAllowanceNative(long bytes);
     /**
      * The library's version and build, as {@code seedpipe --version} prints it without the
      * platform: "0.1.0 (3f2a9c1d0b7e 2027-01-15)", or "0.1.0" for a build without git metadata.
@@ -227,10 +237,16 @@ public final class SeedpipeService extends Service {
         trim(MemoryPressure.trimPercent(MemoryPressure.COMPLETE));
     }
 
-    /** {@link #trimNative} on the worker, once the engine runs. */
+    /**
+     * {@link #trimNative} on the worker, once the engine runs. Any trim also ends the cache burst
+     * first ({@link CacheBurst#pressure}), so the cap comes down to its configured size at once.
+     */
     private void trim(int percent) {
-        if (percent <= 0 || api == null) return;
+        if (percent <= 0) return;
+        burst.pressure(SystemClock.elapsedRealtime());
+        if (api == null) return;
         WORKER.execute(() -> {
+            sendAllowance(0);
             try {
                 long freed = trimNative(percent);
                 Log.i("Seedpipe", "Memory pressure: released " + freed + " bytes of cache");
@@ -246,7 +262,10 @@ public final class SeedpipeService extends Service {
      * ({@link MemoryPressure#lowMemoryPercent}), at most once per
      * {@link MemoryPressure#SELF_TRIM_INTERVAL_MS}. This is the only trim signal on Android 14+
      * (API 34), which no longer sends this process the trim levels that free memory; it runs on
-     * older versions too, where it adds nothing but an occasional early trim.
+     * older versions too, where it adds nothing but an occasional early trim. It also decides how
+     * far the cache may grow while a stream downloads flat out ({@link CacheBurst}): every 5 s
+     * while something streams, and the engine stops growing between checks once the allowance
+     * is used up.
      */
     private void checkMemory() {
         try {
@@ -256,11 +275,26 @@ public final class SeedpipeService extends Service {
             manager.getMemoryInfo(info);
             int percent = MemoryPressure.lowMemoryPercent(info.availMem, info.threshold);
             long now = SystemClock.elapsedRealtime();
+            if (percent > 0) burst.pressure(now);
+            sendAllowance(burst.update(now, manager.isLowRamDevice(), info.totalMem, info.availMem,
+                    info.threshold, info.lowMemory));
             if (percent <= 0 || !MemoryPressure.selfTrimDue(now, lastSelfTrimMs)) return;
             lastSelfTrimMs = now;
             trim(percent);
         } catch (RuntimeException error) {
             Log.d("Seedpipe", "Memory check failed", error);
+        }
+    }
+
+    /** {@link #burstAllowanceNative} when it changes; on the worker. */
+    private void sendAllowance(long bytes) {
+        if (bytes == sentAllowance) return;
+        try {
+            burstAllowanceNative(bytes);
+            sentAllowance = bytes;
+            Log.i("Seedpipe", "Cache burst allowance: " + (bytes >> 20) + " MiB");
+        } catch (RuntimeException | LinkageError error) {
+            Log.w("Seedpipe", "Cache burst allowance not set", error);
         }
     }
 
@@ -315,6 +349,8 @@ public final class SeedpipeService extends Service {
                 boolean dlna = preferences.getBoolean(DLNA, false);
                 String port = startNative(getFilesDir().getAbsolutePath(), token, preferences.getInt("http_port", 0),
                         webConsole, lanControl, webApps, dlna, "seedpipe on " + deviceName());
+                // A fresh start allows no burst until the next memory check sends it again.
+                sentAllowance = 0;
                 try {
                     preferences.edit().putInt("http_port", Integer.parseInt(port)).apply();
                 } catch (NumberFormatException error) {

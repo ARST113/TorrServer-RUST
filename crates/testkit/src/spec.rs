@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use rand::{Rng, RngExt};
-use seedpipe_sched::SchedConfig;
+use seedpipe_sched::{BurstConfig, SchedConfig};
 use seedpipe_types::{Tick, ticks};
 
 pub const KIB: u64 = 1024;
@@ -145,6 +145,16 @@ pub struct PeerSpec {
     pub ignores_cancel: bool,
     /// Probability that a block it sends is corrupt (its piece then fails the hash).
     pub corrupt: f64,
+    /// Known but not connected at start: with [`Scenario::peer_cap`] set, the peer
+    /// waits in the standby pool (the engine's peer book) until a slot opens or a
+    /// replacement dial goes out. Ignored without a cap.
+    pub standby: bool,
+    /// The book has a seed or fast hint for this peer (PEX seed flag, or a good
+    /// last connection), so it is dialed before unhinted standby peers. A
+    /// failed dial clears it, as the book drops an unconfirmed claim.
+    pub seed_hint: bool,
+    /// A standby peer whose dials time out (a stale address, or behind NAT).
+    pub unreachable: bool,
 }
 
 impl PeerSpec {
@@ -165,7 +175,27 @@ impl PeerSpec {
             choke: ChokePolicy::default(),
             ignores_cancel: false,
             corrupt: 0.0,
+            standby: false,
+            seed_hint: false,
+            unreachable: false,
         }
+    }
+
+    /// Start in the standby pool instead of joining at `join_at` (needs
+    /// [`Scenario::peer_cap`]).
+    pub fn standby(mut self) -> Self {
+        self.standby = true;
+        self
+    }
+    /// The book knows this peer as a seeder, so it is dialed first.
+    pub fn seed_hint(mut self) -> Self {
+        self.seed_hint = true;
+        self
+    }
+    /// Every dial to this standby peer times out.
+    pub fn unreachable(mut self) -> Self {
+        self.unreachable = true;
+        self
     }
 
     pub fn jitter(mut self, j: Jitter) -> Self {
@@ -249,6 +279,20 @@ pub struct PlaySpec {
     pub announce_bitrate: bool,
     /// After a `Fail`, re-open at the same position after this long.
     pub retry_after_fail: Option<Tick>,
+    /// Bytes each stream opened by the script reads before it closes (a
+    /// client that asked for a closed range, or that stops reading). `None`:
+    /// to the end of the file.
+    pub range: Option<u64>,
+    /// Tell the scheduler where a stream that stops before the end of the
+    /// file ends (`Event::ReaderOpen::end`), as the engine does for a closed
+    /// HTTP range. Without it the stream looks like an open range that the
+    /// client abandons.
+    pub announce_end: bool,
+    /// Back-to-back streams, as the seek bench issues them: each time a
+    /// stream has read to its end, open the next `(file offset, bytes)` after
+    /// `chain_gap`. Each is a seek sample.
+    pub chain: Vec<(u64, u64)>,
+    pub chain_gap: Tick,
 }
 
 impl PlaySpec {
@@ -261,6 +305,10 @@ impl PlaySpec {
             seek_style: SeekStyle::CloseThenOpen,
             announce_bitrate: false,
             retry_after_fail: None,
+            range: None,
+            announce_end: false,
+            chain: Vec::new(),
+            chain_gap: 0,
         }
     }
     /// Reads as fast as data arrives.
@@ -284,6 +332,19 @@ impl PlaySpec {
     }
     pub fn retry_after_fail(mut self, t: Tick) -> Self {
         self.retry_after_fail = Some(t);
+        self
+    }
+    /// Streams read `len` bytes, then close (see [`PlaySpec::range`]);
+    /// `announce` passes their end to the scheduler.
+    pub fn range(mut self, len: u64, announce: bool) -> Self {
+        self.range = Some(len);
+        self.announce_end = announce;
+        self
+    }
+    /// Back-to-back ranged streams (see [`PlaySpec::chain`]).
+    pub fn chain(mut self, streams: Vec<(u64, u64)>, gap: Tick) -> Self {
+        self.chain = streams;
+        self.chain_gap = gap;
         self
     }
 }
@@ -332,6 +393,37 @@ pub enum Action {
     Pressure {
         slabs: u32,
     },
+    /// The platform changes the cache burst's limit (total cap in bytes), as the
+    /// engine's allowance does; a lower one shrinks the cap at once. Needs
+    /// [`Scenario::burst`].
+    BurstLimit {
+        bytes: u64,
+    },
+}
+
+/// A cache burst (DESIGN §6.4) as the engine runs it: every `every` the
+/// simulator asks the scheduler for its [`seedpipe_sched::BurstDemand`], runs the
+/// [`seedpipe_sched::Burst`] policy and grows the budget's cap (with
+/// `CapChanged`), or frees evictable pieces oldest first (`Evicted`, as the
+/// engine's pool steals them) and lowers the cap no further than the slabs held.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BurstSpec {
+    /// The most the cap may reach, in bytes (the engine's configured burst
+    /// within the platform's allowance).
+    pub limit: u64,
+    pub cfg: BurstConfig,
+    /// The engine's controller period.
+    pub every: Tick,
+}
+
+impl BurstSpec {
+    pub fn new(limit: u64) -> Self {
+        Self {
+            limit,
+            cfg: BurstConfig::default(),
+            every: ticks::ms(500),
+        }
+    }
 }
 
 /// Engine-side timing knobs.
@@ -348,6 +440,20 @@ pub struct NetConfig {
     pub moved_min_interval: Tick,
     /// A reader that has not pulled bytes for this long is reported `ReaderPaused`.
     pub pause_after: Tick,
+    /// Our own download link in bytes/s, shared by every connection: blocks
+    /// queue for it in arrival order. `None`: unlimited.
+    pub downlink: Option<u64>,
+    /// Data the downlink's bottleneck buffer holds before the senders back
+    /// off (TCP fills a drop-tail buffer). 100 ms is a well-behaved link; a
+    /// 2.4 GHz Wi-Fi access point with a deep buffer holds several hundred
+    /// ms (`scenarios::wifi_downlink`). Only with `downlink`.
+    pub link_queue: Tick,
+    /// Time of its upload rate each remote peer has committed to its socket
+    /// send buffer: the first `ceil(rate * send_buffer / block)` queued
+    /// requests are past the reach of a Cancel and are sent whatever we say
+    /// (libtorrent reads requests into its send buffer ahead of the socket,
+    /// and the kernel buffer adds more). 0: only the block being sent.
+    pub send_buffer: Tick,
 }
 
 impl Default for NetConfig {
@@ -358,6 +464,9 @@ impl Default for NetConfig {
             reader_quantum: ticks::ms(10),
             moved_min_interval: ticks::ms(50),
             pause_after: ticks::secs(30),
+            downlink: None,
+            link_queue: ticks::ms(100),
+            send_buffer: 0,
         }
     }
 }
@@ -426,6 +535,18 @@ pub struct Scenario {
     pub net: NetConfig,
     pub hash: HashConfig,
     pub limits: Limits,
+    /// The engine's peer target. `None` (the default): every peer joins at its
+    /// `join_at` and nothing models the connector. With a cap, standby peers wait
+    /// in a pool and a once-a-second connection tick fills free slots, dials past
+    /// the cap while the scheduler reports replaceable peers, and trims overflow
+    /// through [`crate::Driver::turnover`].
+    pub peer_cap: Option<usize>,
+    /// Replacement dials allowed past `peer_cap` at once (the engine's
+    /// `replace_dials`); connected peers never exceed `peer_cap + replace_dials`.
+    pub replace_dials: usize,
+    /// Grow the cap above `cap_bytes` while a reader is download-bound. `None`
+    /// (the default): the cap stays at `cap_bytes`.
+    pub burst: Option<BurstSpec>,
 }
 
 impl Scenario {
@@ -445,7 +566,22 @@ impl Scenario {
             net: NetConfig::default(),
             hash: HashConfig::default(),
             limits: Limits::default(),
+            peer_cap: None,
+            replace_dials: 4,
+            burst: None,
         }
+    }
+
+    /// Burst the cap up to `limit` bytes (see [`Scenario::burst`]).
+    pub fn burst(mut self, limit: u64) -> Self {
+        self.burst = Some(BurstSpec::new(limit));
+        self
+    }
+
+    /// Cap the connected peers at `n` (see [`Scenario::peer_cap`]).
+    pub fn peer_cap(mut self, n: usize) -> Self {
+        self.peer_cap = Some(n);
+        self
     }
 
     pub fn cap(mut self, bytes: u64) -> Self {

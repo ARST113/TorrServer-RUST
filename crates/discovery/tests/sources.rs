@@ -946,3 +946,77 @@ async fn warm_peers_are_seeds_not_discoveries() {
     );
     assert!(ManualSource::new(vec![peer(7)]).seeds().is_empty());
 }
+
+#[test]
+fn candidates_prefer_fast_then_seed_hints_and_hold_demoted_peers() {
+    let now = Instant::now();
+    let mut book = PeerBook::new(64);
+    for port in 1..=40 {
+        assert!(book.add(peer(port)));
+    }
+    book.hint(peer(30), true, false);
+    book.hint(peer(20), false, true);
+    book.hint(peer(10), true, true);
+    book.demote(peer(5), Duration::from_secs(600), now);
+    let order = book.candidates(now);
+    assert_eq!(order[..3], [peer(10), peer(20), peer(30)]);
+    assert!(!order.contains(&peer(5)), "demoted: held back");
+    let rest: Vec<u16> = order[3..].iter().map(SocketAddr::port).collect();
+    let mut sorted = rest.clone();
+    sorted.sort_unstable();
+    assert_ne!(rest, sorted, "equal peers are not in address order");
+    // Once its wait is over, the demoted peer comes last, behind the failed.
+    book.record_failure(peer(6), now);
+    let later = now + Duration::from_secs(601);
+    let order = book.candidates(later);
+    assert_eq!(order[order.len() - 2..], [peer(6), peer(5)]);
+    // A good connection later lifts the demotion.
+    book.hint(peer(5), false, true);
+    assert!(
+        book.candidates(later)[..3].contains(&peer(5)),
+        "with the fast"
+    );
+    // A demoted peer is the first to make room in a full book.
+    let mut book = PeerBook::new(2);
+    assert!(book.add(peer(1)));
+    assert!(book.add(peer(2)));
+    book.demote(peer(2), Duration::from_secs(600), now);
+    assert!(book.add(peer(3)));
+    let mut all = book.candidates(later);
+    all.sort_unstable();
+    assert_eq!(all, [peer(1), peer(3)]);
+}
+
+#[test]
+fn claimed_seeds_rank_only_among_untried_peers_and_drop_out_on_failure() {
+    let now = Instant::now();
+    let mut book = PeerBook::new(64);
+    for port in 1..=20 {
+        assert!(book.add(peer(port)));
+    }
+    book.record_success(peer(1), now);
+    book.claim_seed(peer(15));
+    book.claim_seed(peer(16));
+    let order = book.candidates(now);
+    assert_eq!(order[0], peer(1), "a peer that answered before stays first");
+    let mut claimed = order[1..3].to_vec();
+    claimed.sort_unstable();
+    assert_eq!(claimed, [peer(15), peer(16)], "then the claimed seeders");
+    // A failed dial ends the claim: once its backoff is over, it waits behind
+    // the fresh addresses like any other failed peer.
+    book.record_failure(peer(15), now);
+    book.forget_good(peer(15));
+    let later = now + Duration::from_secs(120);
+    assert_eq!(*book.candidates(later).last().unwrap(), peer(15));
+    // A confirmed hint survives a close (the backoff), but not a failed dial.
+    book.hint(peer(2), true, false);
+    book.record_failure(peer(2), now);
+    assert_eq!(book.candidates(later)[0], peer(2));
+    book.forget_good(peer(2));
+    assert_ne!(book.candidates(later)[0], peer(2));
+    // A claim does not lift a slow demotion.
+    book.demote(peer(3), Duration::from_secs(600), now);
+    book.claim_seed(peer(3));
+    let after = now + Duration::from_secs(601);
+    assert_eq!(*book.candidates(after).last().unwrap(), peer(3));
+}

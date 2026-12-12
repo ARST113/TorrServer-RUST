@@ -103,6 +103,170 @@ fn cache_limit_of(mem_total: u64) -> u64 {
     (mem_total / 4).max(32 << 20)
 }
 
+/// Physical memory and, where the platform has a cheap figure for it, the
+/// memory available without swapping (MemAvailable on Linux, the available
+/// physical memory on Windows, the kernel's free-memory level on macOS), in
+/// bytes. On Linux the cgroup v2 memory limits of the process's own cgroup and
+/// its ancestors (a container's `--memory`, a systemd unit's `MemoryMax=`)
+/// bound both.
+pub fn memory() -> (Option<u64>, Option<u64>) {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let (total, available) = std::fs::read_to_string("/proc/meminfo")
+            .map_or((None, None), |info| {
+                (mem_total(&info), meminfo_bytes(&info, "MemAvailable"))
+            });
+        let own = std::fs::read_to_string("/proc/self/cgroup").ok();
+        cgroup_dirs(own.as_deref())
+            .iter()
+            .fold((total, available), |(total, available), dir| {
+                let read = |name| std::fs::read_to_string(format!("{dir}/{name}")).ok();
+                within_cgroup(
+                    total,
+                    available,
+                    read("memory.max").as_deref(),
+                    read("memory.current").as_deref(),
+                )
+            })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let total = macos::mem_size();
+        (
+            total,
+            total.zip(macos::free_percent()).map(|(t, p)| t / 100 * p),
+        )
+    }
+    #[cfg(windows)]
+    {
+        windows::memory()
+    }
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        windows
+    )))]
+    {
+        (None, None)
+    }
+}
+
+/// The cgroup v2 directories whose memory limits bind this process, its own
+/// first and then each ancestor up to the root, from the text of
+/// `/proc/self/cgroup` (the `0::/path` line). Only the root without it, or for
+/// a path outside the cgroup namespace (`..`).
+#[cfg(any(target_os = "linux", target_os = "android", test))]
+fn cgroup_dirs(own: Option<&str>) -> Vec<String> {
+    const ROOT: &str = "/sys/fs/cgroup";
+    let path = own
+        .and_then(|text| text.lines().find_map(|l| l.strip_prefix("0::")))
+        .map(str::trim)
+        .filter(|p| p.starts_with('/') && !p.split('/').any(|part| part == ".."))
+        .unwrap_or("/");
+    let mut dirs = Vec::new();
+    let mut at = path.trim_end_matches('/');
+    while !at.is_empty() {
+        dirs.push(format!("{ROOT}{at}"));
+        at = at.rsplit_once('/').map_or("", |(parent, _)| parent);
+    }
+    dirs.push(ROOT.to_owned());
+    dirs
+}
+
+/// Bound [`memory`]'s figures by a cgroup v2 limit: `max` and `current` are
+/// the text of `memory.max` ("max" when unlimited) and `memory.current`.
+#[cfg(any(target_os = "linux", target_os = "android", test))]
+fn within_cgroup(
+    total: Option<u64>,
+    available: Option<u64>,
+    max: Option<&str>,
+    current: Option<&str>,
+) -> (Option<u64>, Option<u64>) {
+    let Some(limit) = max.and_then(|m| m.trim().parse::<u64>().ok()) else {
+        return (total, available);
+    };
+    let used = current.and_then(|c| c.trim().parse::<u64>().ok());
+    let left = used.map(|u| limit.saturating_sub(u));
+    (
+        Some(total.map_or(limit, |t| t.min(limit))),
+        match (available, left) {
+            (Some(a), Some(l)) => Some(a.min(l)),
+            (a, l) => a.or(l),
+        },
+    )
+}
+
+/// Free memory kept out of the desktop cache burst's reach.
+const BURST_KEEP_FREE: u64 = 1 << 30;
+
+/// The allowance moves in steps this large, so small swings in what the host
+/// reports do not move the cap on every reading.
+const BURST_STEP: u64 = 16 << 20;
+
+/// What the desktop daemon lets the cache burst use above the configured cache
+/// ([`seedpipe_engine::Engine::set_burst_allowance`]), from [`memory`] and the
+/// `held` bytes the burst holds above the configured cache now: half of what
+/// would be available without the burst beyond 1 GiB, so that with the whole
+/// allowance in use at least 1 GiB stays available (more when there is more
+/// to spare), rounded down to 16 MiB. The burst's own memory is added back so
+/// that growing does not by itself shrink the allowance on the next reading
+/// (no flapping). An eighth of the RAM where nothing says what is available;
+/// nothing on a host under 2 GiB. `None` when the RAM cannot be read (the
+/// watcher then grants nothing). The configured burst (256 MiB by default)
+/// caps it in any case.
+pub fn burst_allowance_of(total: Option<u64>, available: Option<u64>, held: u64) -> Option<u64> {
+    let allowance = match (total, available) {
+        (Some(total), _) if total < 2 << 30 => 0,
+        (_, Some(available)) => {
+            available
+                .saturating_add(held)
+                .saturating_sub(BURST_KEEP_FREE)
+                / 2
+        }
+        (Some(total), None) => total / 8,
+        (None, None) => return None,
+    };
+    Some(allowance / BURST_STEP * BURST_STEP)
+}
+
+/// How often [`watch_burst_allowance`] measures memory.
+const BURST_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Keep `engine`'s cache burst allowance in step with the host's free memory
+/// ([`burst_allowance_of`]), at once and then every 5 s until `stop` turns
+/// true or is dropped: it grows while memory is plentiful and shrinks (the
+/// engine evicts down at once) as soon as it gets tight; memory that cannot be
+/// read allows nothing. Returns at once when the engine has no burst
+/// configured.
+pub async fn watch_burst_allowance(
+    engine: seedpipe_engine::Engine,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) {
+    let config = engine.config();
+    if config.cache_burst_bytes <= config.cache_bytes {
+        return;
+    }
+    let mut tick = tokio::time::interval(BURST_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last = None;
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {}
+            _ = stop.wait_for(|stopped| *stopped) => return,
+        }
+        let (total, available) = memory();
+        let burst = engine.burst_status();
+        let held = burst.cap.saturating_sub(burst.base);
+        // Memory that cannot be measured grants nothing.
+        let allowance = burst_allowance_of(total, available, held).unwrap_or(0);
+        if last != Some(allowance) {
+            engine.set_burst_allowance(allowance);
+            last = Some(allowance);
+        }
+    }
+}
+
 /// MemTotal in bytes from /proc/meminfo text ("MemTotal:  2048000 kB").
 fn mem_total(meminfo: &str) -> Option<u64> {
     meminfo_bytes(meminfo, "MemTotal")
@@ -225,7 +389,9 @@ fn filetime_secs(high: u32, low: u32) -> f64 {
 /// Task memory and threads from `proc_pidinfo(PROC_PIDTASKINFO)` (the kernel's
 /// task info for this process), CPU time and the resident high-water mark from
 /// `getrusage`, and physical memory from the `hw.memsize` sysctl. macOS has no
-/// cheap equivalent of MemAvailable, so that gauge stays out.
+/// cheap equivalent of MemAvailable, so that gauge stays out; the kernel's
+/// coarser free-memory percent ([`macos::free_percent`]) only sizes the cache
+/// burst ([`memory`]).
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod macos {
@@ -278,7 +444,7 @@ mod macos {
         ok.then(|| unsafe { usage.assume_init() })
     }
 
-    fn mem_size() -> Option<u64> {
+    pub(super) fn mem_size() -> Option<u64> {
         let mut bytes = 0u64;
         let mut len = size_of::<u64>();
         // SAFETY: a NUL-terminated name and an 8-byte output buffer whose size is
@@ -293,6 +459,28 @@ mod macos {
             )
         } == 0;
         (ok && len == size_of::<u64>()).then_some(bytes)
+    }
+
+    /// The percent of physical memory the kernel counts as available
+    /// (`kern.memorystatus_level`: free, inactive and purgeable pages, what
+    /// `memory_pressure` reports as "System-wide memory free percentage").
+    pub(super) fn free_percent() -> Option<u64> {
+        let mut percent: libc::c_int = 0;
+        let mut len = size_of::<libc::c_int>();
+        // SAFETY: as in `mem_size`, with a 4-byte output buffer.
+        let ok = unsafe {
+            libc::sysctlbyname(
+                c"kern.memorystatus_level".as_ptr(),
+                (&raw mut percent).cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        } == 0;
+        (ok && len == size_of::<libc::c_int>())
+            .then(|| u64::try_from(percent).ok())
+            .flatten()
+            .map(|p| p.min(100))
     }
 }
 
@@ -372,15 +560,21 @@ mod windows {
             sample.cpu_seconds = Some(kernel + user);
         }
 
+        (sample.memory_total_bytes, sample.memory_available_bytes) = memory();
+        sample
+    }
+
+    /// Physical memory and what of it is available, from `GlobalMemoryStatusEx`.
+    pub(super) fn memory() -> (Option<u64>, Option<u64>) {
         // SAFETY: all-zero is a valid MEMORYSTATUSEX (plain integers).
         let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
         status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
         // SAFETY: `status` is writable and its length field is set.
         if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
-            sample.memory_total_bytes = Some(status.ullTotalPhys);
-            sample.memory_available_bytes = Some(status.ullAvailPhys);
+            (Some(status.ullTotalPhys), Some(status.ullAvailPhys))
+        } else {
+            (None, None)
         }
-        sample
     }
 }
 
@@ -507,6 +701,79 @@ mod tests {
         let first = playback_secret(&store).expect("create secret");
         assert_eq!(first.len(), 32);
         assert_eq!(playback_secret(&store).expect("read secret"), first);
+    }
+
+    #[test]
+    fn burst_allowance_keeps_memory_free() {
+        const GIB: u64 = 1 << 30;
+        const MIB: u64 = 1 << 20;
+        // Under 2 GiB of RAM: no burst at all.
+        assert_eq!(burst_allowance_of(Some(GIB), Some(GIB / 2), 0), Some(0));
+        // Half of what is available past 1 GiB.
+        assert_eq!(
+            burst_allowance_of(Some(8 * GIB), Some(3 * GIB), 0),
+            Some(GIB)
+        );
+        assert_eq!(burst_allowance_of(Some(8 * GIB), Some(GIB / 2), 0), Some(0));
+        assert_eq!(burst_allowance_of(None, Some(5 * GIB), 0), Some(2 * GIB));
+        // Nothing says what is available: an eighth of the RAM.
+        assert_eq!(burst_allowance_of(Some(16 * GIB), None, 0), Some(2 * GIB));
+        assert_eq!(burst_allowance_of(None, None, 0), None);
+        // The burst's own memory counts as available: taking it does not
+        // shrink the allowance, and with all of it taken 1 GiB stays free.
+        let free = GIB + 400 * MIB;
+        let allowance = burst_allowance_of(Some(8 * GIB), Some(free), 0).unwrap();
+        assert_eq!(allowance, 192 * MIB, "rounded down to 16 MiB");
+        assert_eq!(
+            burst_allowance_of(Some(8 * GIB), Some(free - allowance), allowance),
+            Some(allowance)
+        );
+        assert!(free - allowance >= GIB);
+        // Memory taken by something else shrinks it at once.
+        assert_eq!(
+            burst_allowance_of(Some(8 * GIB), Some(GIB - allowance), allowance),
+            Some(0)
+        );
+        let (total, available) = memory();
+        if cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+            assert!(total.is_some_and(|t| t > 0));
+        }
+        if cfg!(any(target_os = "macos", windows)) {
+            assert!(available.is_some(), "what is available sizes the burst");
+        }
+        if let (Some(total), Some(available)) = (total, available) {
+            assert!(available <= total);
+        }
+        // A container's cgroup limit bounds both.
+        let (t, a) = (Some(16 * GIB), Some(8 * GIB));
+        assert_eq!(within_cgroup(t, a, Some("max\n"), Some("1024\n")), (t, a));
+        assert_eq!(within_cgroup(t, a, None, None), (t, a));
+        let limit = format!("{}\n", 4 * GIB);
+        let used = format!("{}\n", 3 * GIB);
+        assert_eq!(
+            within_cgroup(t, a, Some(&limit), Some(&used)),
+            (Some(4 * GIB), Some(GIB))
+        );
+        assert_eq!(
+            within_cgroup(None, None, Some(&limit), None),
+            (Some(4 * GIB), None)
+        );
+        // A systemd service's own cgroup and its ancestors, innermost first.
+        assert_eq!(
+            cgroup_dirs(Some("0::/system.slice/seedpipe.service\n")),
+            [
+                "/sys/fs/cgroup/system.slice/seedpipe.service",
+                "/sys/fs/cgroup/system.slice",
+                "/sys/fs/cgroup",
+            ]
+        );
+        assert_eq!(cgroup_dirs(Some("0::/\n")), ["/sys/fs/cgroup"]);
+        assert_eq!(cgroup_dirs(Some("0::/../x\n")), ["/sys/fs/cgroup"]);
+        assert_eq!(cgroup_dirs(None), ["/sys/fs/cgroup"]);
+        assert_eq!(
+            cgroup_dirs(Some("1:name=systemd:/a\n0::/a/b\n")),
+            ["/sys/fs/cgroup/a/b", "/sys/fs/cgroup/a", "/sys/fs/cgroup"]
+        );
     }
 
     #[test]

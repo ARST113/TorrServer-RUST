@@ -85,6 +85,7 @@ impl Daemon {
             "SEEDPIPE_STATE_DIR",
             "SEEDPIPE_TOKEN",
             "SEEDPIPE_CACHE",
+            "SEEDPIPE_CACHE_BURST",
             "SEEDPIPE_PROFILE",
         ] {
             command.env_remove(var);

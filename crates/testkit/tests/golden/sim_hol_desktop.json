@@ -1,0 +1,13 @@
+{
+  "cancelled_arrived_pct": 0.851,
+  "dup_pct": 0.842,
+  "head_wait_p90_ms": 130.000,
+  "peak_held_mib": 64.000,
+  "peak_verified_ahead_mib": 57.750,
+  "seek_max_ms": 0.000,
+  "seek_p50_ms": 0.000,
+  "seek_p90_ms": 0.000,
+  "startup_p50_ms": 1169.425,
+  "throughput_shortfall_pct": 34.182,
+  "waste_pct": 0.851
+}

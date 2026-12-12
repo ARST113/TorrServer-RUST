@@ -34,7 +34,15 @@ impl<D: Driver> Sim<'_, D> {
         let at = (self.now + ow).max(p.down_last);
         p.down_last = at;
         let conn = p.conn;
-        self.push(at, SimEv::Down { peer: i, conn, msg });
+        self.push(
+            at,
+            SimEv::Down {
+                peer: i,
+                conn,
+                msg,
+                linked: false,
+            },
+        );
     }
 
     pub(super) fn join(&mut self, i: usize) {
@@ -43,8 +51,10 @@ impl<D: Driver> Sim<'_, D> {
         }
         let n = self.geom.num_pieces() as usize;
         let now = self.now;
+        self.rep.peers[i].last_join = Some(now);
         let p = &mut self.peers[i];
         p.connected = true;
+        p.joined_at = now;
         p.conn += 1;
         p.r_choking = true;
         p.r_forced = false;
@@ -54,6 +64,7 @@ impl<D: Driver> Sim<'_, D> {
         p.r_after_block.clear();
         p.up_last = now;
         p.down_last = now;
+        p.link_hold = now;
         p.l_has = p.r_has.clone();
         p.l_choked = true;
         p.l_outbox.clear();
@@ -82,6 +93,9 @@ impl<D: Driver> Sim<'_, D> {
     /// Close the connection (both sides forget everything in flight).
     pub(super) fn drop_peer(&mut self, i: usize) {
         let p = &mut self.peers[i];
+        if p.connected {
+            self.rep.peers[i].connected_time += self.now - p.joined_at;
+        }
         p.connected = false;
         p.r_queue.clear();
         p.r_serving = None;
@@ -147,11 +161,22 @@ impl<D: Driver> Sim<'_, D> {
             }
             Up::Cancel(key) => {
                 self.rep.peers[i].cancels_received += 1;
+                let sb = self.scn.net.send_buffer;
+                let block = self.geom.block_size(key) as u64;
                 let p = &mut self.peers[i];
                 if p.spec.ignores_cancel {
                     return;
                 }
-                if let Some(at) = p.r_queue.iter().position(|k| *k == key) {
+                // Requests already in the send buffer go out whatever we say.
+                let committed = if sb == 0 {
+                    0
+                } else {
+                    let bytes = (p.r_rate as u128 * sb as u128 / ticks::secs(1) as u128) as u64;
+                    bytes.div_ceil(block.max(1)) as usize
+                };
+                if let Some(at) = p.r_queue.iter().position(|k| *k == key)
+                    && at >= committed
+                {
                     p.r_queue.remove(at);
                     self.rep.peers[i].cancels_honored += 1;
                     if self.peers[i].spec.fast {
@@ -252,7 +277,14 @@ impl<D: Driver> Sim<'_, D> {
             return;
         };
         p.r_serving = Some(key);
-        let dur = hash::duration(self.geom.block_size(key) as u64, p.r_rate);
+        let mut dur = hash::duration(self.geom.block_size(key) as u64, p.r_rate);
+        // Our downlink's queue holds at most `NetConfig::link_queue` of data:
+        // beyond it the senders slow down (TCP), each by the same delay, so
+        // the link is shared.
+        if self.scn.net.downlink.is_some() {
+            let limit = self.now + self.scn.net.link_queue;
+            dur = dur.max(self.link_free.saturating_sub(limit));
+        }
         let conn = p.conn;
         self.push(self.now + dur, SimEv::ServeDone { peer: i, conn });
     }

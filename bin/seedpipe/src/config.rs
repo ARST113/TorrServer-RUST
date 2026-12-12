@@ -281,6 +281,15 @@ fn serve_keys(profile: Profile) -> Vec<Key> {
             &crate::units::size(cfg.cache_bytes),
         ),
         key(
+            "cache_burst",
+            Some("SEEDPIPE_CACHE_BURST"),
+            &if cfg.cache_burst_bytes > cfg.cache_bytes {
+                crate::units::size(cfg.cache_burst_bytes)
+            } else {
+                "off".to_owned()
+            },
+        ),
+        key(
             "peers",
             Some("SEEDPIPE_PEERS"),
             &cfg.peer_target.to_string(),
@@ -537,7 +546,7 @@ fn text(report: &Value) -> String {
         }
     }
     out.push_str(
-        "\nSettings saved from the web console fill in cache, peers, bt_port, dht, upnp,\nnatpmp, stall_timeout, download_limit, upload_limit and update_check where no\noption, environment variable or config key sets them; `seedpipe config show\n--remote` shows a running daemon's.\n",
+        "\nSettings saved from the web console fill in cache, cache_burst, peers, bt_port,\ndht, upnp, natpmp, stall_timeout, download_limit, upload_limit and update_check\nwhere no option, environment variable or config key sets them; `seedpipe config\nshow --remote` shows a running daemon's.\n",
     );
     out
 }
@@ -573,6 +582,7 @@ fn remote_text(view: &Value, server: &reqwest::Url) -> String {
     );
     for key in [
         "cache_mib",
+        "cache_burst_mib",
         "peers",
         "bt_port",
         "dht",

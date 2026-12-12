@@ -229,6 +229,16 @@ fn daemon_text(s: &Value) -> String {
         limits["dials_per_torrent"],
         limits["http_connections"],
     );
+    // The cache burst, while it holds the cap above the configured cache.
+    let burst = &cache["burst"];
+    if let Some(state @ ("active" | "shrinking")) = burst["state"].as_str() {
+        let _ = writeln!(
+            out,
+            "  cache burst {state}: target {} of at most {}",
+            bytes(&burst["target_bytes"]),
+            bytes(&burst["limit_bytes"]),
+        );
+    }
     // A newer release, when the daemon's update check found one.
     let update = &s["update"];
     if update["available"].as_bool() == Some(true)

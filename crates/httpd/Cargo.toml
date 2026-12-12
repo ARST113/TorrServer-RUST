@@ -13,12 +13,12 @@ seedpipe-types.workspace = true
 seedpipe-wire.workspace = true
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json", "query", "multipart"] }
 datastar = { version = "=0.4.3", features = ["axum"], optional = true }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 futures.workspace = true
 hex = "0.4.3"
-hyper = { version = "1.13.0", features = ["server", "http1"] }
-hyper-util = { version = "0.1.21", features = ["tokio", "service"] }
+hyper = { version = "1.13.1", features = ["server", "http1"] }
+hyper-util = { version = "0.1.22", features = ["tokio", "service"] }
 ring = "0.17.14"
 rustls-webpki = { version = "0.103.17", default-features = false }
 tokio = { workspace = true, features = ["net", "rt", "macros", "time", "sync", "io-util"] }
@@ -44,7 +44,7 @@ tokio = { workspace = true, features = ["process", "fs"] }
 # docs/openapi.yaml is parsed, and the API docs page rendered, at build time
 # (api-docs); static assets are gzipped then. Neither ships in the binary.
 miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
-serde_json = { version = "1.0.154", optional = true }
+serde_json = { version = "1.0.157", optional = true }
 yaml_serde = { version = "0.10.7", optional = true }
 
 [features]

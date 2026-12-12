@@ -19,7 +19,7 @@ use seedpipe_types::{BLOCK_LEN, BitSet, BlockKey, Gen, Geometry, PeerSlot, Piece
 use seedpipe_wire::{
     BoxConn, Control, FastMessage, Frame, Message, PeerConnection, PeerReader, PeerWriter, Request,
     WireError,
-    extended::{ExtendedMessage, PeerExtendedMessageIds, ut_metadata::UtMetadata},
+    extended::{ExtendedMessage, PeerExtendedMessageIds, ut_metadata::UtMetadata, ut_pex::UtPex},
 };
 use tokio::{
     io::{ReadHalf, WriteHalf},
@@ -677,9 +677,7 @@ impl ReadLoop<'_> {
                         return Ok(vec![]);
                     }
                     self.last_pex = Some(now);
-                    vec![Incoming::Pex(
-                        pex.added_peers().take(50).map(|p| p.addr).collect(),
-                    )]
+                    vec![Incoming::Pex(pex_added(&pex))]
                 }
                 Message::Extended(ExtendedMessage::UtMetadata(UtMetadata::Request(piece))) => {
                     vec![Incoming::Metadata(piece)]
@@ -950,7 +948,8 @@ enum Incoming {
         port: Option<u16>,
     },
     /// Peers it named over PEX.
-    Pex(Vec<SocketAddr>),
+    /// Peers it named, each with its seed flag.
+    Pex(Vec<(SocketAddr, bool)>),
     /// A ut_metadata request for this piece.
     Metadata(u32),
 }
@@ -968,9 +967,32 @@ fn request_of(key: BlockKey, len: u32) -> Request {
     }
 }
 
+/// BEP 11 `added.f`: the peer is a seed (or upload only).
+const PEX_SEED: u8 = 0x02;
+
+/// The first 50 peers a PEX message adds, each with its seed flag.
+fn pex_added(pex: &UtPex<ByteBuf<'_>>) -> Vec<(SocketAddr, bool)> {
+    pex.added_peers()
+        .take(50)
+        .map(|p| (p.addr, p.flags & PEX_SEED != 0))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pex_seed_flag_becomes_a_seed_hint() {
+        // added: 10.0.0.1:6881 (flags 0x02, a seed) and 10.0.0.2:6881 (0x01).
+        let mut msg = b"d5:added12:".to_vec();
+        msg.extend_from_slice(&[10, 0, 0, 1, 0x1a, 0xe1, 10, 0, 0, 2, 0x1a, 0xe1]);
+        msg.extend_from_slice(b"7:added.f2:\x02\x01e");
+        let pex: UtPex<ByteBuf<'_>> = librqbit_bencode::from_bytes(&msg)
+            .unwrap_or_else(|e| panic!("a valid PEX message: {e}"));
+        let a = |last: u8| SocketAddr::from(([10, 0, 0, last], 6881));
+        assert_eq!(pex_added(&pex), [(a(1), true), (a(2), false)]);
+    }
 
     #[test]
     fn reject_of_cancelled_request_does_not_hit_the_live_one() {

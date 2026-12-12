@@ -54,6 +54,28 @@ enum Op {
     Evicted(u16),
     Cap(u8),
     Advance(u16),
+    /// Give a peer a steady rate history (index into `RATES`) and latency.
+    Rate {
+        slot: u8,
+        rate: u8,
+        lat_ms: u16,
+    },
+    /// Mark a reader download-bound (the next replan may clear it).
+    Bulk(u8),
+}
+
+/// Peer rates for `Op::Rate`, bytes/s: a trickle to a fast seeder.
+const RATES: [f64; 7] = [8e3, 1e5, 2.5e5, 1e6, 2e6, 5e6, 25e6];
+
+/// `op` plus random rate mixes and download-bound readers: the bandwidth-
+/// relative slow rule and the head rescue get to act.
+fn op_rates() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        12 => op(),
+        4 => (0u8..6, 0u8..RATES.len() as u8, 5u16..600).prop_map(|(slot, rate, lat_ms)| Op::Rate { slot, rate, lat_ms }),
+        1 => (0u8..3).prop_map(Op::Bulk),
+        2 => (0u8..3).prop_map(Op::Waiting),
+    ]
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -425,6 +447,10 @@ fn run(
                     id: ReaderId(id as u64),
                     file: FileIdx(f as u32),
                     pos,
+                    // A third of the opens are closed ranges (`range_end`).
+                    end: (frac % 3 == 0).then(|| {
+                        (pos + 1 + frac as u64 * 7919 % (span.len() / 8 + 1)).min(span.end)
+                    }),
                     hints: MediaHints::default(),
                 }
             }
@@ -472,6 +498,27 @@ fn run(
             }
             Op::Advance(ms) => {
                 now += ticks::ms(ms as u64);
+                Event::Tick
+            }
+            Op::Rate { slot, rate, lat_ms } => {
+                let Some(Some(p)) = s.peers.get_mut(slot as usize) else {
+                    continue;
+                };
+                p.force_rate(RATES[rate as usize], now);
+                p.base_lat = Some(ticks::ms(lat_ms as u64));
+                p.rtt = p.base_lat;
+                p.blocks_recv = p.blocks_recv.max(1000);
+                p.slow_start = false;
+                // Snapshots (and the slow rule with them) change only here.
+                s.eta_refresh_at = 0;
+                Event::Tick
+            }
+            Op::Bulk(id) => {
+                let Some(r) = s.readers.iter_mut().find(|r| r.id == ReaderId(id as u64)) else {
+                    continue;
+                };
+                r.bulk = true;
+                s.eta_refresh_at = 0;
                 Event::Tick
             }
         };
@@ -539,5 +586,21 @@ proptest! {
     ) {
         prop_assume!(files.iter().sum::<u64>() > 0);
         run(piece_len, files, cap_pieces, ops, true)?;
+    }
+
+    /// Random rate mixes: I4 holds with the relative slow rule (rel-slow peers
+    /// turn up in about a quarter of the cases), and the head rescue never gives
+    /// a peer a second request for a block (I7; random runs rarely reach it, the
+    /// unit tests in `fast.rs` drive it).
+    #[test]
+    fn prop_sched_store_model_rate_mix(
+        piece_len in prop_oneof![Just(16 * 1024u32), Just(64 * 1024), Just(48 * 1024)],
+        files in prop::collection::vec(prop_oneof![Just(0u64), 1u64..3_000_000], 1..3),
+        cap_pieces in 4u8..20,
+        defaults in any::<bool>(),
+        ops in prop::collection::vec(op_rates(), 20..250),
+    ) {
+        prop_assume!(files.iter().sum::<u64>() > 0);
+        run(piece_len, files, cap_pieces, ops, defaults)?;
     }
 }

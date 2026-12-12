@@ -388,6 +388,7 @@ impl Scheduler {
             if let Some(i) = pr.find(key, Some(generation)) {
                 entry = pr.remove_at(i);
             }
+            pr.sat_note(now, len, &self.cfg);
             pr.rate.add(now, len);
             pr.note_bw(now);
             pr.blocks_recv += 1;

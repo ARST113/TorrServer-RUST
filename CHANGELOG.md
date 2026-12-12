@@ -14,6 +14,115 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Added
+
+- **Cache burst.** While a stream downloads as fast as the swarm delivers,
+  the RAM cache may now grow above `--cache` so that slower peers have time to
+  finish their pieces, and it shrinks back about 10 s after the stream stops
+  downloading flat out. On desktop (`seedpipe serve` and `seedpipe stream`)
+  it grows up to 256 MiB in all, and only into half of the memory the system
+  has free beyond 1 GiB (checked every 5 s on Linux, including the memory limit
+  of a container or systemd unit, macOS and Windows; never where memory cannot
+  be read), so it shrinks again as soon as memory gets tight. The Android TV app grows it up
+  to 128 MiB in all, only on a TV with at least 2 GiB of RAM that Android does
+  not call low-RAM and only while more than 1 GiB is free above Android's
+  low-memory threshold; it gives the memory back at once when Android asks for
+  some. The burst is one budget shared by all torrents, never passes the cap
+  in effect, and shrinks by dropping pieces already read. To turn it off or
+  size it: `--cache-burst SIZE|off` on `serve` and `stream`
+  (`SEEDPIPE_CACHE_BURST`, `cache_burst` in the config file for `serve`),
+  `cache_burst_mib` in the engine settings and the web
+  console (0 is off), or **Settings > Grow the cache while downloading** on
+  the TV. `GET /api/v1/status` reports `cache.burst`, `GET
+  /api/v1/torrents/{ih}/status` reports `cache.cap_bytes`, `cache.burst` and
+  `cache.bound_readahead_secs`, `seedpipe status` shows an active burst, and
+  `/metrics` has `seedpipe_cache_burst_limit_bytes` and
+  `seedpipe_cache_burst_target_bytes`. The burst does not grow for a player
+  in a seek storm (seeking again within 5 s and 16 MiB of its last seek) nor
+  while no peer could take more requests for the pieces past the read-ahead:
+  there more memory buys nothing. A file's first stream, a player that read
+  on before seeking, a resume after the app's prebuffer and a player's start
+  after reading the file's index at its end all count at once. In the
+  simulator that holds the peak cache of a seek storm at 73 MiB instead of
+  167 MiB, with throughput on fast seeders and seek times of players that
+  seek every few seconds unchanged. Before it grew only for such streams,
+  the burst raised peak memory while streaming: with `--cache 64MiB` the median peak was
+  156 MiB on a Mac (0.7.0: 88 MiB) and 114 MiB PSS on the RT-G2 TV box (0.7.0:
+  81 MiB). Now it is 84 MiB on the Mac (178 MiB for the build before, in the
+  same runs) and 86 MiB PSS on the box (100 MiB), with sustained download
+  unchanged within noise.
+
+### Changed
+
+- Faster streams from fast seeders on swarms full of slow peers. While a
+  stream needs throughput, seedpipe now replaces peers far slower than the
+  best ones with fresh connections, dialling seeders and peers that were fast
+  before first, so the peer list fills with the fastest seeders instead of the
+  first peers to connect. Replacement slows down once enough fast seeders are
+  connected, and stays off while the download limit, or a link where every
+  peer is about as slow, is what holds the stream back. Slow peers no longer
+  hold the blocks right at the reader's position: those go to faster peers,
+  and a head block stuck on a slow peer is moved or fetched again from a
+  faster one. `GET /api/v1/torrents/{ih}/status` reports `peers.dropped_slow`,
+  `requests.rescue_retracts` and `requests.rescue_dups`. Together with the
+  95% read-ahead and the cache burst below, sustained download on the public
+  Ubuntu swarm went from 15.2 to 37.7 MiB/s on a Mac and from 7.6 to
+  11.0 MiB/s on the RT-G2 TV box (medians of cold runs; TorrServer: 52.3 and
+  10.4 MiB/s). See [docs/vs-torrserver.md](docs/vs-torrserver.md).
+- A stream that reads as fast as the swarm delivers may now read ahead into
+  95% of the cache instead of 80%, so more slow peers can finish their pieces
+  in time. The cache cap still holds.
+- Faster seeks on slow swarms. Right after a seek the first 4 MiB are spread
+  block by block over the fastest peers, a slow peer is no longer given
+  several pieces at once that it cannot finish in time, and blocks the reader
+  will soon need are moved or fetched again from faster peers when a slow one
+  holds them up. In the simulator, a player that seeks with an open range
+  (`Range: bytes=N-`, as VLC and most players do) waits about 13% less at the
+  median on a slow TV swarm (1.27 s to 1.11 s). A client that seeks with a
+  closed range (`bytes=a-b`) now gets only that range fetched, with no
+  readahead past its end, and waits about 40% less (1.27 s to 0.76 s). A
+  client that reads a file in back-to-back closed chunks keeps its full
+  readahead. Measured on the RT-G2 TV box before the read-ahead gate below,
+  the median seek went from 2.48 s to 1.95 s with open ranges (TorrServer:
+  1.28 s, still faster; the gate then brought it to 0.98 s) and from 2.44 s
+  to 1.18 s with closed ranges (TorrServer: 1.30 s); on a Mac, from 0.41 s
+  to 0.19 s (TorrServer: 0.10 s).
+- Faster open-range seeks on the Android TV app. After a player seeks with an
+  open range (`Range: bytes=N-`, as VLC, MX Player, Just Player and
+  ExoPlayer-based players do), seedpipe now fetches only the first 4 MiB past
+  the new position, and widens the read-ahead as the player reads on (fully
+  after 3 s), so the read-ahead no longer competes with the bytes the player
+  is waiting for. On a link faster than the swarm (once a torrent has
+  downloaded at more than 14 MB/s) the read-ahead stays as it was: there it
+  only added duplicate requests. A file's first request, closed ranges and players that read
+  in back-to-back chunks are unaffected. In the simulator of the RT-G2's slow
+  swarm the median open-range seek drops by 30% (1.12 s to 0.79 s; 1.27 s to
+  0.88 s with the box's Wi-Fi modelled) and a 4 MiB seek downloads about 40%
+  less, while a player that reads 32 MiB after each seek fills its buffer
+  about 1% later. On the RT-G2 TV box the median open-range seek went from
+  1.68 s to 0.98 s (TorrServer: 1.22 s, now even within noise; TorrServer's
+  tail is shorter, 1.62 against 1.74 s at the 90th percentile) and a 4 MiB
+  seek downloads 9 MiB instead of 21 MiB; closed ranges and sustained speed
+  did not change. Desktop keeps its
+  read-ahead: there the gate slowed a player filling its buffer after a seek
+  by 11-17%, so open-range seeks on a Mac are unchanged (0.19 s; TorrServer:
+  0.12 s). See [docs/vs-torrserver.md](docs/vs-torrserver.md).
+- The Android TV app targets Android 17 (API 37). On Android 17 and later it
+  asks at launch for **Nearby devices** (local network access), which phones,
+  the API, DLNA and LSD need there; if declined for good, it says how to allow
+  it in Android's settings and does not ask again. Playback on the TV works
+  either way.
+- The web console's player uses hls.js 1.7.5 (was 1.6.19) and its icons
+  Lucide 1.90 (was 1.86).
+- Rust dependencies updated to their latest compatible releases (among them
+  serde 1.0.230, hyper 1.13.1, rustls 0.23.49, socket2 0.6.7, chrono 0.4.46
+  and leaky-bucket 1.1.4).
+
+### Fixed
+
+- The Android TV app's Home screen no longer draws a dark line across the
+  bottom of the poster rows: the rows now fade out at the screen edge.
+
 ## [0.7.0] - 2026-12-09
 
 ### Added

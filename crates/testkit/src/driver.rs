@@ -1,7 +1,9 @@
 //! What the simulator drives: the real scheduler, or a test double.
 
-use seedpipe_sched::{Command, Event, SchedStats, Scheduler, Violation};
+use seedpipe_sched::{BurstDemand, Command, Event, SchedStats, Scheduler, Violation};
 use seedpipe_types::{SlabBudget, Tick};
+
+use crate::report::TurnoverStats;
 
 /// The scheduler's public surface as the simulator uses it.
 pub trait Driver {
@@ -10,6 +12,22 @@ pub trait Driver {
     fn check_invariants(&self, budget: &dyn SlabBudget) -> Result<(), Violation>;
     fn stats(&self) -> SchedStats {
         SchedStats::default()
+    }
+    /// The connector's view, asked once a second only when the scenario has a
+    /// [`crate::Scenario::peer_cap`]: how many connected peers a fresh one would
+    /// likely beat, and, with `drop`, whether one of them was disconnected (its
+    /// `Disconnect` goes to `out`). The default never replaces anyone.
+    fn turnover(&mut self, _now: Tick, _drop: bool, _out: &mut Vec<Command>) -> (usize, bool) {
+        (0, false)
+    }
+    /// Fast-seeder counters for the report; zero for drivers without them.
+    fn turnover_stats(&self) -> TurnoverStats {
+        TurnoverStats::default()
+    }
+    /// What the readers ask of a cache burst (only with [`crate::Scenario::burst`]);
+    /// the default asks for nothing.
+    fn burst_demand(&self) -> BurstDemand {
+        BurstDemand::NONE
     }
 }
 
@@ -25,6 +43,24 @@ impl Driver for Scheduler {
     }
     fn stats(&self) -> SchedStats {
         Scheduler::stats(self).clone()
+    }
+    fn turnover(&mut self, now: Tick, drop: bool, out: &mut Vec<Command>) -> (usize, bool) {
+        let replaceable = self.replaceable(now);
+        (
+            replaceable,
+            drop && self.drop_worst_peers(1, true, now, out) == 1,
+        )
+    }
+    fn burst_demand(&self) -> BurstDemand {
+        Scheduler::burst_demand(self)
+    }
+    fn turnover_stats(&self) -> TurnoverStats {
+        let st = Scheduler::stats(self);
+        TurnoverStats {
+            slow_drops: st.slow_drops,
+            rescue_retracts: st.rescue_retracts,
+            rescue_dups: st.rescue_dups,
+        }
     }
 }
 

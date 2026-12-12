@@ -133,6 +133,14 @@ impl Store {
     pub fn is_published(&self, p: PieceIdx) -> bool {
         self.state(p) == PieceState::Published
     }
+    /// Bytes of published pieces after `p`.
+    pub fn published_bytes_after(&self, p: PieceIdx) -> u64 {
+        (p.0 + 1..self.geom.num_pieces())
+            .map(PieceIdx)
+            .filter(|&q| self.is_published(q))
+            .map(|q| self.geom.piece_size(q) as u64)
+            .sum()
+    }
     /// A published piece containing a corrupt block: serving it would be wrong bytes.
     pub fn is_bad(&self, p: PieceIdx) -> bool {
         self.slot(p).is_some_and(|s| s.bad.any())
@@ -387,6 +395,13 @@ impl Store {
         let read = s.read;
         self.free(piece.usize());
         Ok(read)
+    }
+
+    /// A published piece marked evictable: what `pressure_victims` picks.
+    pub fn evictable_published(&self, piece: PieceIdx) -> bool {
+        self.slots
+            .get(piece.usize())
+            .is_some_and(|s| s.state == PieceState::Published && s.evictable)
     }
 
     pub fn set_evictable(&mut self, piece: PieceIdx, on: bool, now: Tick) {

@@ -47,6 +47,8 @@ pub(crate) struct WireReq {
 
 /// Bandwidth max-filter bucket.
 const BW_BUCKET: Tick = 5_000_000;
+/// The saturated-rate counters halve once they cover more than this.
+const SAT_WINDOW: Tick = 10_000_000;
 
 /// Exponentially decaying byte counter with start-up bias correction.
 ///
@@ -171,6 +173,24 @@ pub(crate) struct Peer {
     pub eta_snap: Option<Tick>,
     /// `cap_rate` when `eta_snap` was taken (whole-piece cost in the slow rule).
     pub snap_rate: f64,
+    /// `live_bytes` when `eta_snap` was taken: with `slow_eta_own`, what the
+    /// peer was given since then counts in its own eta.
+    pub snap_live: u64,
+    /// When `eta_snap` was taken, the bandwidth-delay product reached the
+    /// protocol ceiling (`hard_max`): the peer is window-limited.
+    pub snap_capped: bool,
+    /// When `eta_snap` was taken, fewer requests than the fill depth were live:
+    /// the peer had room for work. Only a peer with room is worth holding a
+    /// block back for (slow rule); a saturated one would only queue it, while
+    /// the slow peer's capacity goes unused.
+    pub snap_room: bool,
+    /// Saturated rate (`sat_rate`): bytes that arrived, and time spent, while
+    /// we kept the peer at depth; halved when the time passes 10 s. `sat_on`
+    /// is whether it was at depth at `sat_mark`, the last bookkeeping point.
+    sat_bytes: u64,
+    sat_time: Tick,
+    sat_mark: Tick,
+    sat_on: bool,
     /// Watchdog depth boost (holder of a piece a reader has waited on > 1 s).
     pub boost: bool,
     /// Piece of the last readahead block sent to this peer (piece affinity).
@@ -235,6 +255,13 @@ impl Peer {
             next_due: NEVER,
             eta_snap: None,
             snap_rate: 1.0,
+            snap_live: 0,
+            snap_capped: false,
+            snap_room: false,
+            sat_bytes: 0,
+            sat_time: 0,
+            sat_mark: now,
+            sat_on: false,
             boost: false,
             affinity: None,
             dirty: false,
@@ -248,6 +275,44 @@ impl Peer {
 
     pub fn sampled(&self) -> bool {
         self.blocks_recv >= MIN_RATE_BLOCKS && self.base_lat.is_some()
+    }
+
+    /// Holds every piece of the torrent.
+    pub fn seed(&self) -> bool {
+        self.have_all || self.has.all()
+    }
+
+    /// Saturated-rate bookkeeping, at an arrival of `bytes` and whenever the
+    /// live count may have changed: the time since the last call, and what
+    /// arrived, count only if the peer was at depth (half its fill depth, at
+    /// least `depth_min_blocks` live) at the last call. A peer the fill
+    /// starved then shows no rate, rather than a low one.
+    pub fn sat_note(&mut self, now: Tick, bytes: u64, cfg: &SchedConfig) {
+        if self.sat_on {
+            self.sat_time += now.saturating_sub(self.sat_mark);
+            self.sat_bytes += bytes;
+            if self.sat_time > SAT_WINDOW {
+                self.sat_time /= 2;
+                self.sat_bytes /= 2;
+            }
+        }
+        self.sat_mark = self.sat_mark.max(now);
+        let full = cfg.depth_min_blocks.max(self.fill_depth(cfg, now) / 2);
+        self.sat_on = !self.choked && self.live >= full;
+    }
+
+    /// Bytes per second while we kept the peer at depth, once it has been at
+    /// depth for `turnover_sat_min`.
+    pub fn sat_rate(&self, cfg: &SchedConfig) -> Option<f64> {
+        (self.sat_time >= cfg.turnover_sat_min.max(1))
+            .then(|| self.sat_bytes as f64 * 1e6 / self.sat_time as f64)
+    }
+
+    /// Test helper: a saturated history at `rate` over `secs` seconds.
+    #[cfg(test)]
+    pub fn force_sat(&mut self, rate: f64, secs: u64) {
+        self.sat_time = ticks::secs(secs);
+        self.sat_bytes = (rate * secs as f64) as u64;
     }
 
     /// Protocol ceiling: min(reqq, 250).
@@ -279,6 +344,14 @@ impl Peer {
             self.bw_epoch = now;
         }
         self.bw[1] = self.bw[1].max(self.rate.get(now));
+    }
+
+    /// Test helper: a steady history at `rate`, the shown capacity included.
+    #[cfg(test)]
+    pub fn force_rate(&mut self, rate: f64, now: Tick) {
+        self.rate.force(rate, now);
+        self.bw = [rate; 2];
+        self.bw_epoch = now;
     }
 
     /// The best bandwidth shown over the last two buckets of arrivals. The buckets
@@ -563,6 +636,28 @@ mod tests {
 
         assert_eq!(peer.base_lat, Some(ticks::ms(50)));
         assert_eq!(peer.rtt, Some(ticks::ms(55)));
+    }
+
+    #[test]
+    fn saturated_rate_counts_only_time_at_depth() {
+        let cfg = SchedConfig::default();
+        let mut peer = Peer::new(PeerSlot(0), BitSet::full(1), true, true, 250, 0, &cfg);
+        peer.choked = false;
+        // Starved (nothing live): 5 s of trickle shows no rate at all.
+        peer.sat_note(0, 0, &cfg);
+        peer.sat_note(ticks::secs(5), 100_000, &cfg);
+        assert_eq!(peer.sat_rate(&cfg), None);
+        // At depth: 4 s at 100 kB/s.
+        peer.live = 8;
+        peer.sat_note(ticks::secs(5), 0, &cfg);
+        peer.sat_note(ticks::secs(9), 400_000, &cfg);
+        let rate = peer.sat_rate(&cfg).unwrap();
+        assert!((rate - 100_000.0).abs() < 1.0, "{rate}");
+        // The window halves past 10 s and keeps the rate.
+        peer.sat_note(ticks::secs(19), 2_000_000, &cfg);
+        let rate = peer.sat_rate(&cfg).unwrap();
+        assert!((rate - 2_400_000.0 / 14.0).abs() < 1.0, "{rate}");
+        assert_eq!(peer.sat_time, ticks::secs(7));
     }
 
     #[test]

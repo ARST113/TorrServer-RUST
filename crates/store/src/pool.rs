@@ -8,6 +8,10 @@
 //! - provisional charges: a slab being allocated, until it is known to be covered by
 //!   one of the above.
 //!
+//! `used` and the cap share one atomic word, so the cap can move while torrents
+//! reserve: a reservation never passes the cap in effect, and [`SlabPool::lower_cap`]
+//! (a cache burst shrinking) never puts the cap below `used`.
+//!
 //! A reset or evicted piece first marks its live slabs as orphans (`used` goes up),
 //! and only then is its reservation released (`used` goes down), so `used` never
 //! undercounts the memory in use. An orphan leaves `used` when its last reference drops.
@@ -116,8 +120,8 @@ struct Free {
 }
 
 pub(crate) struct PoolInner {
-    cap: AtomicU64,
-    used: AtomicU64,
+    /// The cap and `used` (see the module docs).
+    ledger: Ledger,
     orphans: AtomicU64,
     live: AtomicU64,
     hot_slabs: AtomicU64,
@@ -130,6 +134,85 @@ pub(crate) struct PoolInner {
     clock: std::sync::Arc<dyn Clock>,
     free: Mutex<Free>,
     torrents: Mutex<Vec<std::sync::Weak<TorrentShared>>>,
+}
+
+/// The cap and `used`, in slabs, in one word: the cap in the high 32 bits,
+/// `used` in the low 32 (2^32 slabs is 256 TiB). A charge then checks the cap
+/// it is charged against, and a cap change the charges it must stay above, in
+/// one atomic step: a charge never passes the cap in effect, and a cap lowered
+/// with [`Ledger::lower_cap`] never falls below what is charged.
+struct Ledger(AtomicU64);
+
+const USED_BITS: u32 = 32;
+const USED_MASK: u64 = (1 << USED_BITS) - 1;
+
+impl Ledger {
+    fn new(cap: u64) -> Self {
+        Self(AtomicU64::new(cap.min(USED_MASK) << USED_BITS))
+    }
+
+    /// (cap, used).
+    fn load(&self) -> (u64, u64) {
+        split(self.0.load(Ordering::Acquire))
+    }
+
+    fn cap(&self) -> u64 {
+        self.load().0
+    }
+
+    /// Charge unconditionally (orphans, provisional charges).
+    fn add(&self, slabs: u64) {
+        let old = self.0.fetch_add(slabs, Ordering::AcqRel);
+        debug_assert!((old & USED_MASK) + slabs <= USED_MASK, "ledger overflow");
+    }
+
+    fn sub(&self, slabs: u64) {
+        let old = self.0.fetch_sub(slabs, Ordering::AcqRel);
+        debug_assert!(old & USED_MASK >= slabs, "ledger underflow");
+    }
+
+    /// Apply `f` to (cap, used) atomically; `None` from `f` leaves it.
+    /// Returns the (cap, used) `f` last saw and whether it was applied.
+    fn update(&self, mut f: impl FnMut(u64, u64) -> Option<(u64, u64)>) -> ((u64, u64), bool) {
+        let mut word = self.0.load(Ordering::Acquire);
+        loop {
+            let (cap, used) = split(word);
+            let Some((new_cap, new_used)) = f(cap, used) else {
+                return ((cap, used), false);
+            };
+            let new = (new_cap.min(USED_MASK) << USED_BITS) | new_used;
+            match self
+                .0
+                .compare_exchange_weak(word, new, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => return ((cap, used), true),
+                Err(now) => word = now,
+            }
+        }
+    }
+
+    fn set_cap(&self, cap: u64) {
+        self.update(|_, used| Some((cap, used)));
+    }
+
+    /// Charge `need` if `used + need` stays within the cap plus `over`.
+    fn try_charge(&self, need: u64, over: u64) -> bool {
+        self.update(|cap, used| (used + need <= cap + over).then_some((cap, used + need)))
+            .1
+    }
+
+    /// Lower the cap toward `target`, never below `used` and never up. Returns the cap.
+    fn lower_cap(&self, target: u64) -> u64 {
+        let ((cap, used), applied) = self.update(|cap, used| {
+            let new = target.max(used);
+            (new < cap).then_some((new, used))
+        });
+        if applied { target.max(used) } else { cap }
+    }
+}
+
+fn split(word: u64) -> (u64, u64) {
+    (word >> USED_BITS, word & USED_MASK)
 }
 
 /// The global slab pool. Cloning is cheap and shares the pool.
@@ -162,7 +245,7 @@ impl SlabRef {
         if self.orphan.swap(true, Ordering::AcqRel) {
             return false;
         }
-        self.pool.used.fetch_add(1, Ordering::AcqRel);
+        self.pool.ledger.add(1);
         self.pool.orphans.fetch_add(1, Ordering::Relaxed);
         true
     }
@@ -187,7 +270,7 @@ impl Drop for SlabRef {
         }
         self.pool.live.fetch_sub(1, Ordering::Relaxed);
         if self.orphan.load(Ordering::Acquire) {
-            self.pool.used.fetch_sub(1, Ordering::AcqRel);
+            self.pool.ledger.sub(1);
             self.pool.orphans.fetch_sub(1, Ordering::Relaxed);
         }
     }
@@ -249,8 +332,7 @@ impl SlabPool {
     pub fn new(cfg: PoolConfig, clock: std::sync::Arc<dyn Clock>) -> Self {
         Self {
             inner: Arc::new(PoolInner {
-                cap: AtomicU64::new(slabs_of(cfg.cap_bytes)),
-                used: AtomicU64::new(0),
+                ledger: Ledger::new(slabs_of(cfg.cap_bytes)),
                 orphans: AtomicU64::new(0),
                 live: AtomicU64::new(0),
                 hot_slabs: AtomicU64::new(slabs_of(cfg.hot_bytes)),
@@ -269,12 +351,20 @@ impl SlabPool {
 
     /// Change the cap. Existing reservations are kept; new ones see the new cap.
     pub fn set_cap(&self, cap_bytes: u64) {
-        self.inner.cap.store(slabs_of(cap_bytes), Ordering::Release);
+        self.inner.ledger.set_cap(slabs_of(cap_bytes));
+    }
+
+    /// Lower the cap toward `cap_bytes`, but no further than what is charged now,
+    /// so the cap bounds the memory in use at every moment (a cache burst
+    /// shrinking). Never raises it. Returns the cap in bytes; it reaches
+    /// `cap_bytes` once enough memory is freed and this is called again.
+    pub fn lower_cap(&self, cap_bytes: u64) -> u64 {
+        self.inner.ledger.lower_cap(slabs_of(cap_bytes)) * SLAB_LEN as u64
     }
 
     /// The cap in bytes, as the last [`Self::set_cap`] left it (whole slabs).
     pub fn cap_bytes(&self) -> u64 {
-        self.inner.cap.load(Ordering::Acquire) * SLAB_LEN as u64
+        self.inner.ledger.cap() * SLAB_LEN as u64
     }
 
     /// Change how many free slabs stay committed.
@@ -285,11 +375,11 @@ impl SlabPool {
     }
 
     pub(crate) fn charge(&self, slabs: u64) {
-        self.inner.used.fetch_add(slabs, Ordering::AcqRel);
+        self.inner.ledger.add(slabs);
     }
 
     pub(crate) fn uncharge(&self, slabs: u64) {
-        self.inner.used.fetch_sub(slabs, Ordering::AcqRel);
+        self.inner.ledger.sub(slabs);
     }
 
     pub(crate) fn count_steal(&self) {
@@ -445,9 +535,10 @@ impl SlabPool {
                 free.arenas.iter().flatten().count() as u64,
             )
         };
+        let (cap, used) = self.inner.ledger.load();
         PoolStats {
-            cap: self.inner.cap.load(Ordering::Acquire),
-            used: self.inner.used.load(Ordering::Acquire),
+            cap,
+            used,
             orphans: self.inner.orphans.load(Ordering::Relaxed),
             live: self.inner.live.load(Ordering::Relaxed),
             hot,
@@ -593,23 +684,9 @@ impl TorrentBudget {
         self.stolen_credit = 0;
     }
 
-    fn charge_upto(&self, need: u64, limit: u64) -> bool {
-        let inner = &self.pool.inner;
-        let mut used = inner.used.load(Ordering::Acquire);
-        loop {
-            if used + need > limit {
-                return false;
-            }
-            match inner.used.compare_exchange_weak(
-                used,
-                used + need,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => return true,
-                Err(now) => used = now,
-            }
-        }
+    /// Charge `need` slabs if they fit under the cap plus `over`.
+    fn charge_upto(&self, need: u64, over: u64) -> bool {
+        self.pool.inner.ledger.try_charge(need, over)
     }
 }
 
@@ -618,19 +695,18 @@ impl SlabBudget for TorrentBudget {
         let recycled = slabs.min(self.pending);
         let need = (slabs - recycled) as u64;
         if need > 0 {
-            let cap = self.pool.inner.cap.load(Ordering::Acquire);
-            let limit = match admit {
-                Admit::Normal => cap,
-                Admit::Critical => cap + self.emergency as u64,
+            let over = match admit {
+                Admit::Normal => 0,
+                Admit::Critical => self.emergency as u64,
             };
             let own = self.share.owner.get().copied();
             // Bounded: each extra round needs either memory freed by someone else
             // (short == 0) or a successful steal.
             let mut rounds = 0;
-            while !self.charge_upto(need, limit) {
+            while !self.charge_upto(need, over) {
                 rounds += 1;
-                let used = self.pool.inner.used.load(Ordering::Acquire);
-                let short = (used + need).saturating_sub(limit);
+                let (cap, used) = self.pool.inner.ledger.load();
+                let short = (used + need).saturating_sub(cap + over);
                 if rounds > 4
                     || (short > 0 && self.pool.evict_coldest_except(short as u32, own) == 0)
                 {
@@ -652,11 +728,8 @@ impl SlabBudget for TorrentBudget {
     }
 
     fn headroom(&self) -> u32 {
-        let inner = &self.pool.inner;
-        let free = inner
-            .cap
-            .load(Ordering::Acquire)
-            .saturating_sub(inner.used.load(Ordering::Acquire));
+        let (cap, used) = self.pool.inner.ledger.load();
+        let free = cap.saturating_sub(used);
         u32::try_from(free + self.pending as u64).unwrap_or(u32::MAX)
     }
 }
@@ -682,6 +755,27 @@ mod tests {
             empty_since: None,
             needs_reuse,
         })
+    }
+
+    #[test]
+    fn ledger_charges_within_the_cap_and_lowers_no_further_than_used() {
+        let l = Ledger::new(10);
+        assert!(l.try_charge(6, 0));
+        assert!(!l.try_charge(5, 0));
+        assert!(l.try_charge(5, 2), "critical headroom");
+        assert_eq!(l.load(), (10, 11));
+        l.sub(3);
+        // Toward 4: stops at what is charged; never raises.
+        assert_eq!(l.lower_cap(4), 8);
+        assert_eq!(l.lower_cap(9), 8);
+        assert!(!l.try_charge(1, 0));
+        l.sub(4);
+        assert_eq!(l.lower_cap(4), 4);
+        assert_eq!(l.load(), (4, 4));
+        l.set_cap(1 << 40);
+        assert_eq!(l.cap(), USED_MASK, "clamped to the field");
+        l.add(2);
+        assert_eq!(l.load(), (USED_MASK, 6));
     }
 
     #[test]

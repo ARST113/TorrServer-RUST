@@ -346,6 +346,7 @@ the workflow, and record the results in the release notes.
 | 10 | **Stop and restart**: **Settings > Phone and service > Stop Seedpipe** ends the service; opening the app starts it again with the library intact | | |
 | 11 | **Logs**: `adb logcat -s Seedpipe` shows the engine's warnings | | |
 | 12 | **DLNA**: off after a fresh install; with **Settings > Phone and service > DLNA for smart TVs** on, a DLNA client on the LAN (a smart TV, VLC or Kodi) lists **seedpipe on** the device name and plays a file; turned off again, the client can no longer browse it | | |
+| 13 | **Local network (Android 17+ only)**: a fresh install asks for **Nearby devices** at launch; allowed, check 9 passes; declined, the app says how to allow it, the phone cannot reach the console, and playback on the TV still works | | |
 
 ## OCI image
 
@@ -404,7 +405,7 @@ The TV app is not on Google Play yet. Before a first submission:
   TVs** on (off by default), the library is shared with devices on the local
   network, which PRIVACY.md lists too. Data stays on the device and is
   deleted with the app.
-- **Foreground service** (`FOREGROUND_SERVICE_SPECIAL_USE`, targetSdk 36):
+- **Foreground service** (`FOREGROUND_SERVICE_SPECIAL_USE`, targetSdk 37):
   the Play Console declaration for `specialUse` asks for a justification and
   a video. Use the subtype text in `AndroidManifest.xml`: the service runs the
   streaming engine that serves the videos the user selects to a player on the

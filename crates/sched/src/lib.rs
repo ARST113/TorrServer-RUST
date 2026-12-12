@@ -15,16 +15,20 @@
 //! - `reader`: reader plans, windows, want/protected ranges, seeks
 //! - `fill`: critical push and the per-peer EDF fill, request emission, admission
 //! - `blocks`: peer events, arrivals, rejects, cancels and retracts
+//! - `burst`: the cache burst policy (the cap above its configured size)
 //! - `hash`: incremental hashing, publish, reset and strikes
 //! - `evict`: protection, victim choice, MarkEvictable
-//! - `dup`: duplicate token bucket, late-block duplicates, endgame
-//! - `timers`: request timeouts, snub and idle rules, `next_wakeup`
+//! - `dup`: duplicate token bucket, late-block duplicates, endgame, head rescue
+//! - `timers`: request timeouts, snub and idle rules, slow-rule snapshots,
+//!   `next_wakeup`
 //! - `ladder`: stall watchdog per reader
-//! - `score`: which peers to drop when the engine needs room
+//! - `score`: which peers to drop when the engine needs room, and turnover
+//!   toward fast seeders (slow peers under demand)
 //! - `invariants`: I1–I8 (test and sim builds)
 
 mod api;
 mod blocks;
+mod burst;
 mod dup;
 mod evict;
 mod fill;
@@ -49,6 +53,7 @@ pub use api::{
     Command, DropReason, Event, MediaHints, PeerInfo, Poke, ReaderInfo, SchedConfig, SchedStats,
     StreamError, Violation,
 };
+pub use burst::{Burst, BurstConfig, BurstDemand, BurstState};
 use seedpipe_types::{
     BitSet, BlockKey, Gen, Geometry, PeerSlot, PieceIdx, ReaderId, SlabBudget, Tick,
 };
@@ -125,9 +130,46 @@ pub struct Scheduler {
     pub(crate) best_eta: Option<Tick>,
     /// The two lowest eta snapshots and their peers: the slow rule's fast path.
     pub(crate) fast2: [Option<(Tick, u32)>; 2],
+    /// Second-highest rate snapshot of a sampled, unchoked, unsnubbed peer (the
+    /// highest when only one is sampled): the bar of the bandwidth-relative slow
+    /// rule (`rel_slow`). Snapshot, like `fast2`.
+    pub(crate) top_rate: f64,
+    /// A sampled, unchoked, unsnubbed peer that is not rel-slow had room at the
+    /// snapshot (`Peer::snap_room`). Without one the swarm is supply-limited:
+    /// the critical push then spreads the head over every peer by block eta
+    /// rather than judging rel-slow peers by the whole piece. Snapshot, like
+    /// `top_rate`.
+    pub(crate) fast_room: bool,
+    /// When the snapshots were last refreshed (decay of `Reader::plan_rate`).
+    pub(crate) snap_at: Tick,
+    /// Peak-hold of the download rate (when, bytes/s), halving every 30 s,
+    /// refreshed with the snapshots: the link rate that sizes the read-ahead
+    /// gate (`SchedConfig::seek_ra_gate_secs`; only kept while that is on).
+    pub(crate) dl_peak: (Tick, f64),
+    /// The highest download rate seen at a snapshot (bytes/s), no decay: a
+    /// floor on what the link carries (`SchedConfig::seek_ra_gate_max_rate`;
+    /// only kept while that is on).
+    pub(crate) link_max: f64,
+    /// The last snapshot at which an unchoked, unsnubbed, sampled peer had
+    /// room below its fill depth (`SchedConfig::burst_need_room`).
+    pub(crate) room_at: Tick,
+    /// Next head rescue pass (`rescue_head`), and whether the last one found
+    /// head blocks on rel-slow peers (the duplicate budget's floor then applies).
+    pub(crate) rescue_at: Tick,
+    pub(crate) rescue_pending: bool,
+    /// When the last peer was dropped as slow (`DropReason::Slow`; pacing).
+    pub(crate) last_slow_drop: Option<Tick>,
+    /// Slow drops in a row that found no new fast peer, and how many fast
+    /// peers there were at the last one (turnover settling, `score.rs`).
+    pub(crate) slow_unproductive: u32,
+    pub(crate) fast_at_drop: usize,
+    /// The engine's download limit is what holds the torrent back
+    /// (`set_link_bound`): no peer is judged slow.
+    pub(crate) link_bound: bool,
     pub(crate) median_lat: Tick,
     pub(crate) scratch_cands: Vec<fill::Cand>,
     pub(crate) scratch_late: Vec<(u32, BlockKey, Gen)>,
+    pub(crate) scratch_rescue: Vec<dup::Rescue>,
     pub(crate) scratch_ticks: Vec<Tick>,
     /// Parole generations whose owner stopped this turn (`run_give_ups`).
     pub(crate) give_ups: Vec<parole::GiveUp>,
@@ -202,9 +244,22 @@ impl Scheduler {
             drops: 0,
             best_eta: None,
             fast2: [None, None],
+            top_rate: 0.0,
+            fast_room: false,
+            snap_at: 0,
+            dl_peak: (0, 0.0),
+            link_max: 0.0,
+            room_at: 0,
+            rescue_at: 0,
+            rescue_pending: false,
+            last_slow_drop: None,
+            slow_unproductive: 0,
+            fast_at_drop: 0,
+            link_bound: false,
             median_lat: cfg.default_lat,
             scratch_cands: Vec::with_capacity(256),
             scratch_late: Vec::with_capacity(64),
+            scratch_rescue: Vec::new(),
             scratch_ticks: Vec::with_capacity(256),
             give_ups: Vec::new(),
             parole_lost: Vec::new(),
@@ -226,6 +281,13 @@ impl Scheduler {
 
     pub fn config(&self) -> &SchedConfig {
         &self.cfg
+    }
+
+    /// Whether the engine's download limit is the binding constraint (the
+    /// download runs near it). Replacing peers then cannot raise throughput,
+    /// so turnover judges no peer slow while it is set.
+    pub fn set_link_bound(&mut self, bound: bool) {
+        self.link_bound = bound;
     }
 
     /// Release payload and peer state before sleeping. Paused readers keep their
@@ -325,14 +387,15 @@ impl Scheduler {
                 id,
                 file,
                 pos,
+                end,
                 hints,
-            } => self.on_reader_open(id, file, pos, hints, false, now, out),
+            } => self.on_reader_open(id, file, pos, end, hints, false, now, out),
             Event::PrebufferOpen {
                 id,
                 file,
                 pos,
                 hints,
-            } => self.on_reader_open(id, file, pos, hints, true, now, out),
+            } => self.on_reader_open(id, file, pos, None, hints, true, now, out),
             Event::ReaderMoved { id, pos } => self.on_reader_moved(id, pos, now, out),
             Event::ReaderWaiting { id, piece } => self.on_reader_waiting(id, piece, now, out),
             Event::ReaderHints { file, hints } => self.on_reader_hints(file, hints, now, out),
@@ -382,6 +445,37 @@ impl Scheduler {
     /// Effective memory cap in bytes.
     pub fn cap_bytes(&self) -> u64 {
         self.cap_bytes
+    }
+
+    /// What this torrent's readers ask of the cache burst: the seconds of
+    /// consumption the readahead covers for the least-covered download-bound
+    /// reader. None while the engine's download limit holds the torrent back
+    /// or every peer is kept at depth (`burst_need_room`): more readahead
+    /// would not make it faster. A reader that seeked within
+    /// `burst_min_run` (`Reader::seeked_at`) does not count; a file's first
+    /// open does at once.
+    pub fn burst_demand(&self) -> BurstDemand {
+        let now = self.now;
+        if self.link_bound
+            || (self.cfg.burst_need_room > 0
+                && now.saturating_sub(self.room_at) > self.cfg.burst_need_room)
+        {
+            return BurstDemand::NONE;
+        }
+        let dl = self.rate_dl.get(now);
+        let min_run = self.cfg.burst_min_run;
+        let readahead_secs = self
+            .readers
+            .iter()
+            .filter(|r| {
+                r.st == RState::Open
+                    && r.bulk
+                    && (min_run == 0
+                        || r.seeked_at.is_none_or(|t| now.saturating_sub(t) >= min_run))
+            })
+            .map(|r| r.readahead as f64 / r.window_rate(dl, now))
+            .reduce(f64::min);
+        BurstDemand { readahead_secs }
     }
 
     /// Slabs this scheduler holds reserved.

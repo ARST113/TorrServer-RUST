@@ -43,7 +43,7 @@ env:
   AWS_LC_SYS_PREBUILT_NASM: "1"
   NDK_VERSION: "30.0.16248370"
   BUILD_TOOLS_VERSION: "37.0.0"
-  PLATFORM_VERSION: "android-36"
+  PLATFORM_VERSION: "android-37.2"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   # Pinned like .github/scripts/third-party-licenses.sh, which checks it.

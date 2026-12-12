@@ -17,8 +17,8 @@ futures.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 # Already linked by librqbit-dht: seeds its routing table from saved nodes.
-serde = "1.0.229"
-serde_json = "1.0.154"
+serde = "1.0.230"
+serde_json = "1.0.157"
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
 tokio-util.workspace = true
 url.workspace = true

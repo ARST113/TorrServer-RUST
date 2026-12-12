@@ -243,6 +243,10 @@ public final class LibraryActivity extends Activity {
     private int watchNextFailures;
     /** Check for updates, the offer of a release the engine found, and installing an update. */
     UpdateFlow updates;
+    /** {@link #askLocalNetwork}'s request code (UpdateFlow asks for notifications with 0). */
+    private static final int LOCAL_NETWORK_REQUEST = 1;
+    /** The library's own preferences, and the flag set once the viewer declines Nearby devices for good. */
+    private static final String LIBRARY_PREFS = "library", LOCAL_NETWORK_DECLINED = "local_network_declined";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -261,9 +265,47 @@ public final class LibraryActivity extends Activity {
         if (!audioPlayable && tab == MUSIC_TAB) tab = 0;
         buildView();
         updates = new UpdateFlow(this);
+        if (state == null) askLocalNetwork();
         refresh();
         // After the library's first request, which it waits for.
         if (state == null && updateAsked(getIntent())) updates.notified();
+    }
+
+    /**
+     * Android 17+ blocks an app targeting API 37 from the local network until the viewer allows
+     * Nearby devices ({@code ACCESS_LOCAL_NETWORK}): without it a phone cannot open the console,
+     * DLNA and LSD hear nothing and peers on the LAN are unreachable, while the internet and the
+     * player on this TV (loopback) still work. Asked at each launch while not granted, until the
+     * viewer declines it for good (Android stops showing the prompt after two refusals): then it
+     * is no longer asked and the message about it is shown that once, not at every launch.
+     */
+    private void askLocalNetwork() {
+        if (Build.VERSION.SDK_INT < 37) return;
+        var prefs = getSharedPreferences(LIBRARY_PREFS, MODE_PRIVATE);
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_LOCAL_NETWORK)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            // Allowed in Settings after all: ask again should it be revoked later.
+            if (prefs.getBoolean(LOCAL_NETWORK_DECLINED, false)) prefs.edit().remove(LOCAL_NETWORK_DECLINED).apply();
+            return;
+        }
+        if (prefs.getBoolean(LOCAL_NETWORK_DECLINED, false)) return;
+        requestPermissions(new String[]{android.Manifest.permission.ACCESS_LOCAL_NETWORK}, LOCAL_NETWORK_REQUEST);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != LOCAL_NETWORK_REQUEST || results.length == 0) return;
+        if (results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        if (Build.VERSION.SDK_INT >= 37
+                && !shouldShowRequestPermissionRationale(android.Manifest.permission.ACCESS_LOCAL_NETWORK)) {
+            // Declined for good: Android will not show the prompt again. Say how to allow it this
+            // once, and stop asking at every launch.
+            var prefs = getSharedPreferences(LIBRARY_PREFS, MODE_PRIVATE);
+            if (prefs.getBoolean(LOCAL_NETWORK_DECLINED, false)) return;
+            prefs.edit().putBoolean(LOCAL_NETWORK_DECLINED, true).apply();
+        }
+        showError(I18n.t("Without Nearby devices access, phones and other devices on the network"
+                + " cannot reach Seedpipe. Allow it in Android Settings > Apps > Seedpipe > Permissions."));
     }
 
     /** OpenActivity brought the library forward with something to do (the task was running). */
@@ -536,7 +578,8 @@ public final class LibraryActivity extends Activity {
         // The backdrop runs off the right edge rather than ending in a floating box.
         home.addView(heroBox, margins(-1, dp(128), 0, dp(8), -dp(48), 0));
 
-        rowsScroll = new ScrollView(this);
+        // Its padding is part of the fade, or rows crossing the padding end in a dark line.
+        rowsScroll = new EdgeFadeScrollView(this);
         rowsScroll.setFocusable(false);
         rowsScroll.setVerticalScrollBarEnabled(false);
         // Focus scrolling keeps a card this far from the edges (inside the overscan margin),

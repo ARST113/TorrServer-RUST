@@ -156,6 +156,7 @@ fn local_settings(
     parsed("listen", &|v| v.parse::<SocketAddr>().ok().map(drop));
     parsed("bt_port", &|v| v.parse::<u16>().ok().map(drop));
     parsed("cache", &|v| crate::parse_size(v).ok().map(drop));
+    parsed("cache_burst", &|v| crate::parse_burst(v).ok().map(drop));
     parsed("peers", &|v| v.parse::<usize>().ok().map(drop));
     Local {
         profile,

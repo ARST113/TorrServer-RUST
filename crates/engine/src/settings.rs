@@ -20,6 +20,10 @@ pub const NATPMP_SETTING_KEY: &str = "engine_settings_natpmp_v1";
 /// `null`), apart from [`ENGINE_SETTINGS_KEY`] for the same reason as
 /// [`NATPMP_SETTING_KEY`].
 pub const UPDATE_CHECK_SETTING_KEY: &str = "engine_settings_update_check_v1";
+/// Store key of the saved `cache_burst_mib` override (JSON number or `null`),
+/// apart from [`ENGINE_SETTINGS_KEY`] for the same reason as
+/// [`NATPMP_SETTING_KEY`].
+pub const CACHE_BURST_SETTING_KEY: &str = "engine_settings_cache_burst_v1";
 
 /// Payload cache bounds, in MiB. A 32-bit process cannot map gigabytes of
 /// cache next to everything else (and such hosts are low-memory TVs), so its
@@ -45,6 +49,11 @@ pub const RATE_KIB_RANGE: std::ops::RangeInclusive<u32> =
 #[serde(deny_unknown_fields)]
 pub struct EngineSettings {
     pub cache_mib: Option<u32>,
+    /// Cache burst: the most the cache may grow to, in total, while a stream
+    /// downloads flat out (MiB; 0 is off). It never goes below `cache_mib`,
+    /// so a value at or under it is off too. Saved under
+    /// [`CACHE_BURST_SETTING_KEY`], never in the main record.
+    pub cache_burst_mib: Option<u32>,
     pub peers: Option<u16>,
     /// 0 picks a free port, kept across restarts while it stays free.
     pub bt_port: Option<u16>,
@@ -67,6 +76,7 @@ pub struct EngineSettings {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Locked {
     pub cache: bool,
+    pub cache_burst: bool,
     pub peers: bool,
     pub bt_port: bool,
     pub dht: bool,
@@ -97,6 +107,12 @@ impl EngineSettings {
             }
         }
         check(self.cache_mib, &CACHE_MIB_RANGE, "Memory cache", " MiB")?;
+        check(
+            self.cache_burst_mib.filter(|&mib| mib != 0),
+            &CACHE_MIB_RANGE,
+            "Cache burst (0 for off)",
+            " MiB",
+        )?;
         check(self.peers, &PEERS_RANGE, "Peers per torrent", "")?;
         check(
             self.stall_timeout_secs,
@@ -123,6 +139,9 @@ impl EngineSettings {
     pub fn apply(&self, cfg: &mut EngineConfig, locked: Locked) {
         if let (Some(mib), false) = (self.cache_mib, locked.cache) {
             cfg.cache_bytes = u64::from(mib) << 20;
+        }
+        if let (Some(mib), false) = (self.cache_burst_mib, locked.cache_burst) {
+            cfg.cache_burst_bytes = u64::from(mib) << 20;
         }
         if let (Some(peers), false) = (self.peers, locked.peers) {
             cfg.peer_target = usize::from(peers);
@@ -158,6 +177,9 @@ impl EngineSettings {
     pub fn of(config: &EngineConfig, bt_port: Option<u16>) -> Self {
         Self {
             cache_mib: Some(u32::try_from(config.cache_bytes >> 20).unwrap_or(u32::MAX)),
+            cache_burst_mib: Some(
+                u32::try_from(config.cache_burst_bytes >> 20).unwrap_or(u32::MAX),
+            ),
             peers: Some(u16::try_from(config.peer_target).unwrap_or(u16::MAX)),
             bt_port: Some(bt_port.unwrap_or_else(|| config.listen.map_or(0, |a| a.port()))),
             dht: Some(config.dht),
@@ -187,6 +209,9 @@ impl EngineSettings {
     pub fn drop_locked(&mut self, locked: Locked) {
         if locked.cache {
             self.cache_mib = None;
+        }
+        if locked.cache_burst {
+            self.cache_burst_mib = None;
         }
         if locked.peers {
             self.peers = None;
@@ -222,6 +247,11 @@ impl EngineSettings {
         let mut out = Vec::new();
         for (set, fixed, name) in [
             (self.cache_mib.is_some(), locked.cache, "cache_mib"),
+            (
+                self.cache_burst_mib.is_some(),
+                locked.cache_burst,
+                "cache_burst_mib",
+            ),
             (self.peers.is_some(), locked.peers, "peers"),
             (self.bt_port.is_some(), locked.bt_port, "bt_port"),
             (self.dht.is_some(), locked.dht, "dht"),
@@ -270,6 +300,12 @@ impl EngineSettings {
             settings.natpmp =
                 serde_json::from_slice(&natpmp).map_err(|error| StoreError(error.to_string()))?;
         }
+        if settings.cache_burst_mib.is_none()
+            && let Some(burst) = store.get_value(CACHE_BURST_SETTING_KEY)?
+        {
+            settings.cache_burst_mib =
+                serde_json::from_slice(&burst).map_err(|error| StoreError(error.to_string()))?;
+        }
         if settings.update_check.is_none()
             && let Some(check) = store.get_value(UPDATE_CHECK_SETTING_KEY)?
         {
@@ -278,15 +314,17 @@ impl EngineSettings {
         }
         // A cache saved by a build with a higher ceiling (64-bit, or before the
         // 32-bit cap) is clamped rather than dropping every saved field.
-        if let Some(mib) = settings.cache_mib
-            && mib > *CACHE_MIB_RANGE.end()
-        {
-            tracing::warn!(
-                saved = mib,
-                max = *CACHE_MIB_RANGE.end(),
-                "clamping saved cache to this build's ceiling"
-            );
-            settings.cache_mib = Some(*CACHE_MIB_RANGE.end());
+        for mib in [&mut settings.cache_mib, &mut settings.cache_burst_mib] {
+            if let Some(saved) = *mib
+                && saved > *CACHE_MIB_RANGE.end()
+            {
+                tracing::warn!(
+                    saved,
+                    max = *CACHE_MIB_RANGE.end(),
+                    "clamping saved cache to this build's ceiling"
+                );
+                *mib = Some(*CACHE_MIB_RANGE.end());
+            }
         }
         settings.validate().map_err(StoreError)?;
         Ok(settings)
@@ -312,8 +350,9 @@ impl EngineSettings {
     }
 
     /// Durable when it returns. Unset rate limits are left out of the record,
-    /// and `natpmp` and `update_check` go under their own keys, so a build from before
-    /// them (which refuses unknown fields) still loads it after a rollback.
+    /// and `natpmp`, `update_check` and `cache_burst_mib` go under their own
+    /// keys, so a build from before them (which refuses unknown fields) still
+    /// loads it after a rollback.
     pub fn save(&self, store: &dyn MetaStore) -> Result<(), StoreError> {
         self.validate().map_err(StoreError)?;
         let natpmp =
@@ -322,11 +361,15 @@ impl EngineSettings {
         let check = serde_json::to_vec(&self.update_check)
             .map_err(|error| StoreError(error.to_string()))?;
         store.put_value(UPDATE_CHECK_SETTING_KEY, &check)?;
+        let burst = serde_json::to_vec(&self.cache_burst_mib)
+            .map_err(|error| StoreError(error.to_string()))?;
+        store.put_value(CACHE_BURST_SETTING_KEY, &burst)?;
         let mut record =
             serde_json::to_value(self).map_err(|error| StoreError(error.to_string()))?;
         if let Some(fields) = record.as_object_mut() {
             fields.remove("natpmp");
             fields.remove("update_check");
+            fields.remove("cache_burst_mib");
             for key in ["download_limit_kib", "upload_limit_kib"] {
                 if fields.get(key).is_some_and(serde_json::Value::is_null) {
                     fields.remove(key);
@@ -367,6 +410,7 @@ mod tests {
     fn apply_respects_locks_and_defaults() {
         let saved = EngineSettings {
             cache_mib: Some(96),
+            cache_burst_mib: Some(0),
             peers: Some(60),
             bt_port: Some(51413),
             dht: Some(false),
@@ -388,6 +432,7 @@ mod tests {
             },
         );
         assert_eq!(cfg.cache_bytes, 96 << 20);
+        assert_eq!(cfg.cache_burst_bytes, 0, "burst off");
         assert_eq!(
             cfg.peer_target, before.peer_target,
             "locked by a launch option"
@@ -404,6 +449,7 @@ mod tests {
         let mut untouched = EngineConfig::default();
         EngineSettings::default().apply(&mut untouched, Locked::default());
         assert_eq!(untouched.cache_bytes, before.cache_bytes);
+        assert_eq!(untouched.cache_burst_bytes, 256 << 20);
         assert_eq!(untouched.listen, before.listen);
     }
 
@@ -537,6 +583,47 @@ mod tests {
         let mut cfg = EngineConfig::tv();
         loaded.apply(&mut cfg, Locked::default());
         assert!(cfg.update_check, "on by default");
+    }
+
+    /// `cache_burst_mib` lives under its own key, like `update_check`; 0 is
+    /// off and anything else takes the cache range.
+    #[test]
+    fn cache_burst_is_stored_apart_and_validated() {
+        let store = MemStore::default();
+        let saved = EngineSettings {
+            cache_mib: Some(64),
+            cache_burst_mib: Some(512),
+            ..EngineSettings::default()
+        };
+        saved.save(&store).unwrap();
+        let main = store.get_value(ENGINE_SETTINGS_KEY).unwrap().unwrap();
+        assert!(!String::from_utf8_lossy(&main).contains("cache_burst"));
+        assert_eq!(EngineSettings::load(&store).unwrap(), saved);
+        let mut cfg = EngineConfig::tv();
+        saved.apply(&mut cfg, Locked::default());
+        assert_eq!(cfg.cache_burst_bytes, 512 << 20);
+        let mut locked = EngineConfig::default();
+        saved.apply(
+            &mut locked,
+            Locked {
+                cache_burst: true,
+                ..Locked::default()
+            },
+        );
+        assert_eq!(locked.cache_burst_bytes, 256 << 20, "a launch option wins");
+
+        for (mib, ok) in [(0, true), (16, true), (15, false), (u32::MAX, false)] {
+            let s = EngineSettings {
+                cache_burst_mib: Some(mib),
+                ..EngineSettings::default()
+            };
+            assert_eq!(s.validate().is_ok(), ok, "{mib}");
+        }
+        // A record from before the key leaves it to the profile.
+        let old = MemStore::default();
+        old.put_value(ENGINE_SETTINGS_KEY, br#"{"cache_mib":64}"#)
+            .unwrap();
+        assert_eq!(EngineSettings::load(&old).unwrap().cache_burst_mib, None);
     }
 
     #[test]

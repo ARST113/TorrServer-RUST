@@ -906,7 +906,7 @@ fn seek_storm_shape_under_naive() {
 }
 
 #[test]
-#[ignore = "exploration: SEEDS and CAPS (MiB) from the environment"]
+#[ignore = "exploration: SEEDS, CAPS (MiB) and LEGACY (0.7.0 rules) from the environment"]
 fn slow_swarm_explore() {
     let list = |name: &str, default: &str| -> Vec<u64> {
         std::env::var(name)
@@ -917,7 +917,10 @@ fn slow_swarm_explore() {
     };
     for seed in list("SEEDS", "3") {
         for cap in list("CAPS", "32,106") {
-            let scn = scenarios::slow_swarm(seed, cap * MIB);
+            let mut scn = scenarios::slow_swarm(seed, cap * MIB);
+            if std::env::var_os("LEGACY").is_some() {
+                scn = scenarios::legacy(scn);
+            }
             let rep = crate::run(&scn);
             eprintln!(
                 "seed {seed} cap {cap:>3} MiB: stalls {:>3} stall {:>6.1} s read {:>5} MiB dup {} MiB",

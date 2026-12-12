@@ -20,7 +20,7 @@
   <strong>English</strong> | <a href="README.ru.md">Русский</a>
 </p>
 
-seedpipe turns a magnet link, `.torrent` file or info hash into an HTTP stream that VLC, mpv, IINA, MX Player, Vimu or a browser can play and seek while the pieces are still arriving. Media never touches the disk: it lives in a RAM cache with a hard cap, and memory goes back to the system seconds after a stream ends.
+seedpipe turns a magnet link, `.torrent` file or info hash into an HTTP stream that VLC, mpv, IINA, MX Player, Vimu or a browser can play and seek while the pieces are still arriving. Media never touches the disk: it lives in a RAM cache with a hard cap, which grows only while a stream downloads flat out and the system has memory to spare, and memory goes back to the system seconds after a stream ends.
 
 The same engine runs as a single command-line binary, as a daemon with a REST API, a web console and an optional DLNA server for smart TVs, and inside an Android TV app.
 
@@ -71,21 +71,26 @@ seedpipe play 'part of the title' --exec mpv
 
 Torrent streaming is usually a sequential mode added to a general-purpose client, or a large server built for a NAS. seedpipe is designed only for playback, and for small devices:
 
-- **Playback starts sooner.** A deadline-driven scheduler fetches the bytes the player needs next before anything else, and races slow peers for the first blocks after a seek.
+- **Playback comes first.** A deadline-driven scheduler fetches the bytes the player needs next before anything else, and races slow peers for the first blocks after a seek.
 - **It stays light.** The standard binary has no runtime dependencies and is about 12–14 MiB on Linux, macOS and Android (18 MiB on Windows); the engine inside the TV app is 7–11 MiB. RAM use is capped by design, so it suits TV boxes with 1–2 GiB of memory, single-board computers and small home servers.
 - **It works with your player.** Plain HTTP byte ranges and M3U playlists, with no player or browser plugin to install.
 
-Measured with the 0.1.0 TV app on one Android TV box against TorrServer, the server that torrent catalog apps such as Lampa usually play through ([full benchmark](docs/vs-torrserver.md)):
+Measured on 11 and 12 December 2026 on a Mac and on one Android TV box, against seedpipe 0.7.0 and TorrServer, the server that torrent catalog apps such as Lampa usually play through. "New" is the next, unreleased version; same torrent, same 64 MiB cache, cold runs taking turns. New and TorrServer ran side by side on 12 December, 0.7.0 on 11 December ([full benchmark and caveats](docs/vs-torrserver.md)):
 
-| Same box, same torrent, same 64 MiB cache | seedpipe | TorrServer |
-|---|---|---|
-| Magnet to file list | **1.2 s** | 3.8 s |
-| Start of playback (first 16 MiB) | **2.5 s** | 5.4 s |
-| Sustained download | **16.8 MiB/s** | 9.4 MiB/s |
-| CPU while streaming | **54 %** of one core | 152 % |
-| Memory at rest (PSS) | **43 MiB** | 123 MiB |
-| Memory 15 s after a stream | **50 MiB** | 175 MiB |
-| Engine binary (armv7) | **6.7 MiB** | 61.4 MiB |
+| Medians | New | 0.7.0 | TorrServer |
+|---|---|---|---|
+| Seek, open range as players send, TV box | **0.98 s** | 2.48 s | 1.22 s |
+| Seek, closed range, TV box | **1.07 s** | 2.44 s | 1.21 s |
+| Seek, open range, Mac | 0.19 s | 0.54 s | **0.12 s** |
+| Sustained download, TV box (2.4 GHz Wi-Fi) | **11.4 MiB/s** | 7.6 MiB/s | 10.3 MiB/s |
+| Sustained download, Mac | **42.6 MiB/s** | 15.2 MiB/s | 38.8 MiB/s |
+| Magnet to file list, Mac | **0.73 s** | 2.66 s | 1.13 s |
+| CPU time per run, TV box | **22 s** | 28 s | 87 s |
+| Memory at rest, TV box (PSS) | **13 MiB** | **13 MiB** | 128 MiB |
+| Memory while streaming, peak, TV box (PSS) | 86 MiB | **81 MiB** | 167 MiB |
+| Engine binary (armv7) | **7.5 MiB** | – | 61.4 MiB |
+
+On the TV box, seeks with the open ranges players send are now as fast as TorrServer's at the median (the 0.98 against 1.22 s gap is within noise), and TorrServer keeps a shorter tail (90th percentile 1.62 against 1.74 s, worst seek 1.89 against 3.54 s). On the Mac TorrServer still seeks faster with open ranges. Sustained speed is about even on both machines: on 11 December TorrServer sustained more on the Mac (52.3 against 37.7 MiB/s), so the swarm moves that number more than the servers do. While a stream reads on flat out, the cache burst lets the cache grow above `--cache` (up to 256 MiB on desktop and 128 MiB on the TV, only into free memory); it no longer grows for seeking players, and peak memory is near 0.7.0's on the TV box and half the previous build's on the Mac. On the TV box seedpipe ran as the command-line server, without the TV app's UI. TorrServer also has far more features.
 
 ## Features
 
@@ -153,6 +158,7 @@ for it.
 | `--lan-control` | off | Accept management from the LAN over plain HTTP (needs a token) |
 | `--https-listen IP:PORT`, `--tls-self-signed` | off | An HTTPS listener, with your certificate (`--tls-cert`, `--tls-key`) or a self-signed one |
 | `--cache SIZE` | `64MiB` (`32MiB` with `--profile tv`) | The RAM cache for torrent data |
+| `--cache-burst SIZE\|off` | `256MiB` (`128MiB` with `--profile tv`) | How far the cache may grow while a stream downloads flat out, within the RAM free |
 | `--profile desktop\|tv` | `desktop` | Smaller cache, fewer peers and one hashing thread for small devices |
 | `--bt-port PORT` | picked automatically, then kept | The BitTorrent port to forward on your router |
 
@@ -263,7 +269,7 @@ Lists page with stable cursors, `.torrent` URLs from indexers such as Jackett an
 | [Releasing](docs/release.md) | Release pipeline, artefacts, signing and size gates |
 | [Docker](docs/guide.md#docker) | The image, Docker Compose and `make image` |
 | [DLNA for smart TVs](docs/guide.md#dlna-for-smart-tvs) | Playing the library on smart TVs, Kodi and VLC over DLNA |
-| [Benchmark](docs/vs-torrserver.md) | seedpipe and TorrServer head to head on an Android TV box, and a feature comparison |
+| [Benchmark](docs/vs-torrserver.md) | seedpipe and TorrServer head to head on a Mac and an Android TV box, and a feature comparison |
 | [Changelog](CHANGELOG.md) | What changed in each release |
 | [Privacy](PRIVACY.md) | What seedpipe stores, and what third parties and the LAN see |
 | [Security](SECURITY.md) | Supported versions, reporting a vulnerability, the security model |

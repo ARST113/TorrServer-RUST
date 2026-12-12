@@ -33,10 +33,16 @@ final class SettingsScreen {
     /** Ends every Settings note for a value the engine runs only after a restart. */
     private static final String RESTART_NOTE = " · " + I18n.t("restart to apply");
     /**
+     * Grow the cache while downloading: the engine's cache burst, its most total cache in MiB, 0
+     * off. On by default; how far it may grow also depends on the TV's free memory
+     * ({@link CacheBurst}), which the service checks while it runs.
+     */
+    private static final String CACHE_BURST = "cache_burst_mib";
+    /**
      * Engine settings that are only read when the engine starts. Not {@link #UPDATE_CHECK}, which
      * applies at once from About; a save without it keeps the saved value.
      */
-    static final String[] SETTING_KEYS = {"cache_mib", "peers", "bt_port", "stall_timeout_secs", "dht", "upnp", "natpmp"};
+    static final String[] SETTING_KEYS = {"cache_mib", CACHE_BURST, "peers", "bt_port", "stall_timeout_secs", "dht", "upnp", "natpmp"};
     /** Settings > About > Check automatically: the engine's daily check for a newer release. */
     private static final String UPDATE_CHECK = "update_check";
     private final LibraryActivity app;
@@ -514,6 +520,7 @@ final class SettingsScreen {
     private String title(String key) {
         return I18n.t(switch (key) {
             case "cache_mib" -> "Memory cache for video";
+            case CACHE_BURST -> "Grow the cache while downloading";
             case "peers" -> "Peers per torrent";
             case "bt_port" -> "BitTorrent port";
             case "stall_timeout_secs" -> "Stall timeout";
@@ -526,6 +533,7 @@ final class SettingsScreen {
     private String hint(String key) {
         return I18n.t(switch (key) {
             case "cache_mib" -> "How far ahead to buffer. Larger values smooth fast connections but can slow startup on slow ones.";
+            case CACHE_BURST -> "Lets the cache grow while a video downloads at full speed, only while the TV has plenty of free memory.";
             case "peers" -> "How many peers to keep connected for each torrent.";
             case "bt_port" -> "The port other peers connect to. Automatic picks a free port and keeps it while it stays free.";
             case "stall_timeout_secs" -> "A stream stops after waiting this long for data.";
@@ -541,6 +549,11 @@ final class SettingsScreen {
         JSONObject source = set ? draft : defaults;
         return switch (key) {
             case "cache_mib" -> (set ? "" : I18n.t("Auto") + " · ") + source.optInt(key) + " MiB";
+            case CACHE_BURST -> {
+                int burst = source.optInt(key);
+                if (burst <= 0) yield I18n.t("Off");
+                yield nextBursts() ? I18n.f("Up to %d MiB", burst) : I18n.t("Off: the memory cache is this large already");
+            }
             case "peers" -> (set ? "" : I18n.t("Default") + " · ") + source.optInt(key);
             case "bt_port" -> !set || draft.optInt(key) == 0 ? I18n.t("Automatic") : String.valueOf(draft.optInt(key));
             case "stall_timeout_secs" -> (set ? "" : I18n.t("Default") + " · ") + source.optInt(key) + " s";
@@ -564,6 +577,24 @@ final class SettingsScreen {
                 + " " + I18n.t("Choose another port or Automatic, then Save and restart.");
     }
 
+    /** The value of `key` the next start uses: the draft's, or else the default. */
+    private int nextInt(String key) {
+        return (draft.has(key) ? draft : defaults).optInt(key);
+    }
+
+    /** Whether the next start lets the cache grow. */
+    private boolean nextBursts() {
+        return bursts(nextInt(CACHE_BURST), nextInt("cache_mib"));
+    }
+
+    /**
+     * Whether the cache can grow: the engine bursts only to a size above the memory cache (a burst
+     * at or under it is off), as the web console shows it.
+     */
+    static boolean bursts(int burstMib, int cacheMib) {
+        return burstMib > cacheMib;
+    }
+
     /** "Running: …" when the engine runs with something else than the next start would use. */
     private String pendingText(String key) {
         JSONObject next = draft.has(key) ? draft : defaults;
@@ -582,9 +613,13 @@ final class SettingsScreen {
             boolean now = running.optBoolean(key);
             return next.optBoolean(key) != now ? I18n.t(now ? "Running on" : "Running off") + RESTART_NOTE : null;
         }
+        if (key.equals(CACHE_BURST)) {
+            boolean now = bursts(running.optInt(CACHE_BURST), running.optInt("cache_mib"));
+            return nextBursts() != now ? I18n.t(now ? "Running on" : "Running off") + RESTART_NOTE : null;
+        }
         int now = running.optInt(key);
         if (next.optInt(key) == now) return null;
-        String unit = key.equals("cache_mib") ? " MiB" : key.equals("stall_timeout_secs") ? " s" : "";
+        String unit = key.equals("cache_mib") || key.equals(CACHE_BURST) ? " MiB" : key.equals("stall_timeout_secs") ? " s" : "";
         return I18n.f("Running %s", now + unit) + RESTART_NOTE;
     }
 
@@ -598,6 +633,12 @@ final class SettingsScreen {
         switch (key) {
             case "dht", "upnp", "natpmp" -> {
                 put(key, !(draft.has(key) ? draft : defaults).optBoolean(key));
+                render(key);
+            }
+            case CACHE_BURST -> {
+                // Off is 0; on is the default size (a size set from the console stays until then).
+                if (nextBursts()) put(key, 0);
+                else draft.remove(key);
                 render(key);
             }
             case "cache_mib" -> choose(key, I18n.t("Memory cache for video"), "MiB", new int[]{32, 48, 64, 96, 128, 192, 256}, I18n.t("Auto"));

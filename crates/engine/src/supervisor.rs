@@ -56,7 +56,7 @@ pub(crate) struct ActorSeed {
     pub pause_after: Tick,
     pub sleep_after: Tick,
     pub keep_warm: Tick,
-    pub closed: mpsc::Sender<SocketAddr>,
+    pub closed: mpsc::Sender<(SocketAddr, crate::actor::CloseNote)>,
     pub uploads: Arc<crate::outbox::UploadBudget>,
     pub swarm: Arc<crate::ext::Swarm>,
     pub limits: Arc<crate::rate::RateLimits>,

@@ -1116,6 +1116,90 @@ async fn it_replaces_choking_peers_at_the_target() {
     eng.shutdown().await;
 }
 
+/// At the peer target, slow seeders are swapped for a fast one found later
+/// (turnover toward fast seeders): a stream reading flat out from three
+/// 192 KiB/s seeders and a 32 KiB/s one makes the slowest replaceable, the connector dials the
+/// fast seeder past the target, and the slow peer it replaces is dropped as
+/// slow. The stream then completes far sooner than the slow peers could serve
+/// it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn it_replaces_slow_peers_with_a_fast_seeder_at_the_target() {
+    use seedpipe_discovery::{PeerSource, SourceCtx};
+    use seedpipe_engine::Id20;
+    use seedpipe_types::ticks;
+    use std::net::SocketAddr;
+
+    /// Offers one address a little after discovery starts.
+    struct Late(SocketAddr);
+    impl PeerSource for Late {
+        fn start(&self, _: Id20, _: SourceCtx) -> futures::stream::BoxStream<'static, SocketAddr> {
+            let addr = self.0;
+            futures::stream::once(async move {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                addr
+            })
+            .boxed()
+        }
+        fn local(&self) -> bool {
+            true
+        }
+    }
+
+    // 16 MiB: about 27 s from the four slow seeders alone. The slowest is
+    // well under half the others' rate (a swarm where everyone is as slow is
+    // never churned: our link would be the limit).
+    let fx = Fixture::new(64 * 1024, &[16 * 1024 * 1024], 11);
+    let mut slows = Vec::new();
+    for kib in [192, 192, 192, 32] {
+        let slow = Faults {
+            rate_bps: Some(kib * 1024),
+            ..Faults::default()
+        };
+        slows.push(seeder(&fx, slow).await);
+    }
+    let fast = seeder(&fx, Faults::default()).await;
+    let mut cfg = EngineConfig {
+        peer_target: 4,
+        replace_dials: 2,
+        dht: false,
+        listen: None,
+        ..EngineConfig::default()
+    };
+    cfg.sched.turnover_probation = ticks::secs(2);
+    cfg.sched.turnover_sat_min = ticks::secs(1);
+    cfg.sched.turnover_every = ticks::secs(1);
+    cfg.sched.turnover_min_peers = 2;
+    cfg.sched.turnover_slow_floor = 256 * 1024;
+    // No discovery poke or burst past the target in this test: only turnover
+    // makes room.
+    cfg.sched.stall_ladder = [1_000_000, 60_000_000, 90_000_000, 120_000_000];
+    let eng = Engine::start(cfg).await;
+    let t = eng
+        .add(
+            fx.meta(),
+            AddOptions {
+                peers: slows,
+                sources: vec![std::sync::Arc::new(Late(fast))],
+            },
+        )
+        .unwrap();
+    let started = Instant::now();
+    let got = tokio::time::timeout(
+        Duration::from_secs(20),
+        read_all(t.open(FileIdx(0), 0).unwrap()),
+    )
+    .await
+    .expect("the slow peers were never replaced by the fast seeder");
+    assert!(got == *fx.data, "bytes differ");
+    let telemetry = t.telemetry().await.unwrap();
+    assert!(
+        telemetry.dropped_slow >= 1,
+        "no peer was dropped as slow ({:?} to read)",
+        started.elapsed()
+    );
+    eng.shutdown().await;
+}
+
 /// A reader starving past the discovery poke raises the peer cap for a while:
 /// a peer found while the torrent sat at its target (with nobody replaceable)
 /// is dialled and serves the stream.

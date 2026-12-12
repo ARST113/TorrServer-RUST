@@ -18,8 +18,14 @@ pub(crate) struct SchedulerTelemetry {
     pub verified: usize,
     pub partial: usize,
     pub reserved_slabs: u64,
+    /// The scheduler's cap (0 while asleep).
+    pub cap_bytes: u64,
+    pub readahead_secs: Option<f64>,
     pub timeouts: u64,
     pub evictions: u64,
+    pub dropped_slow: u64,
+    pub rescue_retracts: u64,
+    pub rescue_dups: u64,
     pub down_bps: u64,
     pub up_bps: u64,
     pub readers: HashMap<ReaderId, (u64, u8)>,
@@ -37,8 +43,23 @@ pub struct TorrentTelemetry {
     pub verified_pieces: usize,
     pub partial_pieces: usize,
     pub reserved_bytes: u64,
+    /// The memory cap this torrent's scheduler works with: the process-wide
+    /// cap, above the configured one while the cache bursts. `None` while
+    /// asleep (no scheduler).
+    pub cap_bytes: Option<u64>,
+    /// Seconds of consumption the readahead covers for this torrent's
+    /// least-covered download-bound reader (`None`: no reader is): what the
+    /// cache burst grows the cap for.
+    pub bound_readahead_secs: Option<f64>,
     pub request_timeouts: u64,
     pub evictions: u64,
+    /// Peers dropped as slow while a stream needed throughput (turnover toward
+    /// fast seeders).
+    pub dropped_slow: u64,
+    /// Head requests on slow peers moved to a faster peer before they were
+    /// sent, and raced by a copy on a faster peer once on the wire.
+    pub rescue_retracts: u64,
+    pub rescue_dups: u64,
     pub download_bytes_per_sec: u64,
     pub upload_bytes_per_sec: u64,
     pub downloaded_bytes: u64,
@@ -90,6 +111,9 @@ impl TorrentHandle {
                 state: "asleep",
                 timeouts: counters.request_timeouts.load(Ordering::Relaxed),
                 evictions: counters.evictions.load(Ordering::Relaxed),
+                dropped_slow: counters.dropped_slow.load(Ordering::Relaxed),
+                rescue_retracts: counters.rescue_retracts.load(Ordering::Relaxed),
+                rescue_dups: counters.rescue_dups.load(Ordering::Relaxed),
                 ..SchedulerTelemetry::default()
             }
         } else {
@@ -137,8 +161,13 @@ impl TorrentHandle {
             verified_pieces: stats.verified,
             partial_pieces: stats.partial,
             reserved_bytes: stats.reserved_slabs * seedpipe_types::SLAB_LEN as u64,
+            cap_bytes: (stats.cap_bytes != 0).then_some(stats.cap_bytes),
+            bound_readahead_secs: stats.readahead_secs,
             request_timeouts: stats.timeouts,
             evictions: stats.evictions,
+            dropped_slow: stats.dropped_slow,
+            rescue_retracts: stats.rescue_retracts,
+            rescue_dups: stats.rescue_dups,
             download_bytes_per_sec: stats.down_bps,
             upload_bytes_per_sec: stats.up_bps,
             downloaded_bytes: counters.bytes_received.load(Ordering::Relaxed),

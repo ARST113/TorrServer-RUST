@@ -5,10 +5,15 @@
     package="io.seedpipe.tv"
     android:versionCode="1"
     android:versionName="0.0.0-dev">
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="37" />
     <uses-feature android:name="android.software.leanback" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17+ (targetSdk 37) blocks traffic to and from the local network without it: the
+         console a phone opens, DLNA, LSD and peers on the LAN. A runtime permission
+         (Nearby devices), asked at launch (LibraryActivity.askLocalNetwork); older Android
+         ignores it. Loopback (the player on this TV) and the internet do not need it. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- LSD (local service discovery) and DLNA discovery (SSDP) hear multicast on Wi-Fi only with a lock. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -39,7 +44,7 @@
         </intent>
     </queries>
     <!-- enableOnBackInvokedCallback: Back reaches the app through OnBackInvokedDispatcher on
-         Android 13 and 14 too, as it must on Android 16 with targetSdk 36 (BackDispatch). -->
+         Android 13 and 14 too, as it must on Android 16+ with targetSdk 36+ (BackDispatch). -->
     <application
         android:allowBackup="false"
         android:extractNativeLibs="false"

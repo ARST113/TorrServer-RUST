@@ -53,6 +53,19 @@ pub(crate) fn buffer_seconds(ready_bytes: u64, needed: Option<u64>) -> Option<f6
     Some((ready_bytes as f64 / needed as f64 * 10.0).round() / 10.0)
 }
 
+/// The cache burst for `/api/v1/status` (bytes).
+fn burst_json(burst: &seedpipe_engine::BurstStatus) -> Value {
+    json!({
+        "state": burst.state.as_str(),
+        "base_bytes": burst.base,
+        "target_bytes": burst.target,
+        "limit_bytes": burst.limit,
+        "max_bytes": burst.max,
+        // Unlimited (the default on desktop until the host is measured) as null.
+        "allowance_bytes": (burst.allowance != u64::MAX).then_some(burst.allowance),
+    })
+}
+
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
@@ -80,6 +93,7 @@ pub(crate) async fn daemon(
     let cache = engine.pool().stats();
     let sl = seedpipe_types::SLAB_LEN as u64;
     let config = engine.config();
+    let burst = engine.burst_status();
     snapshot(json!({
         "sampled_at_unix_ms": now_ms(),
         "version": seedpipe_types::build::VERSION,
@@ -98,6 +112,7 @@ pub(crate) async fn daemon(
             "hot_free_bytes": cache.hot * sl,
             "orphan_bytes": cache.orphans * sl,
             "cross_torrent_evictions": cache.steals,
+            "burst": burst_json(&burst),
         },
         "streams": {
             "active": counts.active, "paused": counts.paused,
@@ -263,6 +278,7 @@ pub(crate) async fn torrent(State(engine): State<Engine>, Path(ih): Path<String>
             "connected": stats.connected, "unchoked": stats.unchoked,
             "inbound": stats.inbound, "outbound": stats.connected - stats.inbound,
             "target": stats.peer_target, "dials_in_flight": stats.dials_in_flight,
+            "dropped_slow": stats.dropped_slow,
         },
         "transfer": {
             "download_bytes_per_sec": stats.download_bytes_per_sec,
@@ -273,6 +289,9 @@ pub(crate) async fn torrent(State(engine): State<Engine>, Path(ih): Path<String>
         },
         "cache": {
             "reserved_bytes": stats.reserved_bytes,
+            "cap_bytes": stats.cap_bytes.unwrap_or_else(|| engine.pool().cap_bytes()),
+            "burst": engine.burst_status().state.as_str(),
+            "bound_readahead_secs": stats.bound_readahead_secs.map(|s| (s * 10.0).round() / 10.0),
             "pieces_total": meta.geometry.num_pieces(),
             "pieces_verified_resident": stats.verified_pieces,
             "pieces_partial": stats.partial_pieces,
@@ -282,6 +301,7 @@ pub(crate) async fn torrent(State(engine): State<Engine>, Path(ih): Path<String>
         "requests": {
             "on_wire": stats.requests_on_wire, "target_depth": stats.request_depth,
             "timeouts": stats.request_timeouts,
+            "rescue_retracts": stats.rescue_retracts, "rescue_dups": stats.rescue_dups,
         },
         "stall_warnings": stats.stall_warnings,
         "streams": streams,

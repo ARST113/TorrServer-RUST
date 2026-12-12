@@ -14,6 +14,7 @@ import java.util.Objects;
  */
 public final class Tests {
     private static final Class<?>[] SUITES = {
+        CacheBurstTest.class,
         EpisodesTest.class,
         FormatTest.class,
         I18nTest.class,

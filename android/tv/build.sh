@@ -17,12 +17,17 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME to the Android SDK}}
 tools="$sdk/build-tools/${ANDROID_BUILD_TOOLS:-37.0.0}"
-# The platform the app compiles against: the manifest's targetSdkVersion (36, as CI and
-# releases pin), so a local build sees the same android.jar; SEEDPIPE_TV_PLATFORM names another
-# (it needs API 33+ for OnBackInvokedDispatcher). Not the newest installed: a preview SDK would
-# compile code that CI then refuses, and the reverse.
+# The platform the app compiles against: android-37.2, the newest stable release of the
+# manifest's targetSdkVersion (37), as CI and releases pin (PLATFORM_VERSION), so a local build
+# sees the same android.jar; SEEDPIPE_TV_PLATFORM names another (it needs API 37 for
+# ACCESS_LOCAL_NETWORK). Not the newest installed: a preview SDK would compile code that CI then
+# refuses, and the reverse.
 target_sdk=$(sed -n 's/.*android:targetSdkVersion="\([0-9][0-9]*\)".*/\1/p' "$root/android/tv/src/main/AndroidManifest.xml")
-platform_name=${SEEDPIPE_TV_PLATFORM:-android-${target_sdk:?no targetSdkVersion in the manifest}}
+platform_name=${SEEDPIPE_TV_PLATFORM:-android-37.2}
+if [[ -z "${SEEDPIPE_TV_PLATFORM:-}" && ! "$platform_name" =~ ^android-${target_sdk:?no targetSdkVersion in the manifest}(\.[0-9]+)?$ ]]; then
+  echo "The default platform $platform_name is no release of targetSdkVersion $target_sdk: update both" >&2
+  exit 2
+fi
 platform="$sdk/platforms/$platform_name/android.jar"
 if [[ ! -f "$platform" ]]; then
   echo "No Android platform at $platform: install \"platforms;$platform_name\" with sdkmanager," >&2

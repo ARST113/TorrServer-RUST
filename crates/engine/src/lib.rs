@@ -15,6 +15,7 @@ mod blocklist;
 #[cfg(not(feature = "blocklist"))]
 #[path = "blocklist_off.rs"]
 mod blocklist;
+mod burst;
 mod choke;
 mod clock;
 /// Public only with the `fuzzing` feature, for the `container` fuzz target.
@@ -87,6 +88,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use actor::TorrentCounters;
 pub use adds::AddJob;
+pub use burst::BurstStatus;
 pub use clock::MonoClock;
 pub use container::MediaTrack;
 pub use hash::HashPool;
@@ -100,6 +102,7 @@ pub use persist::{Entry, ResumeItem, Summary};
 pub use prebuffer::{DEFAULT_PREBUFFER_SECS, PrebufferStatus};
 pub use rate::MIN_RATE as MIN_RATE_LIMIT;
 pub use reader::{FileReader, ReadError};
+pub use seedpipe_sched::BurstState;
 pub use settings::{
     CACHE_MIB_RANGE, ENGINE_SETTINGS_KEY, EngineSettings, Locked, PEERS_RANGE, RATE_KIB_RANGE,
     STALL_TIMEOUT_RANGE,
@@ -119,10 +122,28 @@ pub struct EngineConfig {
     /// Payload memory cap (DESIGN §6). Raised to 4 pieces of the largest-piece
     /// torrent registered, up to [`PAYLOAD_CEILING_BYTES`] (or this, if larger).
     pub cache_bytes: u64,
+    /// Cache burst (DESIGN §6.4): the most the payload cap may grow to, in
+    /// total, while a reader is download-bound and more readahead would make it
+    /// faster; back to `cache_bytes` within about 10 s after. Not above
+    /// `cache_bytes` (0 included): off. Within it, the cap grows no further than
+    /// `cache_bytes` plus what the platform allows
+    /// ([`Self::burst_allowance`], [`Engine::set_burst_allowance`]). Desktop
+    /// 256 MiB, TV 128 MiB.
+    pub cache_burst_bytes: u64,
+    /// What the platform allows the cache burst above `cache_bytes` at start,
+    /// in bytes; [`Engine::set_burst_allowance`] changes it while running.
+    /// 0 by default: the burst waits until whoever runs the engine has
+    /// measured the host's memory (the desktop daemon and `seedpipe stream`
+    /// at once, then every 5 s; the TV app with each status poll), so an
+    /// embedder that never does gets no burst.
+    pub burst_allowance: u64,
     /// Connected peers per torrent.
     pub peer_target: usize,
     /// Concurrent dials per torrent.
     pub dial_concurrency: usize,
+    /// Fresh connections dialled (or accepted) past the peer target at once to
+    /// replace useless or slow peers (desktop 4, TV 3).
+    pub replace_dials: usize,
     pub peer_id: Id20,
     /// Scheduler tuning; `cap_bytes` is overridden by `cache_bytes`.
     pub sched: SchedConfig,
@@ -217,8 +238,11 @@ impl EngineConfig {
             cache_bytes: 32 << 20,
             peer_target: 40,
             dial_concurrency: 16,
+            replace_dials: 3,
+            sched: SchedConfig::tv(),
             hash_threads: Some(1),
             upnp: false,
+            cache_burst_bytes: 128 << 20,
             ..Self::default()
         }
     }
@@ -275,8 +299,11 @@ impl Default for EngineConfig {
         }
         Self {
             cache_bytes: 64 << 20,
+            cache_burst_bytes: 256 << 20,
+            burst_allowance: 0,
             peer_target: 80,
             dial_concurrency: 32,
+            replace_dials: 4,
             peer_id: Id20::new(id),
             sched: SchedConfig::default(),
             hash_threads: None,
@@ -373,6 +400,8 @@ impl Drop for AddingEntry {
 struct EngineInner {
     cfg: EngineConfig,
     pool: SlabPool,
+    /// The cache burst (lock after `torrents`, never before).
+    burst: std::sync::Mutex<burst::Controller>,
     hash: HashPool,
     clock: Arc<MonoClock>,
     dialer: Arc<Dialer>,
@@ -637,12 +666,15 @@ impl Engine {
         let (reannounce, _) = watch::channel(());
         let cache_bytes = cfg.cache_bytes;
         let (download_limit, upload_limit) = (cfg.download_limit, cfg.upload_limit);
+        let burst = burst::Controller::new(cache_bytes, cfg.cache_burst_bytes, cfg.burst_allowance);
+        let bursts = burst.configured();
         let inner = Arc::new(EngineInner {
             dialer,
             port,
             listen_error,
             cfg,
             pool: pool.clone(),
+            burst: std::sync::Mutex::new(burst),
             hash,
             clock,
             torrents,
@@ -674,6 +706,9 @@ impl Engine {
             tokio::spawn(persist::run(Arc::downgrade(&inner), cancel.clone()));
         }
         tokio::spawn(network::monitor(Arc::downgrade(&inner), cancel.clone()));
+        if bursts {
+            tokio::spawn(burst::run(Arc::downgrade(&inner), cancel.clone()));
+        }
         let sweeper = tokio::spawn(async move {
             let mut every = tokio::time::interval(Duration::from_secs(1));
             loop {
@@ -704,6 +739,32 @@ impl Engine {
 
     pub fn stall_warnings(&self) -> u64 {
         self.inner.metrics.stall_warnings.load(Ordering::Relaxed)
+    }
+
+    /// Change what the platform allows the cache burst above the configured cap
+    /// (bytes; 0 turns it off for now). A lower allowance shrinks the cap at
+    /// once: memory no reader protects is freed and the cap follows it down,
+    /// the rest on the controller's next ticks. No effect without a configured
+    /// burst ([`EngineConfig::cache_burst_bytes`]).
+    pub fn set_burst_allowance(&self, bytes: u64) {
+        let torrents = self.list();
+        let applied = {
+            let mut ctl = lock(&self.inner.burst);
+            ctl.set_allowance(bytes);
+            ctl.step(
+                self.inner.clock.now(),
+                burst::demand(&torrents, self.inner.clock.now()),
+                &self.inner.pool,
+            )
+        };
+        if applied == burst::Applied::Changed {
+            burst::wake(&torrents);
+        }
+    }
+
+    /// Where the cache burst stands.
+    pub fn burst_status(&self) -> BurstStatus {
+        lock(&self.inner.burst).status(&self.inner.pool)
     }
 
     /// Upload payload queued to peers now (capped engine-wide).
@@ -1375,6 +1436,7 @@ impl Engine {
         let counters = Arc::new(TorrentCounters {
             engine: self.inner.metrics.clone(),
             peer_cap: AtomicUsize::new(self.inner.cfg.peer_target),
+            replace_dials: AtomicUsize::new(self.inner.cfg.replace_dials),
             ..TorrentCounters::default()
         });
         let banned = Arc::new(std::sync::Mutex::new(banlist::BanList::default()));
@@ -1491,26 +1553,24 @@ impl Engine {
     }
 
     /// The payload cap for `registry` plus a torrent with `piece_len` pieces
-    /// (0: none): `cache_bytes`, raised to hold 4 pieces of each. Applies it to
-    /// the pool and every registered torrent when it changed, so removing a
-    /// large-piece torrent lowers it again.
+    /// (0: none): `cache_bytes`, raised to hold 4 pieces of each, or the cache
+    /// burst's cap while that is higher. Applies it to the pool and wakes every
+    /// registered torrent when it changed, so removing a large-piece torrent
+    /// lowers it again. A lower cap goes no further than what is charged; the
+    /// burst controller's ticks take it the rest of the way
+    /// ([`burst::Controller::set_base`]). Returns the pool's cap.
     fn payload_cap(&self, registry: &HashMap<Id20, TorrentHandle>, piece_len: u64) -> u64 {
         let largest = registry
             .values()
             .map(|t| t.meta().geometry.piece_len() as u64)
             .fold(piece_len, u64::max);
-        let cap = self.inner.cfg.cache_bytes.max(largest * 4);
-        let pool = &self.inner.pool;
-        if cap / seedpipe_types::SLAB_LEN as u64 != pool.stats().cap {
-            if cap > self.inner.cfg.cache_bytes {
-                tracing::warn!(cap, "memory cap raised to hold 4 pieces");
+        let base = self.inner.cfg.cache_bytes.max(largest * 4);
+        let (cap, applied) = lock(&self.inner.burst).set_base(base, &self.inner.pool);
+        if applied == burst::Applied::Changed {
+            if base > self.inner.cfg.cache_bytes {
+                tracing::warn!(cap = base, "memory cap raised to hold 4 pieces");
             }
-            pool.set_cap(cap);
-            // Each actor reads the cap from the pool on its next turn; a full inbox
-            // means that turn is coming anyway.
-            for t in registry.values() {
-                let _ = t.inner.ctl.try_send(ActorMsg::Wake);
-            }
+            burst::wake(registry.values());
         }
         cap
     }
@@ -2099,7 +2159,7 @@ struct Connector {
     cancel: CancellationToken,
     activity: watch::Receiver<Option<CancellationToken>>,
     /// Peers named over PEX by this torrent's peers (BEP 11), to vet and dial.
-    learned: mpsc::Receiver<SocketAddr>,
+    learned: mpsc::Receiver<(SocketAddr, bool)>,
     /// The local addresses changed ([`Engine::reannounce`]).
     reannounce: watch::Receiver<()>,
 }
@@ -2110,6 +2170,8 @@ const METADATA_TIMED_OUT: &str = "timed out";
 
 /// Candidate peers remembered per torrent.
 const BOOK_CAPACITY: usize = 2000;
+/// A peer dropped as slow is not dialled again for this long.
+const SLOW_BACKOFF: Duration = Duration::from_secs(600);
 /// The store key of the DHT's saved node id and routing table nodes.
 const DHT_NODES_KEY: &str = "dht/nodes";
 /// At most one discovery restart per this long (DESIGN §10: re-announce ≤ 1/30 s).
@@ -2211,7 +2273,7 @@ async fn save_known(
 
 /// Keep the torrent near its peer target: dial discovered peers, and redial ones
 /// that failed or dropped, with the `PeerBook` backoff (1 s doubling to 60 s).
-async fn connect(mut c: Connector, mut closed: mpsc::Receiver<SocketAddr>) {
+async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor::CloseNote)>) {
     let ctx = SourceCtx {
         peer_id: c.peer_id,
         port: c.port,
@@ -2368,11 +2430,14 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<SocketAddr>) {
                     discovering = true;
                 }
             }
-            Some(a) = c.learned.recv(), if active.is_some() => {
+            Some((a, seed)) = c.learned.recv(), if active.is_some() => {
                 if let Some(a) = seedpipe_discovery::pex_candidate(a, local_ok) {
                     found += 1;
                     c.counters.engine.peers_discovered.fetch_add(1, Ordering::Relaxed);
                     book.add(a);
+                    if seed {
+                        book.claim_seed(a);
+                    }
                 }
             }
             Some((addr, phase, res)) = done.recv() => {
@@ -2410,18 +2475,11 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<SocketAddr>) {
                     }
                 }
             }
-            Some(addr) = closed.recv() => {
+            Some((addr, note)) = closed.recv() => {
                 let now = std::time::Instant::now();
                 if let Some(since) = live.remove(&addr) {
                     noted.remove(&addr);
-                    // The book may have evicted it while it was connected.
-                    book.add(addr);
-                    // A peer that stayed a while starts its backoff afresh; one that
-                    // drops soon after the handshake keeps doubling it.
-                    if now.duration_since(since) >= GOOD_CONNECTION {
-                        book.record_success(addr, now);
-                    }
-                    book.record_failure(addr, now);
+                    note_closed(&mut book, &mut known, addr, note, now.duration_since(since), now);
                 } else if dialing.contains(&addr) {
                     closed_early.insert(addr);
                 }
@@ -2467,13 +2525,15 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<SocketAddr>) {
             .saturating_sub(peers.max(live.len()) + dialing.len())
             .min(c.dials.saturating_sub(dialing.len()));
         if room == 0 && peers.max(live.len()) >= cap {
-            // At the cap: a few dials look for replacements of useless peers.
+            // At the cap: a few dials look for replacements of useless or slow
+            // peers. Newcomers already past the cap count against them.
+            let over = peers.max(live.len()).saturating_sub(cap);
             room = c
                 .counters
                 .replaceable
                 .load(Ordering::Relaxed)
-                .min(actor::REPLACE_DIALS)
-                .saturating_sub(dialing.len());
+                .min(c.counters.replace_dials.load(Ordering::Relaxed))
+                .saturating_sub(dialing.len() + over);
         }
         if room == 0 {
             continue;
@@ -2684,11 +2744,9 @@ async fn accept_loop(
                                 && !t.inner.counters.asleep.load(Ordering::Acquire)
                                 && t.inner.counters.peers.load(Ordering::Relaxed)
                                     < t.inner.counters.peer_cap.load(Ordering::Relaxed)
-                                        + t.inner
-                                            .counters
-                                            .replaceable
-                                            .load(Ordering::Relaxed)
-                                            .min(actor::REPLACE_DIALS)
+                                        + t.inner.counters.replaceable.load(Ordering::Relaxed).min(
+                                            t.inner.counters.replace_dials.load(Ordering::Relaxed),
+                                        )
                         });
                     let local = t.as_ref().map(|_| Handshake::new(ih, peer_id, CAPS));
                     found = t;
@@ -2744,6 +2802,36 @@ fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Remember how an outbound connection to `addr` that lasted `lasted` ended.
+/// A peer that stayed a while starts its redial backoff afresh; one that drops
+/// soon after the handshake keeps doubling it. One dropped as slow waits
+/// [`SLOW_BACKOFF`] and is no longer a known peer; a seeder or a fast peer is
+/// dialled first next time, here and (as a known peer) after a restart.
+fn note_closed(
+    book: &mut PeerBook,
+    known: &mut known_peers::KnownPeers,
+    addr: SocketAddr,
+    note: actor::CloseNote,
+    lasted: Duration,
+    now: std::time::Instant,
+) {
+    // The book may have evicted it while it was connected.
+    book.add(addr);
+    if note == actor::CloseNote::Slow {
+        book.demote(addr, SLOW_BACKOFF, now);
+        known.forget(addr);
+        return;
+    }
+    if lasted >= GOOD_CONNECTION {
+        book.record_success(addr, now);
+    }
+    book.record_failure(addr, now);
+    if let actor::CloseNote::Good { seed, fast } = note {
+        book.hint(addr, seed, fast);
+        known.note(addr);
+    }
+}
+
 /// Keep newly made tracker clients in `slot`; when making them failed, the
 /// ones already there (HTTP-capable, if without UDP) rather than none, so a
 /// failed rebuild never costs a torrent its trackers.
@@ -2785,6 +2873,64 @@ mod private_tests {
         let id = EngineConfig::default().peer_id.0;
         assert_eq!(id[..8], PEER_ID_PREFIX);
         assert!(id[8..].iter().all(u8::is_ascii_digit));
+    }
+
+    /// How a connection ended orders the next dials: a fast peer's close puts
+    /// it first in the book and at the front of the known peers (saved in the
+    /// same format), a slow drop holds it back for `SLOW_BACKOFF` and forgets
+    /// it, a plain close only backs off.
+    #[test]
+    fn closes_order_the_book_and_known_peers_by_quality() {
+        let a = |last: u8| SocketAddr::from(([198, 51, 100, last], 6881));
+        let now = std::time::Instant::now();
+        let mut book = PeerBook::new(16);
+        let mut known = known_peers::KnownPeers::default();
+        for i in 1..=4 {
+            book.add(a(i));
+            known.note(a(i));
+        }
+        let long = GOOD_CONNECTION;
+        note_closed(
+            &mut book,
+            &mut known,
+            a(1),
+            actor::CloseNote::Good {
+                seed: false,
+                fast: true,
+            },
+            long,
+            now,
+        );
+        note_closed(
+            &mut book,
+            &mut known,
+            a(2),
+            actor::CloseNote::Slow,
+            long,
+            now,
+        );
+        note_closed(
+            &mut book,
+            &mut known,
+            a(3),
+            actor::CloseNote::Plain,
+            long,
+            now,
+        );
+        let first: Vec<SocketAddr> = known.iter().collect();
+        assert_eq!(first, [a(1), a(4), a(3)]);
+        let later = now + Duration::from_secs(5);
+        let order = book.candidates(later);
+        assert_eq!(order[0], a(1));
+        assert!(!order.contains(&a(2)), "held back");
+        assert!(book.candidates(now + SLOW_BACKOFF).contains(&a(2)));
+        let saved = known.encode();
+        assert_eq!(
+            known_peers::KnownPeers::decode(&saved)
+                .iter()
+                .collect::<Vec<_>>(),
+            first
+        );
     }
 
     /// A failed rebuild of the shared tracker clients keeps the cached ones
@@ -2835,6 +2981,40 @@ mod private_tests {
         t.inner.ctl.send(ActorMsg::Wake).await.unwrap();
         let report = t.debug_report().await.unwrap();
         assert!(report.contains(" cap=3072MiB"), "{report}");
+        eng.shutdown().await;
+    }
+
+    /// The cache burst's limit follows the allowance the platform sets, within
+    /// the configured burst; the TV profile starts with none.
+    #[tokio::test]
+    async fn burst_allowance_sets_the_limit() {
+        let eng = Engine::start(EngineConfig {
+            dht: false,
+            listen: None,
+            upnp: false,
+            hash_threads: Some(1),
+            ..EngineConfig::tv()
+        })
+        .await;
+        assert_eq!(
+            EngineConfig::default().burst_allowance,
+            0,
+            "no burst until the host's memory is measured"
+        );
+        let status = eng.burst_status();
+        assert_eq!(
+            (status.state, status.base, status.limit, status.max),
+            (BurstState::Off, 32 << 20, 32 << 20, 128 << 20)
+        );
+        eng.set_burst_allowance(64 << 20);
+        let status = eng.burst_status();
+        assert_eq!((status.state, status.limit), (BurstState::Idle, 96 << 20));
+        eng.set_burst_allowance(u64::MAX);
+        assert_eq!(eng.burst_status().limit, 128 << 20, "the configured burst");
+        // Nothing is cached, so nothing grows; memory pressure turns it off.
+        assert_eq!(eng.pool().cap_bytes(), 32 << 20);
+        eng.set_burst_allowance(0);
+        assert_eq!(eng.burst_status().state, BurstState::Off);
         eng.shutdown().await;
     }
 

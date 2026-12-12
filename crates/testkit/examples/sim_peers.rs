@@ -1,4 +1,4 @@
-//! Per-peer breakdown of one scenario: `cargo run --release -p seedpipe-testkit --example sim_peers -- seq_download [seed]`.
+//! Per-peer breakdown of one scenario: `cargo run --release -p seedpipe-testkit --example sim_peers -- seq_download [seed] [check_every]`.
 
 use seedpipe_testkit::{run, scenarios};
 
@@ -9,8 +9,15 @@ fn main() {
         "seek_storm" => scenarios::seek_storm(seed),
         "dup_mixed" => scenarios::dup_mixed(seed),
         "parallel_download" => scenarios::parallel_download_small_pieces(seed),
+        "hol_connected" => scenarios::hol_connected(seed),
+        "hol_desktop" => scenarios::hol_desktop(seed),
+        "hol_tv" => scenarios::hol_tv(seed),
+        "uniform_slow_capped" => scenarios::uniform_slow_capped(seed),
         _ => scenarios::seq_download_small_pieces(seed),
     };
+    if let Some(n) = args.get(2).and_then(|s| s.parse().ok()) {
+        scn.limits.check_every = n;
+    }
     scn.limits.strict = false;
     let secs = scn.duration as f64 / 1e6;
     let rates: Vec<u64> = scn.peers.iter().map(|p| p.rate).collect();
@@ -29,24 +36,40 @@ fn main() {
         rep.bytes.read_by_players as f64 / 1e6,
         rep.bytes.read_by_players as f64 / 1e6 / secs
     );
-    println!("slot  offered_MBs  rtt_ms  got_MBs  util%  requests  refused  overflow");
+    println!("  t_s  read_MBs  connected  verified_ahead_MiB  partials");
+    for w in rep.timeline.chunks(5).filter(|w| w.len() == 5) {
+        let (a, b) = (w[0], w[4]);
+        println!(
+            "{:>5}  {:>8.2}  {:>9}  {:>17.1}  {:>8}",
+            a.at / 1_000_000,
+            rep.read_rate(a.at, b.at) / 1e6,
+            b.connected,
+            b.verified_ahead as f64 / (1 << 20) as f64,
+            b.partials
+        );
+    }
+    println!(
+        "slot  offered_MBs  rtt_ms  got_MBs  util%  conn_s  seed  requests  refused  overflow  dropped"
+    );
     for (i, p) in rep.peers.iter().enumerate() {
+        if p.joins == 0 {
+            continue;
+        }
         let got = p.bytes_sent as f64 / secs / 1e6;
         let offered = rates.get(i).copied().unwrap_or(0) as f64 / 1e6;
         println!(
-            "{:>4}  {:>11.2}  {:>6}  {:>7.2}  {:>5.0}  {:>8}  {:>7}  {:>8}",
+            "{:>4}  {:>11.2}  {:>6}  {:>7.2}  {:>5.0}  {:>6.1}  {:>4}  {:>8}  {:>7}  {:>8}  {:?}",
             i,
             offered,
             rtts.get(i).copied().unwrap_or(0),
             got,
-            if offered > 0.0 {
-                got / offered * 100.0
-            } else {
-                0.0
-            },
+            p.utilisation() * 100.0,
+            p.connected_time as f64 / 1e6,
+            if p.seed { "yes" } else { "" },
             p.requests_received,
             p.refused,
-            p.queue_overflow
+            p.queue_overflow,
+            p.disconnected
         );
     }
 }

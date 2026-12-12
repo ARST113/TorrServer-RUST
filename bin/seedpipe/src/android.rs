@@ -25,6 +25,10 @@ static SERVER: Mutex<Option<Server>> = Mutex::new(None);
 static RESTART: Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = Mutex::new(None);
 /// Bumped by every stop, so a restart still retrying gives up once the service stops.
 static STOPS: AtomicU64 = AtomicU64::new(0);
+/// What the app last allowed the cache burst above the configured cache
+/// (`burstAllowanceNative`), applied again to each engine an in-place restart
+/// starts; a fresh `startNative` begins at 0 until the app grants more.
+static BURST_ALLOWANCE: AtomicU64 = AtomicU64::new(0);
 /// How the last start or in-place restart went, for `restartStateNative`.
 static STATE: Mutex<State> = Mutex::new(State::Idle);
 /// Restart attempts with the saved settings before trying without them.
@@ -99,7 +103,7 @@ fn start_server(
         name.to_owned(),
     );
     *RESTART.lock().unwrap_or_else(|error| error.into_inner()) = Some(restart.clone());
-    Server::start_on(
+    let server = Server::start_on(
         directory,
         token,
         ports,
@@ -107,7 +111,9 @@ fn start_server(
         surfaces,
         name,
         Some(restart),
-    )
+    )?;
+    server.set_burst_allowance(BURST_ALLOWANCE.load(Ordering::SeqCst));
+    Ok(server)
 }
 
 /// Start with the saved settings, or without them if they keep the engine from
@@ -240,6 +246,7 @@ extern "system" fn Java_io_seedpipe_tv_SeedpipeService_startNative<'local>(
                 dlna,
             };
             let ports = start_ports(preferred_port);
+            BURST_ALLOWANCE.store(0, Ordering::SeqCst);
             let result = match current.as_ref() {
                 Some(_) => Err("Seedpipe is already running".to_owned()),
                 None => {
@@ -397,6 +404,29 @@ extern "system" fn Java_io_seedpipe_tv_SeedpipeService_trimNative<'local>(
             Ok(i64::try_from(freed).unwrap_or(i64::MAX))
         })
         .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Let the cache burst grow `bytes` above the configured cache (0: not at all,
+/// which shrinks it back at once), as the app decides from the device's memory
+/// (`CacheBurst.java`). Kept across in-place restarts; a no-op while stopped
+/// apart from that. The burst itself is the setting `cache_burst_mib`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_seedpipe_tv_SeedpipeService_burstAllowanceNative<'local>(
+    mut unowned: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    bytes: jni::sys::jlong,
+) {
+    unowned
+        .with_env(|_| -> jni::errors::Result<()> {
+            let bytes = u64::try_from(bytes).unwrap_or(0);
+            BURST_ALLOWANCE.store(bytes, Ordering::SeqCst);
+            if let Some(server) = server().as_ref() {
+                server.set_burst_allowance(bytes);
+            }
+            Ok(())
+        })
+        .resolve::<ThrowRuntimeExAndDefault>();
 }
 
 /// Restart the engine so saved settings apply. Returns at once; the engine is

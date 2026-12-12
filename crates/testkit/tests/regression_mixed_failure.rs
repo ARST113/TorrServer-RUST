@@ -143,6 +143,7 @@ fn run(case: &Case) -> Outcome {
             id: ReaderId(1),
             file: FileIdx(0),
             pos: 0,
+            end: None,
             hints: MediaHints::default(),
         },
         now,

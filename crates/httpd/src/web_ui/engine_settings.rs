@@ -26,6 +26,8 @@ pub(super) struct EngineInput {
     #[serde(default)]
     cache_mib: String,
     #[serde(default)]
+    cache_burst_mib: String,
+    #[serde(default)]
     peers: String,
     #[serde(default)]
     bt_port: String,
@@ -57,6 +59,7 @@ impl EngineInput {
         let on = |value: bool| value.then(|| "on".to_owned());
         Self {
             cache_mib: text(saved.cache_mib.map(|v| v.to_string())),
+            cache_burst_mib: text(saved.cache_burst_mib.map(|v| v.to_string())),
             peers: text(saved.peers.map(|v| v.to_string())),
             bt_port: text(saved.bt_port.map(|v| v.to_string())),
             stall_timeout_secs: text(saved.stall_timeout_secs.map(|v| v.to_string())),
@@ -89,6 +92,11 @@ impl EngineInput {
                 locked.cache,
                 previous.cache_mib,
                 number(&self.cache_mib, "Memory cache")?,
+            ),
+            cache_burst_mib: keep(
+                locked.cache_burst,
+                previous.cache_burst_mib,
+                number(&self.cache_burst_mib, "Cache burst")?,
             ),
             peers: keep(
                 locked.peers,
@@ -198,6 +206,7 @@ fn patch(html: String) -> Response {
 /// What the engine runs with now, for the "Running" hints.
 struct Running {
     cache_bytes: u64,
+    cache_burst_bytes: u64,
     peers: usize,
     bt_port: u16,
     dht: bool,
@@ -217,6 +226,7 @@ impl Running {
             download_limit,
             upload_limit,
             cache_bytes: config.cache_bytes,
+            cache_burst_bytes: config.cache_burst_bytes,
             peers: config.peer_target,
             bt_port: engine.peer_port(),
             dht: config.dht,
@@ -376,6 +386,30 @@ fn form(
         views::bytes(running.cache_bytes),
         locked.cache,
         next.cache_bytes != running.cache_bytes,
+        false,
+    ));
+    // At or under the cache it never grows: off.
+    let burst = |total: u64, cache: u64| {
+        if total > cache {
+            views::bytes(total)
+        } else {
+            "off".to_owned()
+        }
+    };
+    fields.push_str(&number(
+        "cache_burst_mib",
+        "Cache burst while downloading flat out",
+        &input.cache_burst_mib,
+        burst(defaults.cache_burst_bytes, defaults.cache_bytes),
+        (0, u64::from(*CACHE_MIB_RANGE.end())),
+        "MiB",
+        format!(
+            "While a stream downloads as fast as peers send, the cache may grow to this in total, then shrinks back about 10 seconds after. Only as far as free memory allows. 0 turns it off.{}",
+            lock_note(locked.cache_burst, "--cache-burst")
+        ),
+        burst(running.cache_burst_bytes, running.cache_bytes),
+        locked.cache_burst,
+        next.cache_burst_bytes != running.cache_burst_bytes,
         false,
     ));
     fields.push_str(&number(
@@ -645,6 +679,7 @@ mod tests {
         };
         let input = EngineInput {
             cache_mib: " 96 ".into(),
+            cache_burst_mib: "0".into(),
             peers: "10".into(),
             bt_port: String::new(),
             stall_timeout_secs: String::new(),
@@ -664,6 +699,7 @@ mod tests {
         assert_eq!(parsed.download_limit_kib, Some(512));
         assert_eq!(parsed.upload_limit_kib, None, "locked: never saved");
         assert_eq!(parsed.cache_mib, Some(96));
+        assert_eq!(parsed.cache_burst_mib, Some(0), "0 turns the burst off");
         assert_eq!(parsed.peers, None, "locked: never saved");
         assert_eq!(parsed.bt_port, None);
         assert_eq!(parsed.dht, Some(true));
@@ -680,6 +716,7 @@ mod tests {
         };
         assert!(bad(|i| i.cache_mib = "lots".into()).is_err());
         assert!(bad(|i| i.cache_mib = "8".into()).is_err());
+        assert!(bad(|i| i.cache_burst_mib = "8".into()).is_err());
         assert!(bad(|i| i.bt_port = "70000".into()).is_err());
         assert!(bad(|i| i.stall_timeout_secs = "5".into()).is_err());
         assert!(bad(|i| i.peers = "0".into()).is_err());

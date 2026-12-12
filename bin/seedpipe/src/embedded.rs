@@ -442,6 +442,13 @@ impl Server {
         freed
     }
 
+    /// What the TV app lets the cache burst use above the configured cache, in
+    /// bytes, from the device's memory (`CacheBurst.java`); 0 shrinks it back
+    /// at once. See [`seedpipe_engine::Engine::set_burst_allowance`].
+    pub(crate) fn set_burst_allowance(&self, bytes: u64) {
+        self.engine.set_burst_allowance(bytes);
+    }
+
     /// Stop the listener and the engine, and wait for the store to close (up to
     /// about [`STOP_WAIT`] each for the engine, the runtime's blocking work and
     /// the last store handle; past that it warns and returns), so a fresh start
@@ -579,6 +586,31 @@ mod tests {
             Probe::new().get(local, server.port(), "/api/v1/torrents", &bearer),
             (200, "[]".to_owned())
         );
+        server.stop();
+    }
+
+    /// The TV profile bursts only once the app grants an allowance, and the
+    /// app taking it back shrinks the limit to the configured cache at once.
+    #[test]
+    fn the_app_sets_the_burst_allowance() {
+        let directory = tempfile::tempdir().expect("temporary state directory");
+        let server = Server::start(directory.path(), "test-token", 0, true, None).expect("start");
+        let burst = server.engine.burst_status();
+        assert_eq!(
+            (burst.allowance, burst.limit),
+            (0, burst.base),
+            "none at start"
+        );
+        server.set_burst_allowance(64 << 20);
+        let burst = server.engine.burst_status();
+        assert_eq!(burst.allowance, 64 << 20);
+        assert_eq!(burst.limit, burst.max.min(burst.base + (64 << 20)));
+        assert!(
+            burst.limit > burst.base,
+            "the TV profile has a burst to grow into"
+        );
+        server.set_burst_allowance(0);
+        assert_eq!(server.engine.burst_status().limit, burst.base);
         server.stop();
     }
 

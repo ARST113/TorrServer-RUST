@@ -55,10 +55,6 @@ const PREBUFFER_HANDOFF: Tick = ticks::secs(5);
 /// (holding a paused player's next piece, then by rate shown), so a resume
 /// starts at speed without holding every socket.
 const WARM_PEERS: usize = 8;
-/// Fresh connections that may be dialled (or accepted) past the peer cap at once
-/// to replace useless peers; replaced peers may hold their slots this much past
-/// the cap while they close.
-pub(crate) const REPLACE_DIALS: usize = 2;
 /// A starving reader (waiting past the discovery poke) raises the peer cap by
 /// a quarter of the target (at least 4) for this long; at most one burst per
 /// [`BURST_EVERY`]. When it ends, the lowest-scoring extra peers are dropped.
@@ -124,6 +120,12 @@ pub struct TorrentCounters {
     /// The connector dials past the cap and the inbound gate admits past it to
     /// find their replacements.
     pub(crate) replaceable: AtomicUsize,
+    /// Fresh connections that may be dialled (or accepted) past the peer cap
+    /// at once to replace useless or slow peers (`EngineConfig::replace_dials`):
+    /// newcomers may stay this much past the cap until the slow peers they
+    /// replace are dropped, and replaced peers may hold their slots while they
+    /// close.
+    pub(crate) replace_dials: AtomicUsize,
     /// Connected peers that are not being disconnected.
     pub peers_open: AtomicUsize,
     pub connected_seeders: AtomicUsize,
@@ -146,6 +148,11 @@ pub struct TorrentCounters {
     /// actor about once a second and when it sleeps (zero while asleep).
     pub(crate) request_timeouts: AtomicU64,
     pub(crate) evictions: AtomicU64,
+    /// Peers dropped as slow while a stream needed throughput, and head
+    /// requests on slow peers moved (retracted) or raced (duplicated).
+    pub(crate) dropped_slow: AtomicU64,
+    pub(crate) rescue_retracts: AtomicU64,
+    pub(crate) rescue_dups: AtomicU64,
     /// Connected peers unchoking us.
     pub unchoked: AtomicUsize,
     /// Block requests on the wire (not timed out or cancelled).
@@ -161,6 +168,11 @@ pub struct TorrentCounters {
     /// second (zero while asleep), so listings need no actor hop.
     pub download_bps: AtomicU64,
     pub upload_bps: AtomicU64,
+    /// What the readers ask of the cache burst (`burst::publish`): readahead
+    /// milliseconds of the least-covered download-bound reader plus one (0:
+    /// none), and the clock tick it was published at.
+    pub(crate) burst_demand: AtomicU64,
+    pub(crate) burst_demand_at: AtomicU64,
 }
 
 impl TorrentCounters {
@@ -240,6 +252,21 @@ struct PeerEntry {
     outbound: bool,
     /// Payload it sent us since the last rechoke.
     received: u64,
+    /// What the connector hears when it closes (outbound peers only).
+    note: CloseNote,
+}
+
+/// What the connector learns about a connection it made when it ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CloseNote {
+    /// Nothing worth remembering.
+    #[default]
+    Plain,
+    /// Dropped as slow ([`DropReason::Slow`]): redial it much later.
+    Slow,
+    /// Last seen holding every piece (`seed`) or among the fastest (`fast`):
+    /// dial it first next time.
+    Good { seed: bool, fast: bool },
 }
 
 pub(crate) struct Actor {
@@ -261,7 +288,7 @@ pub(crate) struct Actor {
     pub keep_warm: Tick,
     /// Tells the connector an address is free again (peer gone or refused), so it
     /// can redial it with backoff.
-    pub closed: Option<mpsc::Sender<SocketAddr>>,
+    pub closed: Option<mpsc::Sender<(SocketAddr, CloseNote)>>,
     /// The engine's cap on queued upload payload, shared by every peer.
     pub uploads: Arc<crate::outbox::UploadBudget>,
     /// The torrent's swarm view for PEX and metadata, shared by its peers.
@@ -517,6 +544,11 @@ impl Actor {
         self.counters.connected_seeders.store(0, Ordering::Relaxed);
         // Nothing counted since the last tick may be lost from the totals.
         self.mirror_sched();
+        crate::burst::publish(
+            &self.counters,
+            seedpipe_sched::BurstDemand::NONE,
+            self.clock.now(),
+        );
         for gauge in [
             &self.counters.unchoked,
             &self.counters.pieces_resident,
@@ -534,10 +566,10 @@ impl Actor {
             ActorMsg::PeerGone { slot, epoch } => {
                 if let Some(e) = self.entry(slot, epoch) {
                     let closing = e.closing;
-                    let (addr, outbound) = (e.addr, e.outbound);
+                    let (addr, outbound, note) = (e.addr, e.outbound, e.note);
                     self.drop_peer(slot);
                     if outbound {
-                        self.tell_closed(addr);
+                        self.tell_closed(addr, note);
                     }
                     if !closing {
                         self.feed(Event::PeerLeft(slot));
@@ -594,10 +626,17 @@ impl Actor {
                         hints,
                     }
                 } else {
+                    // A closed HTTP range that stops before the end of the file.
+                    let end = self
+                        .sched
+                        .geometry()
+                        .file_span(file)
+                        .and_then(|span| (state.end < span.end).then_some(state.end));
                     Event::ReaderOpen {
                         id,
                         file,
                         pos,
+                        end,
                         hints,
                     }
                 });
@@ -691,6 +730,7 @@ impl Actor {
         self.suspend_sched(now);
         self.activity = Activity::Asleep;
         self.mirror_sched();
+        crate::burst::publish(&self.counters, seedpipe_sched::BurstDemand::NONE, now);
         self.counters.asleep.store(true, Ordering::Release);
         tracing::debug!(torrent = %self.meta.name, "torrent asleep");
     }
@@ -739,6 +779,13 @@ impl Actor {
             return;
         }
         excess -= self.drop_worst(excess, true);
+        // Replacements admitted past the cap stay while the peers they replace
+        // wait for their paced slow drop (`room_for_peer`).
+        if matches!(self.activity, Activity::Active)
+            && self.counters.replaceable.load(Ordering::Relaxed) > 0
+        {
+            excess = excess.saturating_sub(self.replace_dials());
+        }
         if excess == 0 {
             return;
         }
@@ -767,8 +814,9 @@ impl Actor {
         }
     }
 
-    /// Disconnect up to `n` of the lowest-scoring peers (only useless ones if
-    /// `only_useless`) with [`DropReason::Replaced`]. Returns how many went.
+    /// Disconnect up to `n` of the lowest-scoring peers (only useless ones, and
+    /// one slow peer when its pacing allows, if `only_useless`) with
+    /// [`DropReason::Replaced`] or [`DropReason::Slow`]. Returns how many went.
     fn drop_worst(&mut self, n: usize, only_useless: bool) -> usize {
         let now = self.clock.now();
         let mut commands = std::mem::take(&mut self.cmds);
@@ -800,8 +848,17 @@ impl Actor {
             verified,
             partial,
             reserved_slabs: self.sched.reserved_slabs(),
+            cap_bytes: self.sched.cap_bytes(),
+            readahead_secs: if state == "asleep" {
+                None
+            } else {
+                self.sched.burst_demand().readahead_secs
+            },
             timeouts: counters.timeouts,
             evictions: counters.evictions,
+            dropped_slow: counters.slow_drops,
+            rescue_retracts: counters.rescue_retracts,
+            rescue_dups: counters.rescue_dups,
             down_bps: if state == "asleep" {
                 0
             } else {
@@ -863,6 +920,11 @@ impl Actor {
             self.counters
                 .connected_seeders
                 .store(self.sched.connected_seeders(), Ordering::Relaxed);
+            // Near the engine's download limit, other peers would not make the
+            // download any faster: no turnover.
+            let limit = self.limits.download.get();
+            self.sched
+                .set_link_bound(limit > 0 && self.rates.down * 5 >= limit * 4);
             let replaceable = if matches!(self.activity, Activity::Active) {
                 self.sched.replaceable(now)
             } else {
@@ -871,7 +933,31 @@ impl Actor {
             self.counters
                 .replaceable
                 .store(replaceable, Ordering::Relaxed);
+            self.note_quality(now);
             self.mirror_sched();
+            let demand = if awake {
+                self.sched.burst_demand()
+            } else {
+                seedpipe_sched::BurstDemand::NONE
+            };
+            crate::burst::publish(&self.counters, demand, now);
+        }
+    }
+
+    /// Refresh what the connector will hear about each open outbound peer when
+    /// it closes: a seeder or a fast peer is worth dialling first next time.
+    fn note_quality(&mut self, now: Tick) {
+        for (i, entry) in self.peers.iter_mut().enumerate() {
+            let Some(e) = entry.as_mut().filter(|e| e.outbound && !e.closing) else {
+                continue;
+            };
+            if let Some((seed, fast)) = self.sched.peer_quality(PeerSlot(i as u32), now) {
+                e.note = if seed || fast {
+                    CloseNote::Good { seed, fast }
+                } else {
+                    CloseNote::Plain
+                };
+            }
         }
     }
 
@@ -885,6 +971,10 @@ impl Actor {
         let c = &self.counters;
         c.request_timeouts.store(stats.timeouts, Ordering::Relaxed);
         c.evictions.store(stats.evictions, Ordering::Relaxed);
+        c.dropped_slow.store(stats.slow_drops, Ordering::Relaxed);
+        c.rescue_retracts
+            .store(stats.rescue_retracts, Ordering::Relaxed);
+        c.rescue_dups.store(stats.rescue_dups, Ordering::Relaxed);
         let (partial, resident) = self.sched.piece_counts();
         c.pieces_partial.store(partial, Ordering::Relaxed);
         c.pieces_resident.store(resident, Ordering::Relaxed);
@@ -1011,11 +1101,12 @@ impl Actor {
             detail.join(" ")
         ));
         lines.push(format!(
-            "sched peers={peers} unchoked={unchoked} snubbed={snubbed} sampled={sampled} on_wire={on_wire} crit={crit} depth={depth} est={:.1}MB/s{} timeouts={} dups={} reserved={} cap={}MiB",
+            "sched peers={peers} unchoked={unchoked} snubbed={snubbed} sampled={sampled} on_wire={on_wire} crit={crit} depth={depth} est={:.1}MB/s{} timeouts={} dups={} gated_seeks={} reserved={} cap={}MiB",
             rate / 1e6,
             got_mbs.map_or(String::new(), |m| format!(" got={m:.1}MB/s")),
             st.timeouts,
             st.duplicates,
+            st.gated_seeks,
             self.sched.reserved_slabs(),
             self.sched.cap_bytes() >> 20
         ));
@@ -1389,7 +1480,7 @@ impl Actor {
             .refuses(addr, outbound);
         if banned || self.cancel.is_cancelled() || !self.room_for_peer() {
             if outbound {
-                self.tell_closed(addr);
+                self.tell_closed(addr, CloseNote::Plain);
             }
             return;
         }
@@ -1412,6 +1503,7 @@ impl Actor {
             fast: false,
             outbound,
             received: 0,
+            note: CloseNote::Plain,
         };
         let ctx = PeerCtx {
             slot: PeerSlot(slot as u32),
@@ -1437,7 +1529,9 @@ impl Actor {
     }
 
     /// Whether a new connection may take a slot: below the cap, or at it while a
-    /// reader plays and a useless peer can be replaced (dropped here).
+    /// reader plays and a useless or slow peer can be replaced: dropped here,
+    /// or, while slow drops wait for their pacing, later (the newcomer stays
+    /// as overflow, at most `replace_dials` past the cap; `sync_peer_cap`).
     fn room_for_peer(&mut self) -> bool {
         let cap = self.peer_cap();
         let (mut slots, mut open) = (0, 0);
@@ -1449,16 +1543,20 @@ impl Actor {
             return true;
         }
         open >= cap
-            && slots < cap + REPLACE_DIALS
+            && slots < cap + self.replace_dials()
             && matches!(self.activity, Activity::Active)
-            && self.drop_worst(1, true) == 1
+            && (self.drop_worst(1, true) == 1 || self.sched.replaceable(self.clock.now()) > 0)
     }
 
-    fn tell_closed(&self, addr: SocketAddr) {
+    fn replace_dials(&self) -> usize {
+        self.counters.replace_dials.load(Ordering::Relaxed)
+    }
+
+    fn tell_closed(&self, addr: SocketAddr, note: CloseNote) {
         if let Some(tx) = &self.closed {
             // Lossy only if 1024 notices are queued; such an address then just
             // stays out of the redial set.
-            let _ = tx.try_send(addr);
+            let _ = tx.try_send((addr, note));
         }
     }
 
@@ -1868,6 +1966,9 @@ impl Actor {
                     );
                 }
                 tracing::debug!(addr = %e.addr, ?why, "peer dropped");
+                if why == DropReason::Slow {
+                    e.note = CloseNote::Slow;
+                }
                 e.closing = true;
                 e.cancel.cancel();
                 e.interested = false;

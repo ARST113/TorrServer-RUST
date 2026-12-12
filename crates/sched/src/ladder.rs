@@ -21,6 +21,16 @@ impl Scheduler {
         out: &mut Vec<Command>,
     ) {
         self.expire_lingering(now, out);
+        // A seek window ran out: narrow the widened critical range back to
+        // `critical_bytes`, as the rescue policy already has. A read-ahead
+        // gate's hold ran out: open the readahead.
+        let (link, link_max) = (self.dl_peak.1, self.link_max);
+        if self.readers.iter().any(|r| {
+            (r.seek_wide && !r.after_seek(now, &self.cfg))
+                || (r.gated && r.gate_end(now, &self.cfg, link, link_max) == u64::MAX)
+        }) {
+            self.replan(now, out);
+        }
         let steps = self.cfg.stall_ladder;
         let mut failed: SmallVec<[usize; 4]> = SmallVec::new();
         let mut boost = false;

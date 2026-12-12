@@ -3,6 +3,8 @@
 
 usage: vs_torrserver.py TOKEN ORDER OUT.jsonl     (ORDER like "sp ts ts sp ts sp sp ts")
 SEEK_ONLY=1 runs 16 seeks and skips the sustained read.
+SEEK_MODE=open makes each seek ask for `bytes=a-` and close the connection after
+4 MiB, as a player does; the default, closed, asks for `bytes=a-(a+4MiB-1)`.
 Needs: adb device selected (ANDROID_SERIAL), `adb forward tcp:17374 tcp:7373`.
 
 The 2026-12-04 runs in bench/history (*-v0.1.0-vs-torrserver*.jsonl and
@@ -20,6 +22,8 @@ SEEKS = [0.30, 0.62, 0.15, 0.91, 0.47, 0.78, 0.05, 0.55]
 SEEK_ONLY = os.environ.get("SEEK_ONLY") == "1"
 if SEEK_ONLY:
     SEEKS += [0.38, 0.70, 0.22, 0.85, 0.10, 0.66, 0.42, 0.96]
+SEEK_MODE = os.environ.get("SEEK_MODE", "closed")
+assert SEEK_MODE in ("closed", "open"), SEEK_MODE
 MIB = 1 << 20
 TOKEN = sys.argv[1]
 
@@ -75,6 +79,24 @@ def curl(url, rng, max_time=60):
              timeout=max_time + 30)
     code, size, t = out.split()
     return int(code), int(size), float(t)
+
+
+def curl_open(url, a, n, max_time=60):
+    # bytes=a- and hang up after n bytes: head exits, curl's next write fails and it
+    # stops. -w goes to stderr (a file on the box) so the body can go through the pipe.
+    # The byte count is what head passed on: curl's size_download leaves out the
+    # chunk whose write failed, so it can read a few KiB short of n.
+    w = "/data/local/tmp/seek-w.txt"
+    out = sh(f"curl -s -m {max_time} -r {a}- -w '%{{stderr}}%{{http_code}} %{{size_download}} %{{time_total}}' "
+             f"'{url}' 2>{w} | head -c {n} | wc -c; cat {w}; rm -f {w}", timeout=max_time + 30)
+    got, code, size, t = out.split()
+    return int(code), int(got), float(t)
+
+
+def seek(url, a):
+    if SEEK_MODE == "open":
+        return curl_open(url, a, 4 * MIB)
+    return curl(url, f"{a}-{a + 4 * MIB - 1}")
 
 
 def remove_all():
@@ -136,7 +158,7 @@ def run(server):
     seeks = []
     for frac in SEEKS:
         a = int(size * frac) & ~0xFFFF
-        code, n, t = curl(url, f"{a}-{a + 4 * MIB - 1}")
+        code, n, t = seek(url, a)
         assert code == 206 and n == 4 * MIB, (code, n)
         seeks.append(round(t, 2))
     if SEEK_ONLY:
@@ -154,7 +176,7 @@ def run(server):
     after = mem(pid)
     cpu = end["cpu"] - idle["cpu"]
     return {
-        "server": server, "at": time.strftime("%H:%M:%S"),
+        "server": server, "at": time.strftime("%H:%M:%S"), "seek_mode": SEEK_MODE,
         "idle_pss_mib": round(idle["pss"], 1), "idle_rss_mib": round(idle["rss"], 1), "idle_threads": idle["thr"],
         "metadata_s": round(meta, 2), "first16_s": round(first, 2), "seeks_s": seeks,
         "sustained_mib_s": round(sustained, 2), "sustained_mib": round(n / MIB, 1),

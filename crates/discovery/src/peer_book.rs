@@ -1,25 +1,42 @@
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    cmp::Reverse,
+    collections::{HashMap, HashSet, VecDeque, hash_map::RandomState},
+    hash::BuildHasher,
     net::SocketAddr,
     time::{Duration, Instant},
 };
 
 use crate::valid_peer;
 
+/// `Peer::hint` bits: confirmed by a connection (`SEED`, `FAST`), or only
+/// claimed by another peer (`CLAIMED`, the PEX seed flag).
+const SEED: u8 = 1;
+const FAST: u8 = 2;
+const CLAIMED: u8 = 4;
+
 #[derive(Default)]
 struct Peer {
     failures: u32,
     retry_at: Option<Instant>,
     last_good: Option<Instant>,
+    /// What its last connection showed ([`PeerBook::hint`]): `SEED`, `FAST`;
+    /// or what another peer claimed ([`PeerBook::claim_seed`]): `CLAIMED`.
+    hint: u8,
+    /// Dropped as slow ([`PeerBook::demote`]): behind every other peer.
+    demoted: bool,
 }
 
 /// Bounded set of candidate peers with backoff. When full, a new address replaces the
-/// least useful entry that has failed; healthy and never-tried entries are kept.
+/// least useful entry that has failed (or was demoted); healthy and never-tried
+/// entries are kept. Peers that were fast or seeders are dialled first.
 pub struct PeerBook {
     capacity: usize,
     peers: HashMap<SocketAddr, Peer>,
     banned: HashSet<SocketAddr>,
     ban_order: VecDeque<SocketAddr>,
+    /// Random per book: the last tiebreak of `candidates`, so equal peers are
+    /// not dialled in address order (always the same low IPs first).
+    salt: RandomState,
 }
 
 impl PeerBook {
@@ -29,6 +46,7 @@ impl PeerBook {
             peers: HashMap::new(),
             banned: HashSet::new(),
             ban_order: VecDeque::new(),
+            salt: RandomState::new(),
         }
     }
 
@@ -42,13 +60,16 @@ impl PeerBook {
             return false;
         }
         if self.peers.len() >= self.capacity {
-            // Prefer evicting never-good peers with the most failures, then the stalest.
+            // Prefer evicting demoted peers, then never-good peers without a
+            // hint with the most failures, then the stalest.
             let victim = self
                 .peers
                 .iter()
-                .filter(|(_, peer)| peer.failures > 0)
+                .filter(|(_, peer)| peer.demoted || peer.failures > 0)
                 .min_by_key(|(addr, peer)| {
                     (
+                        !peer.demoted,
+                        peer.hint & (SEED | FAST) != 0,
                         peer.last_good.is_some(),
                         std::cmp::Reverse(peer.failures),
                         peer.last_good,
@@ -65,12 +86,15 @@ impl PeerBook {
         true
     }
 
+    /// The peer failed or closed: back off, and drop an unconfirmed seed
+    /// claim (only a connection keeps a hint).
     pub fn record_failure(&mut self, addr: SocketAddr, now: Instant) {
         let addr = normalize(addr);
         if let Some(peer) = self.peers.get_mut(&addr) {
             let seconds = (1 << peer.failures.min(6)).min(60);
             peer.retry_at = Some(now + Duration::from_secs(seconds));
             peer.failures = peer.failures.saturating_add(1);
+            peer.hint &= !CLAIMED;
         }
     }
 
@@ -83,11 +107,43 @@ impl PeerBook {
         }
     }
 
-    /// Drop the peer's good standing (it ranks with untried peers again) but keep
-    /// its backoff.
+    /// What a connection to the peer showed: it holds every piece (`seed`), or
+    /// it was among the fastest (`fast`). Hinted peers are dialled first. Adds
+    /// to earlier hints and lifts a demotion.
+    pub fn hint(&mut self, addr: SocketAddr, seed: bool, fast: bool) {
+        if let Some(peer) = self.peers.get_mut(&normalize(addr)) {
+            peer.hint |= if seed { SEED } else { 0 } | if fast { FAST } else { 0 };
+            peer.demoted &= !(seed || fast);
+        }
+    }
+
+    /// Another peer says this one is a seeder (the PEX seed flag). Unverified,
+    /// so it only orders the peer ahead of other untried ones, lifts no
+    /// demotion, and is gone after a failed dial.
+    pub fn claim_seed(&mut self, addr: SocketAddr) {
+        if let Some(peer) = self.peers.get_mut(&normalize(addr))
+            && !peer.demoted
+        {
+            peer.hint |= CLAIMED;
+        }
+    }
+
+    /// The peer was dropped as too slow: not dialled again for `wait`, and then
+    /// behind every peer that was not; its hints are gone.
+    pub fn demote(&mut self, addr: SocketAddr, wait: Duration, now: Instant) {
+        if let Some(peer) = self.peers.get_mut(&normalize(addr)) {
+            peer.retry_at = Some(now + wait);
+            peer.demoted = true;
+            peer.hint = 0;
+        }
+    }
+
+    /// Drop the peer's good standing and hints (it ranks with untried peers
+    /// again) but keep its backoff: it did not answer a dial.
     pub fn forget_good(&mut self, addr: SocketAddr) {
         if let Some(peer) = self.peers.get_mut(&normalize(addr)) {
             peer.last_good = None;
+            peer.hint = 0;
         }
     }
 
@@ -129,18 +185,30 @@ impl PeerBook {
         self.peers.is_empty()
     }
 
+    /// Peers to dial now, best first: fast, then seeders (hints a connection
+    /// confirmed), then not demoted; then live before untried before failed,
+    /// so a peer that missed a short first try waits behind fresh addresses;
+    /// then claimed seeders; then in a random order of this book.
     pub fn candidates(&self, now: Instant) -> Vec<SocketAddr> {
         let mut peers: Vec<_> = self
             .peers
             .iter()
             .filter(|(_, peer)| peer.retry_at.is_none_or(|retry| retry <= now))
+            .map(|(addr, peer)| {
+                let key = (
+                    Reverse(peer.hint & FAST),
+                    Reverse(peer.hint & SEED),
+                    peer.demoted,
+                    Reverse(peer.last_good),
+                    peer.failures,
+                    Reverse(peer.hint & CLAIMED),
+                    self.salt.hash_one(addr),
+                );
+                (key, *addr)
+            })
             .collect();
-        // Live before untried before failed: a peer that missed a short first try
-        // waits behind fresh addresses instead of taking their slots on address order.
-        peers.sort_unstable_by_key(|(addr, peer)| {
-            (std::cmp::Reverse(peer.last_good), peer.failures, **addr)
-        });
-        peers.into_iter().map(|(addr, _)| *addr).collect()
+        peers.sort_unstable();
+        peers.into_iter().map(|(_, addr)| addr).collect()
     }
 }
 

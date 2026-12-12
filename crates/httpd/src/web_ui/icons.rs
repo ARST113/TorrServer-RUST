@@ -1,4 +1,4 @@
-//! Lucide icons (lucide-static 1.86.0, ISC; see assets/LUCIDE-LICENSE.txt), inlined
+//! Lucide icons (lucide-static 1.90.0, ISC; see assets/LUCIDE-LICENSE.txt), inlined
 //! so the console needs no icon font or extra request. Each is decorative
 //! (`aria-hidden`): the control around it carries the accessible name.
 
@@ -14,7 +14,7 @@ pub(super) const MAGNET_ICON: &str = concat!(
 pub(super) const ROTATE_CCW: &str =
     r#"<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>"#;
 pub(super) const X: &str = r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#;
-pub(super) const LINK: &str = r#"<path d="m11 6 1.5-1.5a5 5 0 018.415 3.51A5 5 0 0119.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 01-8.415-3.51A5 5 0 014.5 12.5L6 11"/><path d="m9 15 6-6"/>"#;
+pub(super) const LINK: &str = r#"<path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/>"#;
 pub(super) const ELLIPSIS: &str = r#"<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"#;
 pub(super) const SQUARE: &str = r#"<rect width="18" height="18" x="3" y="3" rx="2"/>"#;
 pub(super) const SHARE: &str = r#"<path d="M12 2v13"/><path d="m16 6-4-4-4 4"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>"#;

@@ -11,22 +11,25 @@ use std::sync::Arc;
 
 use rand::rngs::SmallRng;
 use rand::{Rng, RngExt, SeedableRng};
-use seedpipe_sched::{Command, Event, MediaHints, SchedConfig, SchedStats, Scheduler, StreamError};
+use seedpipe_sched::{
+    Burst, Command, DropReason, Event, MediaHints, SchedConfig, SchedStats, Scheduler, StreamError,
+};
 use seedpipe_types::{
-    BitSet, BlockKey, FileIdx, Gen, Geometry, PeerSlot, PieceIdx, ReaderId, Tick,
+    BitSet, BlockKey, FileIdx, Gen, Geometry, PeerSlot, PieceIdx, ReaderId, SLAB_LEN, Tick, ticks,
 };
 
 use crate::budget::CountingBudget;
 use crate::driver::Driver;
 use crate::hash::{self, HashPool};
 use crate::report::{
-    ByteStats, CommandStats, FailRecord, MemoryStats, PeerReport, ReaderStats, SeekSample,
-    SimReport,
+    ByteStats, CommandStats, FailRecord, MemoryStats, PeerReport, ReaderStats, Sample, SeekSample,
+    SimReport, TurnoverStats,
 };
 use crate::spec::{Action, Holdings, Jitter, PeerSpec, PlaySpec, Scenario, SeekStyle};
 use crate::store::{Claim, HashJob, PieceState, Store};
 
 mod network;
+mod peer_cap;
 mod readers;
 
 /// Run a scenario against the real scheduler.
@@ -71,6 +74,8 @@ fn empty_report(scn: &Scenario, cap: u32, emergency: u32) -> SimReport {
         memory: MemoryStats {
             cap_slabs: cap,
             emergency_slabs: emergency,
+            peak_cap_slabs: cap,
+            final_cap_slabs: cap,
             ..MemoryStats::default()
         },
         readers: ReaderStats::default(),
@@ -81,6 +86,10 @@ fn empty_report(scn: &Scenario, cap: u32, emergency: u32) -> SimReport {
         sched: SchedStats::default(),
         budget: Default::default(),
         hash_max_queue_wait: 0,
+        turnover: TurnoverStats::default(),
+        timeline: Vec::new(),
+        dials: 0,
+        slow_drop_times: Vec::new(),
     }
 }
 
@@ -155,6 +164,8 @@ enum SimEv {
         peer: usize,
         conn: u32,
         msg: Down,
+        /// Already through the shared downlink (`NetConfig::downlink`).
+        linked: bool,
     },
     ServeDone {
         peer: usize,
@@ -176,7 +187,17 @@ enum SimEv {
     Reopen {
         player: usize,
         pos: u64,
+        /// Bytes the new stream reads (`PlaySpec::range` for a retry).
+        len: Option<u64>,
     },
+    /// The connector's once-a-second pass (only with a peer cap).
+    ConnTick,
+    /// A dial from the standby pool completes.
+    Dial(usize),
+    /// A dial to an unreachable standby peer times out.
+    DialFailed(usize),
+    /// The cache burst controller's tick (only with a burst).
+    BurstTick,
 }
 
 struct Timed {
@@ -217,6 +238,7 @@ struct Peer {
     connected: bool,
     conn: u32,
     discovered: bool,
+    joined_at: Tick,
     // Remote side.
     r_has: BitSet,
     r_choking: bool,
@@ -230,6 +252,9 @@ struct Peer {
     r_rate: u64,
     up_last: Tick,
     down_last: Tick,
+    /// Delivery time of this connection's last message through the shared
+    /// downlink: later messages may not overtake it.
+    link_hold: Tick,
     // Engine side.
     l_has: BitSet,
     l_choked: bool,
@@ -265,6 +290,8 @@ struct Player {
     cur: Option<Reader>,
     user_paused: bool,
     opened_once: bool,
+    /// Next entry of `PlaySpec::chain` to open.
+    chain_next: usize,
 }
 
 struct Sim<'a, D: Driver> {
@@ -292,6 +319,16 @@ struct Sim<'a, D: Driver> {
     pending_samples: Vec<usize>,
     rep: SimReport,
     stop: bool,
+    /// Time of the next once-a-second [`Sample`].
+    next_sample: Tick,
+    /// Standby peers (the engine's peer book) with the time each may be dialed.
+    standby: VecDeque<(usize, Tick)>,
+    /// Dials from the pool still in flight.
+    dialing: usize,
+    /// The cache burst policy, with [`Scenario::burst`].
+    burst: Option<Burst>,
+    /// When the shared downlink (`NetConfig::downlink`) is free again.
+    link_free: Tick,
 }
 
 impl<'a, D: Driver> Sim<'a, D> {
@@ -312,6 +349,7 @@ impl<'a, D: Driver> Sim<'a, D> {
                     connected: false,
                     conn: 0,
                     discovered: false,
+                    joined_at: 0,
                     l_has: BitSet::new(n),
                     r_has,
                     r_choking: true,
@@ -323,6 +361,7 @@ impl<'a, D: Driver> Sim<'a, D> {
                     r_rate: spec.rate,
                     up_last: 0,
                     down_last: 0,
+                    link_hold: 0,
                     l_choked: true,
                     l_outbox: Vec::new(),
                     l_flush_armed: false,
@@ -340,6 +379,7 @@ impl<'a, D: Driver> Sim<'a, D> {
                 cur: None,
                 user_paused: false,
                 opened_once: false,
+                chain_next: 0,
             })
             .collect();
         let mut rep = empty_report(scn, budget.cap(), budget.emergency());
@@ -358,6 +398,10 @@ impl<'a, D: Driver> Sim<'a, D> {
                 queue_overflow: 0,
                 strikes: 0,
                 disconnected: None,
+                rate: p.spec.rate,
+                seed: p.r_has.all(),
+                last_join: None,
+                connected_time: 0,
             })
             .collect();
         Self {
@@ -384,6 +428,15 @@ impl<'a, D: Driver> Sim<'a, D> {
             pending_samples: Vec::new(),
             rep,
             stop: false,
+            next_sample: 0,
+            standby: VecDeque::new(),
+            dialing: 0,
+            burst: scn.burst.as_ref().map(|b| {
+                let mut burst = Burst::new(b.cfg.clone(), scn.cap_bytes);
+                burst.set_limit(b.limit);
+                burst
+            }),
+            link_free: 0,
         }
     }
 
@@ -409,11 +462,14 @@ impl<'a, D: Driver> Sim<'a, D> {
     }
 
     fn run(&mut self) {
+        let capped = self.scn.peer_cap.is_some();
         for i in 0..self.peers.len() {
             let spec = &self.peers[i].spec;
             let (join_at, leave_at, on_discover) =
                 (spec.join_at, spec.leave_at, spec.join_on_discover);
-            if !on_discover {
+            if capped && spec.standby {
+                self.standby.push_back((i, 0));
+            } else if !on_discover {
                 self.push(join_at, SimEv::Join(i));
             }
             if let Some(t) = leave_at {
@@ -424,12 +480,19 @@ impl<'a, D: Driver> Sim<'a, D> {
             let t = self.scn.script[k].0;
             self.push(t, SimEv::Action(k));
         }
+        if capped {
+            self.start_conn_ticks();
+        }
+        if let Some(b) = &self.scn.burst {
+            self.push(b.every, SimEv::BurstTick);
+        }
         self.arm_wakeup();
         while let Some(t) = self.heap.pop() {
             if t.at > self.scn.duration {
                 self.now = self.scn.duration;
                 break;
             }
+            self.sample_until(t.at);
             self.now = t.at;
             self.rep.events += 1;
             self.handle(t.ev);
@@ -452,6 +515,12 @@ impl<'a, D: Driver> Sim<'a, D> {
 
     fn finish(mut self) -> SimReport {
         let now = self.now;
+        self.sample_until(now);
+        for (i, p) in self.peers.iter().enumerate() {
+            if p.connected {
+                self.rep.peers[i].connected_time += now - p.joined_at;
+            }
+        }
         for pl in &self.players {
             if let Some(r) = &pl.cur {
                 if let Some(s) = r.stalled_since {
@@ -459,6 +528,7 @@ impl<'a, D: Driver> Sim<'a, D> {
                 }
                 if let Some(s) = r.waiting_since {
                     self.rep.readers.max_wait = self.rep.readers.max_wait.max(now - s);
+                    self.rep.readers.waits.push((s, now - s));
                 }
             }
         }
@@ -467,10 +537,46 @@ impl<'a, D: Driver> Sim<'a, D> {
         self.rep.memory.peak_store_slabs = self.store.peak_slabs;
         self.rep.memory.peak_partials = self.store.peak_partials;
         self.rep.memory.final_held_slabs = self.budget.held();
+        self.rep.memory.peak_cap_slabs = self.budget.stats().peak_cap;
+        self.rep.memory.final_cap_slabs = self.budget.cap();
         self.rep.budget = self.budget.stats().clone();
         self.rep.sched = self.driver.stats();
         self.rep.hash_max_queue_wait = self.pool.max_queue_wait;
+        self.rep.turnover = self.driver.turnover_stats();
         self.rep
+    }
+
+    /// Record a [`Sample`] at every whole second up to `t`. Nothing changes between
+    /// events, so the state before the event at `t` is the state at each sample
+    /// time; sampling adds no events and cannot change the run.
+    fn sample_until(&mut self, t: Tick) {
+        while self.next_sample <= t {
+            let sample = Sample {
+                at: self.next_sample,
+                read: self.rep.bytes.read_by_players,
+                connected: self.peers.iter().filter(|p| p.connected).count() as u32,
+                verified_ahead: self.verified_ahead(),
+                partials: self.store.partials(),
+                cap_slabs: self.budget.cap(),
+                held_slabs: self.budget.held(),
+            };
+            self.rep.timeline.push(sample);
+            self.next_sample += ticks::secs(1);
+        }
+    }
+
+    /// Published bytes past the piece the slowest open reader is in.
+    fn verified_ahead(&self) -> u64 {
+        let slowest = self
+            .players
+            .iter()
+            .filter_map(|p| p.cur.as_ref())
+            .filter(|r| r.pos < r.end)
+            .map(|r| r.pos)
+            .min();
+        slowest
+            .and_then(|pos| self.geom.piece_at(pos))
+            .map_or(0, |p| self.store.published_bytes_after(p))
     }
 
     // ---- scheduler plumbing -------------------------------------------------------
@@ -568,10 +674,40 @@ impl<'a, D: Driver> Sim<'a, D> {
                     self.remote_recv(peer, msg);
                 }
             }
-            SimEv::Down { peer, conn, msg } => {
-                if self.live(peer, conn) {
-                    self.local_recv(peer, msg);
+            SimEv::Down {
+                peer,
+                conn,
+                msg,
+                linked,
+            } => {
+                if !self.live(peer, conn) {
+                    return;
                 }
+                if !linked && let Some(rate) = self.scn.net.downlink {
+                    // Through the shared downlink in arrival order; a block
+                    // takes its transmission time, and a connection's messages
+                    // keep their order.
+                    let mut at = self.now.max(self.peers[peer].link_hold);
+                    if let Down::Block { key, .. } = &msg {
+                        let size = self.geom.block_size(*key) as u64;
+                        self.link_free = at.max(self.link_free) + hash::duration(size, rate);
+                        at = self.link_free;
+                    }
+                    self.peers[peer].link_hold = at;
+                    if at > self.now {
+                        self.push(
+                            at,
+                            SimEv::Down {
+                                peer,
+                                conn,
+                                msg,
+                                linked: true,
+                            },
+                        );
+                        return;
+                    }
+                }
+                self.local_recv(peer, msg);
             }
             SimEv::ServeDone { peer, conn } => {
                 if self.live(peer, conn) {
@@ -623,10 +759,22 @@ impl<'a, D: Driver> Sim<'a, D> {
                     );
                 }
             }
-            SimEv::Reopen { player, pos } => {
+            SimEv::Reopen { player, pos, len } => {
                 if self.players[player].cur.is_none() {
                     let file = self.players[player].file;
-                    self.open_reader(player, file, pos, false);
+                    self.open_reader(player, file, pos, len, false);
+                }
+            }
+            SimEv::ConnTick => self.conn_tick(),
+            SimEv::Dial(i) => {
+                self.dialing -= 1;
+                self.join(i);
+            }
+            SimEv::DialFailed(i) => self.dial_failed(i),
+            SimEv::BurstTick => {
+                self.burst_tick();
+                if let Some(b) = &self.scn.burst {
+                    self.push(self.now + b.every, SimEv::BurstTick);
                 }
             }
         }
@@ -672,7 +820,8 @@ impl<'a, D: Driver> Sim<'a, D> {
                 self.close_reader(pi);
                 self.players[pi].file = file;
                 let initial = !self.players[pi].opened_once;
-                self.open_reader(pi, file, span.start + off, initial);
+                let len = self.players[pi].spec.range;
+                self.open_reader(pi, file, span.start + off, len, initial);
             }
             Action::Seek { player, off } => {
                 let Some(pi) = self.player_index(player) else {
@@ -684,14 +833,15 @@ impl<'a, D: Driver> Sim<'a, D> {
                 };
                 let pos = span.start + off;
                 let initial = !self.players[pi].opened_once;
+                let len = self.players[pi].spec.range;
                 match self.players[pi].spec.seek_style {
                     SeekStyle::CloseThenOpen => {
                         self.close_reader(pi);
-                        self.open_reader(pi, file, pos, initial);
+                        self.open_reader(pi, file, pos, len, initial);
                     }
                     SeekStyle::OpenThenClose => {
                         let old = self.players[pi].cur.take();
-                        self.open_reader(pi, file, pos, initial);
+                        self.open_reader(pi, file, pos, len, initial);
                         if let Some(r) = old {
                             self.retire_reader(r);
                         }
@@ -755,24 +905,71 @@ impl<'a, D: Driver> Sim<'a, D> {
                     }
                 }
             }
-            Action::Pressure { slabs } => {
-                let protected: Vec<PieceIdx> = self.reader_pieces();
-                let victims = self
-                    .store
-                    .pressure_victims(slabs, |p| protected.contains(&p));
-                for v in victims {
-                    match self.store.evict(v) {
-                        Ok(read) => {
-                            if !read {
-                                self.rep.bytes.evicted_unread += self.geom.piece_size(v) as u64;
-                            }
-                            self.rep.commands.pressure_evictions += 1;
-                            self.deliver(Event::Evicted(v));
-                        }
-                        Err(e) => self.violation(e),
-                    }
+            Action::Pressure { slabs } => self.pressure(slabs),
+            Action::BurstLimit { bytes } => match &mut self.burst {
+                Some(b) => {
+                    b.set_limit(bytes);
+                    // The engine acts on a new allowance at once.
+                    self.burst_tick();
                 }
+                None => self.violation("BurstLimit without a burst".into()),
+            },
+        }
+    }
+
+    /// Another torrent (or a burst shrink) needs memory: evict up to `slabs` of
+    /// evictable pieces, oldest first, and report `Evicted` for each. The
+    /// scheduler acts on each `Evicted` at once and may evict or reset a later
+    /// victim itself: a victim that is no longer an evictable published piece
+    /// is skipped (evicting it again was a harness error, not the
+    /// scheduler's).
+    fn pressure(&mut self, slabs: u32) {
+        let protected: Vec<PieceIdx> = self.reader_pieces();
+        let victims = self
+            .store
+            .pressure_victims(slabs, |p| protected.contains(&p));
+        for v in victims {
+            if !self.store.evictable_published(v) {
+                continue;
             }
+            match self.store.evict(v) {
+                Ok(read) => {
+                    if !read {
+                        self.rep.bytes.evicted_unread += self.geom.piece_size(v) as u64;
+                    }
+                    self.rep.commands.pressure_evictions += 1;
+                    self.deliver(Event::Evicted(v));
+                }
+                Err(e) => self.violation(e),
+            }
+        }
+    }
+
+    /// One tick of the cache burst, as the engine's controller runs it on its
+    /// pool: grow the cap at once, or free evictable memory and lower the cap
+    /// only as far as the slabs still held allow (the next tick goes on).
+    fn burst_tick(&mut self) {
+        let Some(burst) = &mut self.burst else {
+            return;
+        };
+        let slab = SLAB_LEN as u64;
+        let cap = self.budget.cap() as u64 * slab;
+        let held = self.budget.held() as u64 * slab;
+        let want = burst.tick(self.now, self.driver.burst_demand(), cap, held);
+        if want == cap {
+            return;
+        }
+        if want < cap {
+            let over = (held / slab).saturating_sub(want / slab);
+            if over > 0 {
+                self.pressure(over as u32);
+            }
+        }
+        let held = self.budget.held() as u64 * slab;
+        let new = if want > cap { want } else { want.max(held) };
+        if new != cap {
+            self.budget.set_cap((new / slab) as u32);
+            self.deliver(Event::CapChanged { bytes: new });
         }
     }
 
@@ -976,7 +1173,9 @@ impl<'a, D: Driver> Sim<'a, D> {
                     self.rep.peers[i].disconnected = Some(why);
                     self.drop_peer(i);
                     self.deliver(Event::PeerLeft(peer));
-                    if let Some(d) = self.peers[i].spec.rejoin_after {
+                    if self.scn.peer_cap.is_some() {
+                        self.back_to_pool(i, why);
+                    } else if let Some(d) = self.peers[i].spec.rejoin_after {
                         self.push(self.now + d, SimEv::Join(i));
                     }
                 }

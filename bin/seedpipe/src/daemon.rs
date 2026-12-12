@@ -132,6 +132,16 @@ pub(crate) struct ServeOptions {
     /// The engine may raise the budget to fit four pieces for every torrent.
     #[arg(long, value_name = "SIZE", env = "SEEDPIPE_CACHE", value_parser = crate::parse_size, help_heading = "Torrent engine")]
     cache: Option<u64>,
+    /// Most the cache may grow to while a stream downloads flat out, e.g.
+    /// 256MiB, or off.
+    ///
+    /// The cache grows in steps toward this total while a reader is
+    /// download-bound and more readahead helps, only as far as half the
+    /// memory available beyond 1 GiB, and shrinks back to --cache about 10 s
+    /// after. Never below --cache: a value at or under it is off. Defaults to
+    /// 256 MiB on desktop or 128 MiB on tv.
+    #[arg(long, value_name = "SIZE|off", env = "SEEDPIPE_CACHE_BURST", value_parser = crate::parse_burst, help_heading = "Torrent engine")]
+    cache_burst: Option<u64>,
     /// Target number of connected peers per torrent.
     ///
     /// Defaults to 80 on desktop or 40 on tv. The process file-descriptor
@@ -391,6 +401,7 @@ struct FileConfig {
     #[cfg(feature = "dlna")]
     dlna: bool,
     cache: Option<String>,
+    cache_burst: Option<String>,
     peers: Option<usize>,
     profile: Option<Profile>,
     bt_port: Option<u16>,
@@ -697,8 +708,15 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
         (None, Some(size)) => crate::parse_size(&size)?,
         (None, None) => cfg.cache_bytes,
     };
+    let burst_in_file = file.cache_burst.is_some();
+    cfg.cache_burst_bytes = match (options.cache_burst, file.cache_burst) {
+        (Some(bytes), _) => bytes,
+        (None, Some(size)) => crate::parse_burst(&size)?,
+        (None, None) => cfg.cache_burst_bytes,
+    };
     let locked = seedpipe_engine::Locked {
         cache: options.cache.is_some() || cache_in_file,
+        cache_burst: options.cache_burst.is_some() || burst_in_file,
         peers: options.peers.is_some() || file.peers.is_some(),
         bt_port: options.bt_port.is_some() || file.bt_port.is_some(),
         dht: switch(options.dht, options.no_dht, file.no_dht).is_some(),
@@ -1192,6 +1210,10 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
         if keep_awake {
             tokio::spawn(seedpipe::awake::while_streaming(engine.clone(), rx.clone()));
         }
+        tokio::spawn(seedpipe::host::watch_burst_allowance(
+            engine.clone(),
+            rx.clone(),
+        ));
         let mut listeners = JoinSet::new();
         listeners.spawn(seedpipe_httpd::serve_router(
             // LAN control: the token, not the peer address, decides (it is required).

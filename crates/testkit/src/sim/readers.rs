@@ -4,7 +4,16 @@
 use super::*;
 
 impl<D: Driver> Sim<'_, D> {
-    pub(super) fn open_reader(&mut self, pi: usize, file: u32, pos: u64, initial: bool) {
+    /// Open a stream of player `pi` at `pos` that reads `len` bytes (to the end
+    /// of the file if `None`), then closes.
+    pub(super) fn open_reader(
+        &mut self,
+        pi: usize,
+        file: u32,
+        pos: u64,
+        len: Option<u64>,
+        initial: bool,
+    ) {
         let Some(span) = self.geom.file_span(FileIdx(file)) else {
             return;
         };
@@ -12,6 +21,7 @@ impl<D: Driver> Sim<'_, D> {
             return;
         }
         let pos = pos.clamp(span.start, span.end - 1);
+        let end = len.map_or(span.end, |l| pos.saturating_add(l.max(1)).min(span.end));
         let rid = ReaderId(self.next_reader);
         self.next_reader += 1;
         let first = self.geom.piece_at(pos).unwrap_or(PieceIdx(0));
@@ -43,7 +53,7 @@ impl<D: Driver> Sim<'_, D> {
         pl.cur = Some(Reader {
             rid,
             start: pos,
-            end: span.end,
+            end,
             pos,
             played: pos,
             carry: 0,
@@ -69,10 +79,12 @@ impl<D: Driver> Sim<'_, D> {
             ..MediaHints::default()
         };
         self.rep.readers.opened += 1;
+        let announced = pl.spec.announce_end && end < span.end;
         self.deliver(Event::ReaderOpen {
             id: rid,
             file: FileIdx(file),
             pos,
+            end: announced.then_some(end),
             hints,
         });
         self.check_samples();
@@ -92,6 +104,7 @@ impl<D: Driver> Sim<'_, D> {
         }
         if let Some(s) = r.waiting_since {
             self.rep.readers.max_wait = self.rep.readers.max_wait.max(self.now - s);
+            self.rep.readers.waits.push((s, self.now - s));
         }
         if let Some(at) = self.pending_samples.iter().position(|&s| s == r.sample) {
             self.pending_samples.swap_remove(at);
@@ -130,7 +143,15 @@ impl<D: Driver> Sim<'_, D> {
         // The HTTP body ends with an error; dropping it closes the reader.
         self.close_reader(pi);
         if let Some(d) = self.players[pi].spec.retry_after_fail {
-            self.push(self.now + d, SimEv::Reopen { player: pi, pos });
+            let len = self.players[pi].spec.range;
+            self.push(
+                self.now + d,
+                SimEv::Reopen {
+                    player: pi,
+                    pos,
+                    len,
+                },
+            );
         }
     }
 
@@ -213,6 +234,7 @@ impl<D: Driver> Sim<'_, D> {
                 advanced = true;
                 if let Some(s) = r.waiting_since.take() {
                     self.rep.readers.max_wait = self.rep.readers.max_wait.max(now - s);
+                    self.rep.readers.waits.push((s, now - s));
                 }
                 r.waiting = None;
             } else {
@@ -261,12 +283,46 @@ impl<D: Driver> Sim<'_, D> {
             events.push(Event::ReaderPaused(r.rid));
         }
         let eof = r.pos >= r.end;
+        // A ranged stream (the seek bench) is done with its sample once it has
+        // read the seek unit, as the client measures it, even if pieces it
+        // read early were evicted before the last one was published.
+        if self.players[pi].spec.range.is_some()
+            && r.pos >= (r.start + self.scn.seek_unit).min(r.end)
+            && let Some(at) = self.pending_samples.iter().position(|&s| s == r.sample)
+        {
+            self.pending_samples.swap_remove(at);
+            let s = &mut self.rep.seeks[r.sample];
+            s.latency = Some(now - s.opened_at);
+            s.first_byte.get_or_insert(now - s.opened_at);
+        }
         self.players[pi].cur = Some(r);
         for ev in events {
             self.deliver(ev);
         }
         if eof {
             self.close_reader(pi);
+            self.chain_next(pi);
         }
+    }
+
+    /// After a stream read to its end, open the next of `PlaySpec::chain`.
+    fn chain_next(&mut self, pi: usize) {
+        let pl = &mut self.players[pi];
+        let Some(&(off, len)) = pl.spec.chain.get(pl.chain_next) else {
+            return;
+        };
+        pl.chain_next += 1;
+        let (file, gap) = (pl.file, pl.spec.chain_gap);
+        let Some(span) = self.geom.file_span(FileIdx(file)) else {
+            return;
+        };
+        self.push(
+            self.now + gap,
+            SimEv::Reopen {
+                player: pi,
+                pos: span.start + off,
+                len: Some(len),
+            },
+        );
     }
 }

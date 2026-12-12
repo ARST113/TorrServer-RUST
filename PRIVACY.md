@@ -89,6 +89,7 @@ Permissions, and why the app asks for them:
 |---|---|
 | `INTERNET` | To talk to peers, trackers and the DHT, to serve the video to players and the web console, and to ask GitHub for the latest release. |
 | `CHANGE_WIFI_MULTICAST_STATE` | To hear Local Service Discovery announcements from other clients on Wi-Fi, and, with **DLNA for smart TVs** on (off by default), TVs searching for media servers. That switch shows the library and **Continue watching** to every device on the network; see [Local network access](#local-network-access). |
+| `ACCESS_LOCAL_NETWORK` | On Android 17 and later (Android shows it as **Nearby devices**), to let the phone console, the API, DLNA and other devices on your network reach the app, and to hear Local Service Discovery and reach peers on your network. The app asks at launch; refused, playback on the TV and peers on the internet still work. Older Android versions grant this with `INTERNET`. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | To keep the streaming engine running while a player shows the video, and for the phone console, until you choose **Settings > Phone and service > Stop Seedpipe**. |
 | `RECEIVE_BOOT_COMPLETED` | To start when the TV boots, only if you turn on **Start with the TV** (off by default). |
 | `WRITE_EPG_DATA` | To put up to 10 **Continue watching** items in the home screen's Watch Next row. |

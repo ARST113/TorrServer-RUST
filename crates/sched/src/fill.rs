@@ -9,6 +9,8 @@
 //!   reader's range is scanned from a frontier cursor with word-wise bit operations
 //!   (first block with `!(have | req)` in a piece that is open and the peer holds).
 //!   No allocation, cost proportional to blocks emitted plus a few words per range.
+//! - **Head rescue** (`dup.rs`): head blocks whose only copy sits on a rel-slow
+//!   peer are moved (unsent) or raced (on the wire) to a faster holder.
 //! - **Seek sweep**: unwanted requests are retracted (unsent) or cancelled (on the
 //!   wire), except blocks of pieces more than half received near some reader.
 
@@ -45,7 +47,8 @@ struct Head {
 const HEADS: usize = 16;
 
 impl Scheduler {
-    /// Push critical blocks, fill dirty peers, run the duplicate pass.
+    /// Rescue head blocks held by slow peers, push critical blocks, fill dirty
+    /// peers, run the duplicate pass.
     pub(crate) fn schedule(
         &mut self,
         now: Tick,
@@ -57,6 +60,12 @@ impl Scheduler {
             // peers already visited; go round again so none stays idle (I4).
             if self.readers.iter().any(|r| r.active() && r.ladder >= 1) {
                 self.dup_pass(now, true, budget, out);
+            }
+            if self.rescue_readers().next().is_some() {
+                self.rescue_head(now, budget, out);
+            } else {
+                // Nobody to rescue for: the duplicate floor is off again.
+                self.rescue_pending = false;
             }
             for round in 0..3 {
                 let drops = self.drops;
@@ -110,24 +119,66 @@ impl Scheduler {
         Some(ticks::as_secs_f64(snap) + extra as f64 / q.snap_rate)
     }
 
+    /// Bandwidth-relative slowness: `q` was sampled at the last snapshot and its
+    /// rate snapshot times `slow_ratio` is below `top_rate` (the second-best
+    /// peer's). A uniformly slow swarm has no such peer; with `slow_ratio`
+    /// infinite nobody is. Snapshot state only, like `slow_eta`.
+    pub(crate) fn rel_slow(&self, q: &crate::peer::Peer) -> bool {
+        q.eta_snap.is_some() && q.snap_rate * self.cfg.slow_ratio < self.top_rate
+    }
+
     /// Slow-peer rule (deadline-aware): peer `s` does not get piece `p` (a block
     /// of it, or with `whole_piece` the rest of the piece) due in `dl_secs` if it
     /// would miss that deadline while another unchoked, unsnubbed holder would meet
     /// it, or, when nobody can, while another is at least 4x faster (and a second
     /// sooner): then the block waits for that peer's next free slot rather than
-    /// going to whichever slow peer is filled first. A peer with no rate sample yet
-    /// is never held back here. Snapshots are refreshed every `eta_refresh`; the fill
-    /// and the I4 check read the same state, so they agree.
+    /// going to whichever slow peer is filled first. A rel-slow peer (`rel_slow`)
+    /// must also finish with `slow_slack` to spare, else it gives way to a holder
+    /// both `slow_ratio` times faster in bandwidth and `slow_ratio` times sooner
+    /// that had room at the snapshot and is not window-limited, so equal-rate
+    /// peers never skip each other and a supply-limited swarm (every fast peer
+    /// busy) keeps using its slow peers. A peer with no rate sample yet
+    /// is never held back here. A peer `slow_eta_own` times slower than
+    /// `top_rate` is judged by its snapshot plus the bytes it was given since
+    /// (other peers, and every holder it is compared with, by their snapshots
+    /// only). Snapshots are refreshed every `eta_refresh`; the
+    /// fill and the I4 check read the same state and pass the same deadline
+    /// (`Reader::slow_dl_secs`), so they agree.
     pub(crate) fn slow_skip(&self, s: usize, p: usize, dl_secs: f64, whole_piece: bool) -> bool {
         let Some(Some(me)) = self.peers.get(s) else {
             return false;
         };
-        let Some(mine) = self.slow_eta(me, p, whole_piece) else {
+        let Some(mut mine) = self.slow_eta(me, p, whole_piece) else {
             return false;
         };
-        if mine <= dl_secs {
+        let rs = self.rel_slow(me);
+        if self.cfg.slow_eta_own > 0.0 && me.snap_rate * self.cfg.slow_eta_own < self.top_rate {
+            // Work given to this clearly slower peer since the snapshot
+            // (earlier in this fill, or since the last refresh) sits ahead of
+            // the piece too. It only grows within a turn, so the I4 check
+            // agrees. Not for peers about as fast as the best: among equals,
+            // each would look worse than the others' stale snapshots and all
+            // would hold back.
+            mine += me.live_bytes.saturating_sub(me.snap_live) as f64 / me.snap_rate;
+        }
+        let thr = if rs {
+            dl_secs / self.cfg.slow_slack
+        } else {
+            dl_secs
+        };
+        if mine <= thr {
             return false;
         }
+        let ratio = self.cfg.slow_ratio;
+        let faster = |e: f64, q: &crate::peer::Peer| {
+            (e <= dl_secs && mine > dl_secs)
+                || (e * 4.0 <= mine && mine - e >= 1.0)
+                || (rs
+                    && !q.snap_capped
+                    && q.snap_room
+                    && q.snap_rate >= me.snap_rate * ratio
+                    && e * ratio <= mine)
+        };
         // A peer parole keeps off the piece is no better (DESIGN §7).
         let better = |q: &crate::peer::Peer| {
             !q.choked
@@ -135,7 +186,7 @@ impl Scheduler {
                 && q.holds(p)
                 && self
                     .slow_eta(q, p, whole_piece)
-                    .is_some_and(|e| e <= dl_secs || (e * 4.0 <= mine && mine - e >= 1.0))
+                    .is_some_and(|e| faster(e, q))
                 && !self.solo_blocked(q.slot.0 as usize, p)
         };
         // Usually one of the two fastest peers settles it; scan only otherwise.
@@ -249,7 +300,7 @@ impl Scheduler {
                 && self.slow_skip(
                     s,
                     p,
-                    r.deadline_secs(self.lay.piece_start(p), &self.cfg),
+                    r.slow_dl_secs(self.lay.piece_start(p), &self.cfg),
                     true,
                 )
             {
@@ -336,11 +387,10 @@ impl Scheduler {
             return;
         }
         // Only a peer slower than the fastest snapshot can miss a deadline another
-        // peer meets; skip the per-piece check otherwise.
-        let slow = match (p.eta_snap, self.best_eta) {
-            (Some(m), Some(b)) => m > b,
-            _ => false,
-        };
+        // peer meets, and only a rel-slow one needs the slack; skip the per-piece
+        // check otherwise.
+        let slow =
+            matches!((p.eta_snap, self.best_eta), (Some(m), Some(b)) if m > b) || self.rel_slow(p);
         let mut room = depth - p.live;
         room = self.fill_class(s, &[URG as u8], room, slow, now, budget, out);
         if room > 0 {
@@ -537,6 +587,9 @@ impl Scheduler {
             let p = key.piece.usize();
             if !self.have.get(g) && !self.req.get(g) {
                 let generation = self.pieces[p].generation;
+                let sdl =
+                    self.readers[h.reader as usize].slow_dl_secs(self.lay.offset(g), &self.cfg);
+                let rest = self.whole_piece_rest(p);
                 let mut pick: Option<(Tick, usize)> = None;
                 for (ci, c) in cands.iter().enumerate() {
                     let Some(Some(pr)) = self.peers.get(c.slot as usize) else {
@@ -547,16 +600,38 @@ impl Scheduler {
                     }
                     if pr.has_entry(key, generation)
                         || self.solo_blocked(c.slot as usize, p)
-                        || self.slow_skip(c.slot as usize, p, h.dl, false)
+                        || self.slow_skip(c.slot as usize, p, sdl, false)
                     {
                         continue;
                     }
-                    let eta = if c.sampled {
+                    let mut eta = if c.sampled {
                         c.base + ((pr.live_bytes + BLOCK_LEN as u64) as f64 / c.rate * 1e6) as Tick
                     } else {
                         // Tie-break unsampled peers by how many critical blocks they hold.
                         unknown + pr.crit_live as Tick
                     };
+                    if pick.is_some_and(|(b, _)| eta >= b) {
+                        continue;
+                    }
+                    // The piece is only useful once whole: while a faster peer has
+                    // room (`fast_room`), a rel-slow peer not yet working on it is
+                    // judged by the rest of it too, so with an empty queue it no
+                    // longer ties with a fast peer at depth. With every faster
+                    // peer busy the head needs the slow peers' blocks as well.
+                    // (Every peer judged so would hand the whole piece to the first
+                    // one to take a block of it, and the push would stop spreading.)
+                    if c.sampled
+                        && rest > 0
+                        && self.rel_slow(pr)
+                        && self.fast_room
+                        && !pr.reqs.iter().any(|e| {
+                            e.key.piece == key.piece
+                                && e.generation == generation
+                                && e.state == ReqState::Live
+                        })
+                    {
+                        eta += (rest as f64 / c.rate * 1e6) as Tick;
+                    }
                     if pick.is_none_or(|(b, _)| eta < b) {
                         pick = Some((eta, ci));
                     }
@@ -596,6 +671,13 @@ impl Scheduler {
             }
         }
         self.scratch_cands = cands;
+    }
+
+    /// Bytes of piece `p` still missing besides one block: what a rel-slow peer
+    /// not yet working on `p` adds to its critical-push eta.
+    fn whole_piece_rest(&self, p: usize) -> u64 {
+        let pc = &self.pieces[p];
+        pc.nblocks.saturating_sub(pc.nrecv).saturating_sub(1) as u64 * BLOCK_LEN as u64
     }
 
     /// Normal reservations are known to fail this turn for piece `p`. An urgent
@@ -817,6 +899,7 @@ impl Scheduler {
         pr.crit_live += critical as u32;
         pr.open_entries += 1;
         pr.rate.start(now);
+        pr.sat_note(now, 0, cfg);
         pr.next_due = pr.next_due.min(now + timeout).min(dup_at);
         let depth = pr.depth(cfg, now);
         let holds = pr.holds(p);

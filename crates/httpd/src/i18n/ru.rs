@@ -167,8 +167,8 @@ pub(super) const API: &[(&str, &str)] = &[
         "sort — hash, name, added или size; order — asc или desc; limit — от 1 до 500; cursor должен быть из X-Next-Cursor с той же сортировкой и порядком",
     ),
     (
-        "send a JSON object with only cache_mib, peers, bt_port, dht, upnp, natpmp, stall_timeout_secs, download_limit_kib and upload_limit_kib",
-        "отправьте JSON-объект только с cache_mib, peers, bt_port, dht, upnp, natpmp, stall_timeout_secs, download_limit_kib и upload_limit_kib",
+        "send a JSON object with only cache_mib, cache_burst_mib, peers, bt_port, dht, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib and update_check",
+        "отправьте JSON-объект только с cache_mib, cache_burst_mib, peers, bt_port, dht, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib и update_check",
     ),
     (
         "persistence is off, so settings cannot be saved",
@@ -280,6 +280,8 @@ pub(super) const API: &[(&str, &str)] = &[
         "{0t}: значение должно быть от {1} до {2t}.",
     ),
     ("Memory cache", "Кэш в памяти"),
+    ("Cache burst", "Рост кэша"),
+    ("Cache burst (0 for off)", "Рост кэша (0 — выключен)"),
     ("Peers per torrent", "Пиров на торрент"),
     ("Stall timeout", "Тайм-аут простоя"),
     (
@@ -1145,6 +1147,14 @@ pub(super) const UI: &[(&str, &str)] = &[
     ("Off", "Выкл"),
     ("Memory cache for video data", "Кэш видеоданных в памяти"),
     ("{n} MiB (auto)", "{0} MiB (авто)"),
+    (
+        "Cache burst while downloading flat out",
+        "Рост кэша при загрузке на полной скорости",
+    ),
+    (
+        "While a stream downloads as fast as peers send, the cache may grow to this in total, then shrinks back about 10 seconds after. Only as far as free memory allows. 0 turns it off.",
+        "Пока поток загружается так быстро, как отдают пиры, кэш может вырасти до этого размера, а примерно через 10 секунд после — уменьшается обратно. Лишь насколько позволяет свободная память. 0 выключает.",
+    ),
     (
         "How far ahead seedpipe can buffer. More smooths out slow peers but uses more RAM.",
         "Насколько вперёд seedpipe может буферизовать. Больше — сглаживает медленных пиров, но расходует больше памяти.",

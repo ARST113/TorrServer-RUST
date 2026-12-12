@@ -133,10 +133,20 @@ pub fn scenario_seed() -> (u64, bool) {
     }
 }
 
+/// `SEEDPIPE_SIM_NO_SEEK_FIXES=1` is set: `apply_env` turns the seek switches off.
+pub fn seek_fixes_off_by_env() -> bool {
+    std::env::var("SEEDPIPE_SIM_NO_SEEK_FIXES").is_ok_and(|v| !v.is_empty() && v != "0")
+}
+
 /// Environment overrides for scenario tests. `SEEDPIPE_SIM_LENIENT=1` keeps running
 /// after a violation (all violations are still reported and still fail the test),
-/// so the rest of the metrics can be inspected.
+/// so the rest of the metrics can be inspected. `SEEDPIPE_SIM_NO_SEEK_FIXES=1`
+/// runs with the seek switches off (`scenarios::without_seek_fixes`), to
+/// compare against the scheduler before the seek fixes.
 pub fn apply_env(mut scn: crate::Scenario) -> crate::Scenario {
+    if seek_fixes_off_by_env() {
+        scn = crate::scenarios::without_seek_fixes(scn);
+    }
     if std::env::var("SEEDPIPE_SIM_LENIENT").is_ok_and(|v| !v.is_empty() && v != "0") {
         scn.limits.strict = false;
     }

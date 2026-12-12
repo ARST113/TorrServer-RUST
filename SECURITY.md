@@ -2,13 +2,13 @@
 
 ## Supported versions
 
-seedpipe is pre-1.0 software (0.1.0 was the first release). Security fixes go into the latest release and the `main` branch only.
+seedpipe 1.0.0 is the first stable release (0.1.0 was the first release). Security fixes go into the latest release and the `main` branch only.
 
 | Version | Supported |
 |---|---|
-| 0.x, latest release | Yes |
+| 1.x, latest release | Yes |
 | `main` | Yes |
-| Older 0.x releases | No; upgrade to the latest release |
+| Older releases (earlier 1.x, all 0.x) | No; upgrade to the latest release |
 
 ## Reporting a vulnerability
 

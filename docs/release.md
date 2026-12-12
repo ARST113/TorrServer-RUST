@@ -25,11 +25,12 @@ seedpipe follows [Semantic Versioning 2.0](https://semver.org/spec/v2.0.0.html).
   98). No other pre-release labels: the APK's versionCode is computed from
   these (see [versionCode](#versioncode)), and `.github/scripts/version.sh`
   rejects anything else.
-- **Before 1.0**, a minor version (0.Y.0) may change the CLI, the
-  configuration, the REST API or the storage format; a storage change comes
-  with an [upgrade fixture](#upgrade-fixtures) so the old state still opens. A
-  patch version (0.Y.Z) only fixes, and keeps the API and storage compatible.
-  1.0 will freeze the `/api/v1` contract, the CLI flags and the storage format.
+- **From 1.0**, the `/api/v1` REST API, the CLI flags, the configuration and
+  the storage format stay compatible across 1.x: a minor version (1.Y.0) may
+  add to them, a patch version (1.Y.Z) only fixes, and a breaking change needs
+  2.0. A new storage format comes with an [upgrade fixture](#upgrade-fixtures)
+  so older state still opens. 1.0.0 keeps the REST API at `/api/v1`. Before
+  1.0, a minor version (0.Y.0) could change any of these.
 - **The REST API** is versioned by its path, `/api/v1`, not by the product
   version; `info.version` in [`openapi.yaml`](openapi.yaml) is that contract's
   version.

@@ -4,15 +4,22 @@ Every user-visible change to seedpipe: the binary and daemon, the REST API,
 the web console, the Android TV app and the Lampa plugin. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) as described in
-[docs/release.md](docs/release.md#versioning). Before 1.0, a minor version may
-change the CLI, configuration, API or storage format; a patch version only
-fixes.
+[docs/release.md](docs/release.md#versioning). From 1.0, the `/api/v1` REST
+API, the CLI flags, the configuration and the storage format stay compatible
+within a major version: a minor version adds, a patch version only fixes.
 
 A release's notes on GitHub are its section below, so add an entry under
 **Unreleased** with each change, and rename the section to the version and
 date when cutting the release.
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-12
+
+The first stable release. The `/api/v1` REST API, the CLI flags, the
+configuration and the storage format are now stable: every 1.x release keeps
+them compatible, and a breaking change needs 2.0. The REST API stays at
+`/api/v1`, and the storage of 0.x releases opens unchanged.
 
 ### Added
 

@@ -2068,7 +2068,7 @@ dependencies = [
 
 [[package]]
 name = "seedpipe-discovery"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "futures",
  "librqbit-core",
@@ -2088,7 +2088,7 @@ dependencies = [
 
 [[package]]
 name = "seedpipe-engine"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "bytes",
  "futures",
@@ -2126,7 +2126,7 @@ dependencies = [
 
 [[package]]
 name = "seedpipe-httpd"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "axum",
  "futures",
@@ -2150,7 +2150,7 @@ dependencies = [
 
 [[package]]
 name = "seedpipe-sched"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "seedpipe-types",
  "smallvec",
@@ -2158,7 +2158,7 @@ dependencies = [
 
 [[package]]
 name = "seedpipe-store"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "arc-swap",
  "bytes",
@@ -2172,11 +2172,11 @@ dependencies = [
 
 [[package]]
 name = "seedpipe-types"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "seedpipe-wire"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dontfrag",
  "futures",

@@ -14,6 +14,8 @@ date when cutting the release.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-13
+
 ### Fixed
 
 - **Magnet links can no longer crash the daemon.** A link whose file selection

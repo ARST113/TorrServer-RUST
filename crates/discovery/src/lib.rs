@@ -3,6 +3,7 @@
 #[cfg(feature = "blocklist")]
 mod blocklist;
 mod lsd;
+mod magnet;
 mod network;
 mod peer_book;
 mod tls;
@@ -35,8 +36,8 @@ use tokio::{
 
 #[cfg(feature = "blocklist")]
 pub use blocklist::{Blocklist, ParseReport};
-pub use librqbit_core::magnet::Magnet;
 pub use lsd::LsdSource;
+pub use magnet::parse_magnet;
 #[cfg(feature = "proxy")]
 pub use network::TrackerEgress;
 pub use network::{DhtNode, DhtNodes, DhtSource, TrackerClients, TrackerSource};

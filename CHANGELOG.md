@@ -16,6 +16,9 @@ date when cutting the release.
 
 ### Fixed
 
+- **Magnet links can no longer crash the daemon.** A link whose file selection
+  (`so=`) named a huge range made seedpipe abort or fail the request while
+  listing the files. The selection, which seedpipe never used, is now ignored.
 - **Android TV, a film's page.** Seeders and State now follow the torrent
   while the page is open, and the statistics appear when a stored torrent
   starts streaming. Buttons that do not fit on one line continue on the next

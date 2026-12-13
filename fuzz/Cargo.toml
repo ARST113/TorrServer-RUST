@@ -10,7 +10,6 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
-librqbit-core = { version = "=9.1.0", default-features = false, features = ["sha1-ring"] }
 librqbit-sha1-wrapper = { version = "=9.1.0", default-features = false, features = ["sha1-ring"] }
 seedpipe-engine = { path = "../crates/engine", features = ["fuzzing"] }
 seedpipe-httpd = { path = "../crates/httpd" }

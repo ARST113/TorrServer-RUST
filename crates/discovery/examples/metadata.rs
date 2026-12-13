@@ -9,7 +9,7 @@ use std::{
 
 use librqbit_core::{peer_id::generate_azereus_style, torrent_metainfo::torrent_from_bytes};
 use seedpipe_discovery::{
-    DhtSource, Magnet, ManualSource, PeerSource, SourceCtx, TrackerSource, resolve_metadata,
+    DhtSource, ManualSource, PeerSource, SourceCtx, TrackerSource, parse_magnet, resolve_metadata,
 };
 use seedpipe_wire::{Dialer, SocketSupervisor, TcpTransport};
 use tracing_subscriber::{filter::Targets, fmt, prelude::*};
@@ -34,7 +34,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .unwrap_or(NonZeroUsize::MIN);
 
     let (info_hash, trackers, expected) = if input.starts_with("magnet:") {
-        let magnet = Magnet::parse(&input)?;
+        let magnet = parse_magnet(&input)?;
         let info_hash = magnet.as_id20().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "a v1 info hash is required")
         })?;

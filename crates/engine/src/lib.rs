@@ -68,9 +68,9 @@ pub use seedpipe_discovery::http_client;
 /// Make ring the rustls crypto provider; needed before any `reqwest` client is built.
 pub use seedpipe_discovery::install_crypto_provider;
 use seedpipe_discovery::{
-    DhtNodes, DhtSource, LsdSource, Magnet, ManualSource, MetadataProgress, PeerBook, PeerSource,
+    DhtNodes, DhtSource, LsdSource, ManualSource, MetadataProgress, PeerBook, PeerSource,
     SourceCtx, TrackerClients, TrackerSource, Transfer, TransferStats, WarmSource, discover,
-    resolve_metadata_with_progress,
+    parse_magnet, resolve_metadata_with_progress,
 };
 use seedpipe_sched::SchedConfig;
 use seedpipe_store::{PoolConfig, SlabPool, TorrentShared};
@@ -542,7 +542,7 @@ impl Link {
     /// A magnet URI, a 40-character hex info hash, or a path to a `.torrent` file.
     pub fn parse(input: &str) -> Result<Self, EngineError> {
         if input.starts_with("magnet:") {
-            let m = Magnet::parse(input).map_err(|e| EngineError::BadLink(e.to_string()))?;
+            let m = parse_magnet(input).map_err(EngineError::BadLink)?;
             let info_hash = m
                 .as_id20()
                 .ok_or_else(|| EngineError::BadLink("a v1 info hash is required".into()))?;
@@ -2856,6 +2856,30 @@ fn settle_tracker_clients(
 #[allow(clippy::unwrap_used)]
 mod private_tests {
     use super::*;
+
+    /// A magnet's file selection (`so`) is never expanded: these ranges would
+    /// abort the process or panic. Its info hash and trackers are still read.
+    #[test]
+    fn magnet_file_selections_are_ignored() {
+        let hash = "cfe1119f0123456789abcdef0123456789abcdef";
+        for so in [
+            "so=0,2-4",
+            "so=0-11111111111110000",
+            "so=0-18446744073709551615",
+            "s%6f=0-18446744073709551615",
+        ] {
+            let uri = format!("magnet:?xt=urn:btih:{hash}&{so}&tr=udp%3A%2F%2Ft.example%3A6969");
+            let Ok(Link::Magnet {
+                info_hash,
+                trackers,
+            }) = Link::parse(&uri)
+            else {
+                panic!("{uri} is a magnet link");
+            };
+            assert_eq!(info_hash.as_string(), hash);
+            assert_eq!(trackers, ["udp://t.example:6969"]);
+        }
+    }
 
     /// The peer ID names seedpipe and its version, Azureus style.
     #[test]

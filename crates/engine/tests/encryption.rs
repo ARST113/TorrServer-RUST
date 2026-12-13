@@ -43,6 +43,16 @@ fn encrypted(eng: &Engine) -> [u64; 2] {
     [e.get(0), e.get(1)]
 }
 
+/// Wait for the first encrypted inbound peer to be counted: the engine counts it
+/// only after sending its handshake, so a client can be done before that.
+async fn inbound_encrypted(eng: &Engine) -> u64 {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while encrypted(eng)[1] == 0 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    encrypted(eng)[1]
+}
+
 const FIXTURE: (u32, u64) = (64 * 1024, 512 * 1024);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -143,7 +153,7 @@ async fn inbound_peers_are_recognised_by_their_first_bytes() {
             dial_in(&eng, fx.info_hash, true).await,
             "{policy:?}: encrypted"
         );
-        assert_eq!(encrypted(&eng)[1], 1);
+        assert_eq!(inbound_encrypted(&eng).await, 1);
         assert_eq!(
             dial_in(&eng, fx.info_hash, false).await,
             plain_ok,

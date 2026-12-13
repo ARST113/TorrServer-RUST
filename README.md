@@ -30,7 +30,11 @@ The same engine runs as a single command-line binary, as a daemon with a REST AP
 </p>
 <p align="center"><sub>The web console playing <a href="https://durian.blender.org">Sintel</a>. Films and posters © Blender Foundation, CC BY.</sub></p>
 
-<!-- TODO: screenshots of the Android TV app. -->
+<p align="center">
+  <img src="docs/images/tv-home.jpg" alt="The Android TV app: Continue watching and the film library" width="49%">
+  <img src="docs/images/tv-film.jpg" alt="A film's page in the Android TV app while it streams: speed, buffer, peers and health" width="49%">
+</p>
+<p align="center"><sub>The Android TV app with films from the <a href="https://studio.blender.org/films/">Blender Foundation</a>, CC BY.</sub></p>
 
 ## Quick start
 

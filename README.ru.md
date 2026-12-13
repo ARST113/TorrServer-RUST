@@ -28,6 +28,12 @@ seedpipe превращает magnet-ссылку, файл `.torrent` или in
 </p>
 <p align="center"><sub>Веб-консоль воспроизводит <a href="https://durian.blender.org">Sintel</a>. Фильмы и постеры © Blender Foundation, CC BY.</sub></p>
 
+<p align="center">
+  <img src="docs/images/tv-home-ru.jpg" alt="Приложение для Android TV: «Продолжить просмотр» и фильмы" width="49%">
+  <img src="docs/images/tv-film-ru.jpg" alt="Страница фильма в приложении для Android TV во время потока: скорость, буфер, пиры и состояние" width="49%">
+</p>
+<p align="center"><sub>Приложение для Android TV с фильмами <a href="https://studio.blender.org/films/">Blender Foundation</a>, CC BY.</sub></p>
+
 Приложение для Android TV, веб-консоль и руководства переведены на русский; список руководств — в разделе [Документация](#документация).
 
 ## Быстрый старт

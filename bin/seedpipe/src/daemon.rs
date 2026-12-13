@@ -1133,11 +1133,18 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
         // GStreamer plugin stops the start, as before.
         #[cfg(all(feature = "web-ui", not(target_os = "android")))]
         let hls = match &options.web_hls {
-            Some(worker) => Some(
-                seedpipe_httpd::Hls::start(engine.clone(), worker.clone())
-                    .await
-                    .map_err(|err| format!("web HLS: {err}"))?,
-            ),
+            Some(worker) => {
+                let check = seedpipe_httpd::Hls::start(engine.clone(), worker.clone());
+                match check_hls(check, shutdown.as_mut()).await {
+                    Some(hls) => Some(hls.map_err(|err| format!("web HLS: {err}"))?),
+                    None => {
+                        // Asked to stop meanwhile: exit 0, as below.
+                        let _ =
+                            tokio::time::timeout(Duration::from_secs(5), engine.shutdown()).await;
+                        return Ok(());
+                    }
+                }
+            }
             None => None,
         };
         let http_router = router.clone();
@@ -1283,6 +1290,41 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
             }
         }
     }
+}
+
+/// The result of the HLS worker's `check`, or `None` if `shutdown` came first.
+/// A check that takes a while says why: nothing is served until it ends.
+#[cfg(all(feature = "web-ui", not(target_os = "android")))]
+async fn check_hls<T>(
+    check: impl Future<Output = std::io::Result<T>>,
+    mut shutdown: std::pin::Pin<&mut impl Future<Output = ()>>,
+) -> Option<std::io::Result<T>> {
+    let mut check = std::pin::pin!(check);
+    let mut notice = std::pin::pin!(tokio::time::sleep(Duration::from_secs(3)));
+    let mut noticed = false;
+    let result = loop {
+        tokio::select! {
+            biased;
+            () = &mut shutdown => return None,
+            result = &mut check => break result,
+            () = &mut notice, if !noticed => {
+                noticed = true;
+                eprintln!(
+                    "seedpipe: web HLS: waiting for GStreamer to scan its plugins; the first start after installing or upgrading it can take a few minutes"
+                );
+            }
+        }
+    };
+    // Ctrl-C in a terminal stops the worker too, perhaps before this process
+    // sees the signal: that is a stop, not a broken worker.
+    if result.is_err()
+        && tokio::time::timeout(Duration::from_millis(200), shutdown)
+            .await
+            .is_ok()
+    {
+        return None;
+    }
+    Some(result)
 }
 
 /// Lets a running daemon's connections finish answering the request that

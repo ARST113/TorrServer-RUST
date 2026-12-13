@@ -77,7 +77,9 @@ seedpipe-hls service install -- --web-ui --web-hls
    ```
 
 2. Check that the worker finds GStreamer and its plugins. It prints nothing
-   and exits 0 when everything is there:
+   and exits 0 when everything is there. The first run after installing or
+   upgrading GStreamer scans every plugin: it can take a minute or more and
+   print warnings about plugins Seedpipe does not use:
 
    ```bash
    seedpipe-hls-worker --check

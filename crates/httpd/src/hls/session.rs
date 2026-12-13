@@ -38,6 +38,12 @@ use tokio_util::io::ReaderStream;
 use super::{Refusal, Status};
 
 const MAX_SESSIONS: usize = 2;
+/// How long GStreamer may take to load. Its first start after an install or
+/// an upgrade scans every plugin, and macOS checks each new library online
+/// meanwhile: about 40 s for Homebrew's 270 plugins, longer on a slow link. A
+/// scan that is killed saves nothing, so it must fit in one attempt.
+const LOADING: Duration = Duration::from_secs(180);
+/// How long a conversion may take to publish once GStreamer has loaded.
 const STARTUP: Duration = Duration::from_secs(50);
 const IDLE: Duration = Duration::from_secs(45);
 const DISK_LIMIT: u64 = 256 << 20;
@@ -49,6 +55,8 @@ const FAILED: u8 = 2;
 const UNSUPPORTED: u8 = 3;
 const SEEK_FAILED: u8 = 4;
 const MANIFEST: &str = "index.m3u8";
+/// The file a worker creates once GStreamer has loaded.
+const LOADED: &str = "loaded";
 
 /// Desktop HLS: converts MKV files to HLS on demand with
 /// `seedpipe-hls-worker`, for the console and the API. Build one with
@@ -119,8 +127,14 @@ struct Timing {
 impl Hls {
     /// Find `worker` (the bare name `seedpipe-hls-worker` is looked up beside
     /// this executable, then on `PATH`) and check its GStreamer plugins with
-    /// `--check`. Fails when either is missing.
+    /// `--check`. Fails when either is missing. Normally instant, but it may
+    /// take minutes while GStreamer scans its plugins; dropping the future
+    /// stops the check.
     pub async fn start(engine: Engine, worker: PathBuf) -> io::Result<Self> {
+        Self::start_within(engine, worker, LOADING).await
+    }
+
+    async fn start_within(engine: Engine, worker: PathBuf, limit: Duration) -> io::Result<Self> {
         let worker = resolve_worker(worker).await?;
         let mut probe = Command::new(&worker);
         probe
@@ -128,7 +142,7 @@ impl Hls {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .kill_on_drop(true);
-        let status = tokio::time::timeout(Duration::from_secs(15), probe.status())
+        let status = tokio::time::timeout(limit, probe.status())
             .await
             .map_err(|_| io::Error::other("GStreamer worker check timed out"))??;
         if !status.success() {
@@ -569,6 +583,7 @@ async fn convert(session: &Session, mut command: Command, mut stop: watch::Recei
     match command.spawn() {
         Ok(mut child) => {
             let mut tick = tokio::time::interval(Duration::from_secs(1));
+            let mut loaded = None;
             let mut published = false;
             let ended = loop {
                 tokio::select! {
@@ -591,7 +606,14 @@ async fn convert(session: &Session, mut command: Command, mut stop: watch::Recei
                         }
                         if !published {
                             published = session.manifest().await.is_some() && session.timing().await.is_some();
-                            if !published && born.elapsed() >= STARTUP {
+                            if loaded.is_none()
+                                && fs::try_exists(session.directory.path().join(LOADED))
+                                    .await
+                                    .unwrap_or(false)
+                            {
+                                loaded = Some(Instant::now());
+                            }
+                            if !published && start_overdue(born, loaded, Instant::now()) {
                                 let _ = child.kill().await;
                                 break FAILED;
                             }
@@ -605,6 +627,15 @@ async fn convert(session: &Session, mut command: Command, mut stop: watch::Recei
             tracing::warn!(%error, "could not launch HLS worker");
             session.ended.store(FAILED, Ordering::Release);
         }
+    }
+}
+
+/// Whether a worker spawned at `born`, seen past GStreamer's loading at
+/// `loaded`, should have published by `now`.
+fn start_overdue(born: Instant, loaded: Option<Instant>, now: Instant) -> bool {
+    match loaded {
+        Some(loaded) => now.duration_since(loaded) >= STARTUP,
+        None => now.duration_since(born) >= LOADING,
     }
 }
 
@@ -697,6 +728,41 @@ mod tests {
             playlist,
             "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:2,\nsegment00001.ts\n#EXT-X-ENDLIST"
         );
+    }
+
+    #[test]
+    fn a_plugin_scan_does_not_use_up_the_time_to_publish() {
+        let born = Instant::now();
+        let at = |seconds| born + Duration::from_secs(seconds);
+        assert!(!start_overdue(born, None, at(179)));
+        assert!(start_overdue(born, None, at(180)));
+        assert!(!start_overdue(born, Some(at(41)), at(90)));
+        assert!(start_overdue(born, Some(at(41)), at(91)));
+        assert!(start_overdue(born, Some(at(1)), at(51)));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_worker_check_is_stopped_at_its_limit() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("test directory");
+        let path = dir.path().join("slow-worker");
+        std::fs::write(&path, "#!/bin/sh\nexec sleep 30\n").expect("write worker");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
+            .expect("executable worker");
+        let engine = Engine::start(seedpipe_engine::EngineConfig {
+            dht: false,
+            upnp: false,
+            listen: None,
+            ..Default::default()
+        })
+        .await;
+        let error = Hls::start_within(engine.clone(), path, Duration::from_millis(200))
+            .await
+            .err()
+            .expect("the check is over its limit");
+        assert!(error.to_string().contains("timed out"), "{error}");
+        engine.shutdown().await;
     }
 
     #[test]

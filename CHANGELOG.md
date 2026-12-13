@@ -27,6 +27,13 @@ date when cutting the release.
   The heading of an empty library is centred over its text.
 - **Android TV in Russian.** Speeds and seconds are written "кБ/с" and "с",
   and Settings shows "Спрашивать каждый раз" for the video player.
+- **Desktop HLS after a GStreamer install or upgrade.** `seedpipe serve
+  --web-hls` no longer exits with "GStreamer worker check timed out" while
+  GStreamer scans its plugins for the first time, which can take longer than
+  the former 15 s limit, above all on macOS. It now waits up to 3 minutes,
+  says so after 3 s, and stops at once on Ctrl-C or SIGTERM (`seedpipe stop`
+  gets no answer until the scan ends). A conversion started just after an
+  upgrade gets the same time.
 
 ## [1.0.0] - 2026-12-12
 

@@ -410,5 +410,9 @@ int main(int argc, char **argv) {
         audio = g_ascii_strtoull(argv[4], &end, 10);
         if (!audio || !end || *end != '\0') return 2;
     }
-    return check_runtime() ? convert(argv[1], start_ms, audio) : 2;
+    if (!check_runtime()) return 2;
+    // The daemon times the conversion from here: gst_init may have spent
+    // minutes scanning plugins.
+    g_file_set_contents("loaded", "", 0, NULL);
+    return convert(argv[1], start_ms, audio);
 }

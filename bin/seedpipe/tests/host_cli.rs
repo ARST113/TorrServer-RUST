@@ -385,3 +385,66 @@ mod unix {
         assert_eq!(soft, want.max(256), "hard limit {hard}");
     }
 }
+
+/// `serve --web-hls` with a worker whose `--check` runs `check` (shell).
+#[cfg(all(unix, feature = "web-ui"))]
+fn serve_with_worker(name: &str, check: &str) -> (Child, mpsc::Receiver<String>) {
+    use std::os::unix::fs::PermissionsExt;
+    let worker = temp_path(name);
+    std::fs::write(&worker, format!("#!/bin/sh\n{check}\n")).unwrap();
+    std::fs::set_permissions(&worker, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut child = Command::new(BIN)
+        .envs(isolated::env())
+        .args(["serve", "--listen", "127.0.0.1:0", "--no-state"])
+        .args(["--no-dht", "--no-upnp", "--no-update-check", "--web-ui"])
+        .arg(format!("--web-hls={}", worker.display()))
+        .env_remove("SEEDPIPE_CONFIG")
+        .env_remove("SEEDPIPE_TOKEN")
+        .env_remove("SEEDPIPE_LAN_CONTROL")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    let err = child.stderr.take().unwrap();
+    std::thread::spawn(move || {
+        for line in BufReader::new(err).lines().map_while(Result::ok) {
+            let _ = tx.send(line);
+        }
+    });
+    (child, rx)
+}
+
+/// GStreamer's first plugin scan can take minutes: `serve` says what it waits
+/// for, and a stop asked for meanwhile ends it at once, with success.
+#[cfg(all(unix, feature = "web-ui"))]
+#[test]
+fn a_slow_hls_worker_check_is_announced_and_can_be_stopped() {
+    let (mut child, lines) = serve_with_worker("slow-hls-worker", "exec sleep 60");
+    let notice = wait_for(&lines, "scan its plugins");
+    assert!(notice.is_some(), "no notice; exit: {:?}", child.try_wait());
+    let asked = Instant::now();
+    let pid = child.id().to_string();
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let status = child.wait().unwrap();
+    assert!(status.success(), "{status}");
+    assert!(asked.elapsed() < Duration::from_secs(10));
+    let _ = std::fs::remove_file(temp_path("slow-hls-worker"));
+}
+
+/// A worker that fails its check still stops the start, with its reason.
+#[cfg(all(unix, feature = "web-ui"))]
+#[test]
+fn a_failing_hls_worker_check_stops_the_start() {
+    let (mut child, lines) = serve_with_worker("broken-hls-worker", "exit 1");
+    assert!(wait_for(&lines, "plugins are unavailable").is_some());
+    assert!(!child.wait().unwrap().success());
+    let _ = std::fs::remove_file(temp_path("broken-hls-worker"));
+}

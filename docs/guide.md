@@ -1,5 +1,7 @@
 # User guide
 
+**English** · [Русский](guide.ru.md)
+
 How to use the `seedpipe` command line and daemon: one-shot streaming, the library and its commands, the web console, configuration, running as a service, Docker, TLS and tokens, remote access, DLNA for smart TVs, and troubleshooting. To install it (release archives, Homebrew, Scoop, Docker, the TV APK) see [Install](install.md). For the REST API see [HTTP API](http-api.md); for the TV app see [Android TV](android-tv.md). Run `seedpipe --help` or `seedpipe <command> --help` for every flag, default and environment variable.
 
 ## One-shot streaming
@@ -363,7 +365,7 @@ seedpipe play 3fa9 E03 --start-over --exec 'vlc --fullscreen {url}'
 To reach a desktop or NAS daemon from a phone or another network, pick one:
 
 - **Same LAN.** `--lan-control` with a token and `--listen 0.0.0.0:7373`, then pair the phone with the QR code (see [Web console](#web-console)). A build with the `mdns` feature (`cargo build --release -p seedpipe --features mdns`, Unix only, off by default) also takes `serve --mdns`, which advertises the HTTP listener as an `_http._tcp` service named `seedpipe on HOST` at `HOST.local` (with `path=/ui` when the console is on the LAN), so phone apps that browse the LAN list it, and the console then answers that name too, such as `http://nas.local:7373/ui`. Otherwise the console answers IP addresses only. Plain HTTP carries the token, session cookie and pairing code in cleartext, so use it on a network you trust.
-- **Same LAN, HTTPS.** Add `--https-listen 0.0.0.0:8443 --tls-self-signed` (see [TLS and token auth](#tls-and-token-auth)): the API, playback and pairing work over TLS without a CA, for clients that pin the certificate's fingerprint, which the QR code carries as `&https=PORT&fp=…`. The console itself is still plain HTTP, so the QR code appears only when the plain-HTTP console is on the LAN too; with HTTP left on loopback there is no QR, and `seedpipe pair` refuses to print a console address a phone cannot open.
+- **Same LAN, HTTPS.** Add `--https-listen 0.0.0.0:8443 --tls-self-signed` (see [TLS and token auth](#tls-and-token-auth)): the API, playback and pairing work over TLS without a CA, for clients that pin the certificate's fingerprint, which the QR code carries as `&https=PORT&fp=…`. The console answers over HTTPS too, but the QR code opens its plain-HTTP address, so it appears only when the plain-HTTP console is on the LAN too; with HTTP left on loopback there is no QR, and `seedpipe pair` refuses to print a console address a phone cannot open.
 - **Tailscale (or another WireGuard VPN).** The tunnel encrypts the traffic, so plain HTTP is fine inside it. Run `serve --web-ui --lan-control --listen 0.0.0.0:7373` (or `--listen` on the machine's `100.x.y.z` address) and open `http://100.x.y.z:7373/ui`; pair with `seedpipe pair --console-url http://100.x.y.z:7373`. Use the IP: the console answers only IP addresses, `localhost` and (with `--mdns`) its own `.local` name, not MagicDNS names, so a DNS-rebinding page cannot reach it.
 - **SSH.** `ssh -L 7373:127.0.0.1:7373 nas` and open `http://127.0.0.1:7373/ui` locally; nothing else changes on the daemon.
 - **Reverse proxy with HTTPS** (Caddy, nginx, `tailscale serve`), for the API and playback. Point it at the loopback listener and give players its name:
@@ -406,7 +408,7 @@ What the TV can play is up to the TV: seedpipe does not transcode, so a codec or
 
 Two TVs or more can watch at once; every stream goes through the same RAM cache and health reporting as any other player.
 
-**The Android TV app.** The TV app has the same server built in, off by default: on the box or TV that runs Seedpipe, turn on **Settings > Phone and service > DLNA for smart TVs**. Other TVs on the network then list **seedpipe on <name>**, after the device name in that TV's settings (or its model), and play from it as above. See [Android TV](android-tv.md).
+**The Android TV app.** The TV app has the same server built in, off by default: on the box or TV that runs Seedpipe, turn on **Settings > Phone and service > DLNA for smart TVs**. Other TVs on the network then list **seedpipe on \<name\>**, after the device name in that TV's settings (or its model), and play from it as above. See [Android TV](android-tv.md).
 
 **Docker and VMs.** The published image is built without the `dlna` feature, so `--dlna` needs an image you build yourself with it: the steps of `make image` (see [Docker](#docker)), with `--features dlna` added to the `build-musl.sh` line, which passes extra arguments on to cargo. Discovery is multicast, which a Docker bridge network does not carry: such a container needs host networking (`network_mode: host`, Linux only), or the TV will not see it even though the HTTP port is published. A VM needs a bridged network adapter, not NAT.
 

@@ -1,5 +1,7 @@
 # Install
 
+**English** · [Русский](install.ru.md)
+
 Every way to install seedpipe. The short version is in the [README](../README.md#install); after installing, go on to the [Quick start](../README.md#quick-start).
 
 | You have | Use |
@@ -191,7 +193,7 @@ compare with `SHA256SUMS`.
 ```bash
 git clone https://github.com/lieranderl/seedpipe.git && cd seedpipe
 cargo build --locked --release -p seedpipe
- the binary is target/release/seedpipe (seedpipe.exe on Windows)
+# the binary is target/release/seedpipe (seedpipe.exe on Windows)
 ```
 
 seedpipe is pure Rust plus two C crypto libraries (ring and aws-lc), so it builds wherever Rust has a standard library. The [`Makefile`](../Makefile) wraps the common builds, including cross-builds for Linux and Android: run `make` to list the targets.

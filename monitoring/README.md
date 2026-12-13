@@ -1,5 +1,7 @@
 # Monitoring seedpipe
 
+**English** · [Русский](README.ru.md)
+
 Two ways to watch a seedpipe server over time:
 
 - **`collect.py`**: one Python 3 file, standard library only. It scrapes `/metrics` into a JSON-lines file and prints a plain-text report. Nothing to install.
@@ -12,7 +14,7 @@ The metric names, including the process and host families (`process_*`, `seedpip
 The TV refuses LAN requests to `/metrics` without the token; send it as `Authorization: Bearer <token>` (the only form accepted while **Control from network** is off). The token is the TV's management token, shown as **Management token** on the TV's **Phone** screen when **Control from network** or **Web apps** is on (it looks like `XXXX-XXXX`). It is not the one-time code under the QR code. Anyone who has it can manage the TV from the console. The TV listens on the network only while **Web console** (on by default), **Control from network** or **DLNA for smart TVs** is on; with all three off, scrape through `adb forward`.
 
 ```bash
-printf '%s\n' 'XXXX-XXXX' > monitoring/.token   # your code
+printf '%s\n' 'XXXX-XXXX' > monitoring/.token   # your token
 chmod 600 monitoring/.token
 ```
 

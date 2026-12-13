@@ -1,5 +1,7 @@
 # Android TV
 
+**English** · [Русский](android-tv.ru.md)
+
 The Seedpipe TV app runs the Seedpipe engine on an Android TV or Google TV device and plays torrents in a player installed on it. It keeps the torrent library in the app's private storage and serves playback on `127.0.0.1:7373`. A phone or browser on the same network can manage the library through the web console, other apps such as [Lampa](lampa.md) can use it through the API, and smart TVs elsewhere in the home can play from it over DLNA.
 
 The app needs Android 8.0 (API 26) or later. Fire OS 6 devices (API 25) are not supported. The app follows the TV's language: Russian when the TV is set to Russian, English otherwise.
@@ -115,7 +117,7 @@ For `seedpipe serve`, use `--https-listen`, `--tls-cert`, `--tls-key` and `--cor
 
 ## DLNA for smart TVs
 
-**Settings > Phone and service > DLNA for smart TVs** (off by default) makes the device a DLNA media server: a smart TV elsewhere in the home (Samsung, LG, Sony), Kodi or VLC on the same network lists **seedpipe on <name>** (the device name from the TV's settings, or its model) and can browse and play the library and see **Continue watching** (what you are in the middle of), read-only and without the token. The guide's [DLNA for smart TVs](guide.md#dlna-for-smart-tvs) describes what the other TV sees, how to find the server on it, and what to check when it does not appear.
+**Settings > Phone and service > DLNA for smart TVs** (off by default) makes the device a DLNA media server: a smart TV elsewhere in the home (Samsung, LG, Sony), Kodi or VLC on the same network lists **seedpipe on \<name\>** (the device name from the TV's settings, or its model) and can browse and play the library and see **Continue watching** (what you are in the middle of), read-only and without the token. The guide's [DLNA for smart TVs](guide.md#dlna-for-smart-tvs) describes what the other TV sees, how to find the server on it, and what to check when it does not appear.
 
 It shows every torrent's titles and file names to every device on the network, so turn it on only on a network you trust. It waits for the device to get an IPv4 address on Wi-Fi or Ethernet, and follows the address when the device moves to another network (within about 30 seconds). A DLNA player on the same device cannot use it (the server does not answer the device's own address); play from Seedpipe directly there.
 

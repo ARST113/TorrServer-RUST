@@ -15,6 +15,7 @@ Thanks for your interest. Bug reports, measurements from real devices and swarms
 - **Clippy is strict** (`-D warnings`), and **the tree is rustfmt-clean**: CI runs `cargo fmt --all --check` with rustfmt's defaults, so run `cargo fmt --all` before pushing.
 - **The binary-size gate** fails a change that grows a release binary by more than 8% against `.github/size-baseline`. Shrink it, or raise the line in the same change and say why. See [docs/release.md](docs/release.md#binary-size-gate).
 - **Docs follow the code.** User-visible behaviour is documented in the [README](README.md) and [docs](docs/), and the HTTP surface in [docs/openapi.yaml](docs/openapi.yaml); the API docs page is built from that spec and fails the build when an operation lacks its Try-it form. A change to what seedpipe stores or sends over the network also updates [PRIVACY.md](PRIVACY.md).
+- **Russian guides.** A change to a guide that has a `.ru.md` version updates both, or the pull request says that the Russian one still needs it.
 - **Note user-visible changes** under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), in the same pull request.
 
 ## Pull requests

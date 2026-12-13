@@ -1,5 +1,7 @@
 # Features
 
+**English** · [Русский](features.ru.md)
+
 Everything seedpipe does, by area. The [README](../README.md) has the short list.
 
 **Streaming**

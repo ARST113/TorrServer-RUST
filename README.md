@@ -275,6 +275,8 @@ Lists page with stable cursors, `.torrent` URLs from indexers such as Jackett an
 | [Security](SECURITY.md) | Supported versions, reporting a vulnerability, the security model |
 | [Contributing](CONTRIBUTING.md) | Building, testing and the ground rules for changes |
 
+In Russian: [README](README.ru.md), [Install](docs/install.ru.md), [Features](docs/features.ru.md), [User guide](docs/guide.ru.md), [HTTP API](docs/http-api.ru.md), [Android TV](docs/android-tv.ru.md), [Lampa plugin](docs/lampa.ru.md), [Monitoring](monitoring/README.ru.md), [Desktop HLS worker](packaging/hls/README.ru.md).
+
 ## Contributing
 
 Bug reports, measurements from new devices and pull requests are welcome. Questions, ideas and reports of the devices you run seedpipe on go to [Discussions](https://github.com/lieranderl/seedpipe/discussions). [CONTRIBUTING.md](CONTRIBUTING.md) covers the build, the test suites (unit, deterministic simulation, loom, Miri and fuzzing) and the ground rules. Report security issues privately as described in [SECURITY.md](SECURITY.md).

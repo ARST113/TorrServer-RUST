@@ -25,6 +25,7 @@ public final class Tests {
         UpdatesTest.class,
         VideoTest.class,
         WatchNextPlanTest.class,
+        WrapTest.class,
     };
 
     private Tests() {}

@@ -96,7 +96,7 @@ final class SettingsScreen {
         int seconds = app.prebufferSeconds();
         View prebuffer = actionRow(I18n.t("Buffer before play"),
                 I18n.t("How much video to load before the player opens. Off starts at once but may pause early."),
-                seconds == 0 ? I18n.t("Off") : seconds + " s", this::choosePrebuffer);
+                seconds == 0 ? I18n.t("Off") : seconds + " " + I18n.t("s"), this::choosePrebuffer);
         page.addView(prebuffer, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         page.addView(LibraryActivity.bold(app.label(I18n.t("Streaming engine"), 32, LibraryActivity.TEXT)), LibraryActivity.margins(-1, -2, 0, app.dp(28), 0, 0));
         TextView intro = app.label(I18n.t("These apply when the engine restarts. Playback stops for a few seconds while it does."), 17, LibraryActivity.SOFT);
@@ -229,7 +229,7 @@ final class SettingsScreen {
         }
         row.addView(values, LibraryActivity.margins(-2, -2, app.dp(16), 0, 0, 0));
         row.setContentDescription(title(key) + ", " + valueText(key) + (pending == null ? "" : ", " + pending));
-        row.setOnFocusChangeListener((view, focused) -> app.lift(view, focused, 1f));
+        row.setOnFocusChangeListener((view, focused) -> app.lift(view, focused));
         row.setOnClickListener(view -> { if (!app.busy) edit(key); });
         return row;
     }
@@ -251,7 +251,7 @@ final class SettingsScreen {
         row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
         if (!current.isEmpty()) row.addView(LibraryActivity.bold(app.label(current, 18, LibraryActivity.TEXT)), LibraryActivity.margins(-2, -2, app.dp(16), 0, 0, 0));
         row.setContentDescription(current.isEmpty() ? name + ". " + hintText : name + ", " + current);
-        row.setOnFocusChangeListener((view, focused) -> app.lift(view, focused, 1f));
+        row.setOnFocusChangeListener((view, focused) -> app.lift(view, focused));
         row.setOnClickListener(view -> { if (!app.busy) action.run(); });
         return row;
     }
@@ -262,7 +262,7 @@ final class SettingsScreen {
         int current = app.prebufferSeconds(), checked = -1;
         for (int i = 0; i < items.length; i++) {
             int seconds = LibraryActivity.PREBUFFER_CHOICES[i];
-            items[i] = seconds == 0 ? I18n.t("Off · start at once") : seconds + " s" + (seconds == LibraryActivity.PREBUFFER_SECONDS ? " " + I18n.t("(default)") : "");
+            items[i] = seconds == 0 ? I18n.t("Off · start at once") : seconds + " " + I18n.t("s") + (seconds == LibraryActivity.PREBUFFER_SECONDS ? " " + I18n.t("(default)") : "");
             if (seconds == current) checked = i;
         }
         new AlertDialog.Builder(app).setTitle(I18n.t("Buffer before play"))
@@ -556,7 +556,7 @@ final class SettingsScreen {
             }
             case "peers" -> (set ? "" : I18n.t("Default") + " · ") + source.optInt(key);
             case "bt_port" -> !set || draft.optInt(key) == 0 ? I18n.t("Automatic") : String.valueOf(draft.optInt(key));
-            case "stall_timeout_secs" -> (set ? "" : I18n.t("Default") + " · ") + source.optInt(key) + " s";
+            case "stall_timeout_secs" -> (set ? "" : I18n.t("Default") + " · ") + source.optInt(key) + " " + I18n.t("s");
             default -> I18n.t(source.optBoolean(key) ? "On" : "Off");
         };
     }
@@ -619,7 +619,7 @@ final class SettingsScreen {
         }
         int now = running.optInt(key);
         if (next.optInt(key) == now) return null;
-        String unit = key.equals("cache_mib") || key.equals(CACHE_BURST) ? " MiB" : key.equals("stall_timeout_secs") ? " s" : "";
+        String unit = key.equals("cache_mib") || key.equals(CACHE_BURST) ? " MiB" : key.equals("stall_timeout_secs") ? " " + I18n.t("s") : "";
         return I18n.f("Running %s", now + unit) + RESTART_NOTE;
     }
 
@@ -643,7 +643,7 @@ final class SettingsScreen {
             }
             case "cache_mib" -> choose(key, I18n.t("Memory cache for video"), "MiB", new int[]{32, 48, 64, 96, 128, 192, 256}, I18n.t("Auto"));
             case "peers" -> choose(key, I18n.t("Peers per torrent"), "", new int[]{20, 30, 40, 60, 80, 120}, I18n.t("Default"));
-            case "stall_timeout_secs" -> choose(key, I18n.t("Stall timeout"), "s", new int[]{15, 20, 30, 45, 60, 120}, I18n.t("Default"));
+            case "stall_timeout_secs" -> choose(key, I18n.t("Stall timeout"), I18n.t("s"), new int[]{15, 20, 30, 45, 60, 120}, I18n.t("Default"));
             default -> choosePort();
         }
     }

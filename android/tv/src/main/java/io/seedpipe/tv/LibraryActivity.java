@@ -110,6 +110,14 @@ public final class LibraryActivity extends Activity {
     private static final int CARD_W = 112, CARD_H = 168, CARD_GAP = 16;
     /** Gap between a card's focus ring and its poster, in dp. */
     private static final int RING = 6;
+    /** A focused poster's zoom: it grows by 2.5 dp at the top and bottom, inside the ring's 3 dp stroke. */
+    private static final float ZOOM = 1.03f;
+    /** Lines a fact under Detail's poster may take: State needs three in Russian with a large font. */
+    private static final int FACT_LINES = 3;
+    /** The widest the Search button gets with a search in it, in dp. */
+    private static final int SEARCH_W = 170;
+    /** Size of the colour glow in Home's top right corner, in dp. */
+    private static final int GLOW = 440;
     private static final String TOO_SLOW_TEXT = I18n.t("Connection is slower than the video needs. Expect pauses.");
     private static final String[] TAB_NAMES = I18n.all("Home", "Movies", "Series", "Music", "Other");
     /** The Music tab's index in {@link #TAB_NAMES}: hidden when no installed app plays audio. */
@@ -163,7 +171,8 @@ public final class LibraryActivity extends Activity {
     private View noticeAction;
     private ScrollView rowsScroll;
     private View hero;
-    private GradientDrawable heroShade;
+    /** The focused title's colour, glowing from the screen's top right corner behind Home. */
+    private GradientDrawable heroGlow;
     private TextView heroEyebrow;
     private TextView heroTitle;
     private TextView heroMeta;
@@ -172,7 +181,9 @@ public final class LibraryActivity extends Activity {
     private String[] statusForms = {I18n.t("Starting…")};
     private GradientDrawable statusDot;
     private TextView message;
+    private LinearLayout topBar;
     private Button searchButton;
+    private Button addButton;
     private final Button[] tabs = new Button[TAB_NAMES.length];
     private String filter = "";
     private int tab;
@@ -212,10 +223,12 @@ public final class LibraryActivity extends Activity {
     private final Runnable detailStats = this::pollDetailStats;
     private String detailHash;
     private LinearLayout detailStatsBox;
+    /** Detail's Seeders and State values, refreshed with the library poll ({@link #updateDetail}). */
+    private TextView detailSeeders, detailState;
     /** A Detail stats poll is in flight; it schedules the next one itself. */
     private boolean detailPolling;
     /** Detail's action buttons and file rows, to keep the focused one across a re-render. */
-    private LinearLayout detailActions;
+    private ButtonRows detailActions;
     private final ArrayList<View> detailRows = new ArrayList<>();
     /** A player start that waits for the activity to come back (buffering is off). */
     private Runnable pendingLaunch;
@@ -462,6 +475,7 @@ public final class LibraryActivity extends Activity {
         if (audio != audioPlayable) {
             audioPlayable = audio;
             tabs[MUSIC_TAB].setVisibility(audio ? View.VISIBLE : View.GONE);
+            fitTopBar();
             if (!audio && tab == MUSIC_TAB) selectTab(0);
             else if (loaded) renderHome(false);
         }
@@ -549,6 +563,18 @@ public final class LibraryActivity extends Activity {
         root.addView(screens, new FrameLayout.LayoutParams(-1, -1));
 
         home = column();
+        // A round glow that fades out on every side: a band behind the title alone ended in hard edges.
+        heroGlow = new GradientDrawable();
+        heroGlow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        heroGlow.setGradientCenter(1, 0);
+        heroGlow.setGradientRadius(dp(GLOW));
+        // Dark colours this close to each other show as stripes without it.
+        heroGlow.setDither(true);
+        glow(Color.TRANSPARENT);
+        LayerDrawable backdrop = new LayerDrawable(new Drawable[]{heroGlow});
+        backdrop.setLayerSize(0, dp(GLOW), dp(GLOW));
+        backdrop.setLayerGravity(0, Gravity.TOP | Gravity.RIGHT);
+        home.setBackground(backdrop);
         home.setPadding(dp(48), dp(27), dp(48), 0);
         // Clip children so rows scrolled up stay below the hero; the rows area reaches into
         // the side padding itself so a zoomed, ringed card is never cut at the edge.
@@ -557,12 +583,9 @@ public final class LibraryActivity extends Activity {
         home.addView(topBar(), new LinearLayout.LayoutParams(-1, dp(44)));
 
         FrameLayout heroBox = new FrameLayout(this);
-        heroShade = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{BACKGROUND, BACKGROUND});
-        heroShade.setCornerRadii(new float[]{dp(14), dp(14), 0, 0, 0, 0, dp(14), dp(14)});
-        heroBox.setBackground(heroShade);
         LinearLayout heroText = column();
         heroText.setGravity(Gravity.BOTTOM);
-        heroText.setPadding(0, 0, dp(248), dp(6));
+        heroText.setPadding(0, 0, dp(200), dp(6));
         heroEyebrow = caps(label("", 15, ACCENT_SOFT));
         heroTitle = bold(label("", 34, TEXT));
         heroTitle.setSingleLine(true);
@@ -575,8 +598,7 @@ public final class LibraryActivity extends Activity {
         heroText.addView(heroMeta);
         heroBox.addView(heroText, new FrameLayout.LayoutParams(-1, -1));
         hero = heroBox;
-        // The backdrop runs off the right edge rather than ending in a floating box.
-        home.addView(heroBox, margins(-1, dp(128), 0, dp(8), -dp(48), 0));
+        home.addView(heroBox, margins(-1, dp(128), 0, dp(8), 0, 0));
 
         // Its padding is part of the fade, or rows crossing the padding end in a dark line.
         rowsScroll = new EdgeFadeScrollView(this);
@@ -639,7 +661,6 @@ public final class LibraryActivity extends Activity {
             bar.addView(button, margins(-2, dp(40), 0, 0, dp(4), 0));
         }
         searchButton = button(searchLabel(), TAB, this::search);
-        searchButton.setMaxWidth(dp(170));
         bar.addView(searchButton, new LinearLayout.LayoutParams(-2, dp(40)));
         status = label(I18n.t("Starting…"), 15, SOFT);
         status.setSingleLine(true);
@@ -661,15 +682,54 @@ public final class LibraryActivity extends Activity {
         statusBox.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (right - left != oldRight - oldLeft) view.post(this::fitStatus);
         });
-        Button add = button(I18n.t("Add"), SECONDARY, this::addTorrent);
-        add.setPadding(dp(16), 0, dp(16), 0);
-        bar.addView(add, margins(-2, dp(40), 0, 0, dp(8), 0));
+        addButton = button("", SECONDARY, this::addTorrent);
+        addButton.setPadding(dp(16), 0, dp(16), 0);
+        addButton.setContentDescription(I18n.t("Add"));
+        bar.addView(addButton, margins(-2, dp(40), 0, 0, dp(8), 0));
         Button phone = button(I18n.t("Phone"), SECONDARY, this::showWebConsole);
         phone.setPadding(dp(16), 0, dp(16), 0);
         phone.setContentDescription(I18n.t("Manage from your phone"));
         bar.addView(phone, margins(-2, dp(40), 0, 0, dp(8), 0));
         bar.addView(iconButton(R.drawable.settings, I18n.t("Settings"), this::openSettings), new LinearLayout.LayoutParams(dp(40), dp(40)));
+        topBar = bar;
+        fitTopBar();
         return bar;
+    }
+
+    /**
+     * Longer words (Russian, a search in the Search button) push Settings off the screen: when the
+     * buttons and at least the torrent count do not fit, tighten the tabs, show Add as "+" and
+     * leave Search the room that remains.
+     */
+    private void fitTopBar() {
+        searchButton.setMaxWidth(dp(SEARCH_W));
+        tightenTopBar(false);
+        if (topBarOverflow() > 0) {
+            tightenTopBar(true);
+            searchButton.setMaxWidth(dp(SEARCH_W) - Math.max(0, topBarOverflow()));
+        }
+        // The measuring above was not a layout pass.
+        topBar.requestLayout();
+    }
+
+    /** By how many pixels the top bar, with a three-digit count as its status, exceeds the screen. */
+    private int topBarOverflow() {
+        int any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        topBar.measure(any, any);
+        int needed = topBar.getMeasuredWidth() - status.getMeasuredWidth() + status.getCompoundPaddingStart()
+                + (int) Math.ceil(status.getPaint().measureText("000"));
+        return needed - (getResources().getDisplayMetrics().widthPixels - 2 * dp(48));
+    }
+
+    private void tightenTopBar(boolean tight) {
+        int side = dp(tight ? 9 : 14);
+        for (Button button : tabs) {
+            button.setPadding(side, 0, side, 0);
+            button.setTextSize(tight ? 16 : 17);
+        }
+        searchButton.setPadding(side, 0, side, 0);
+        searchButton.setTextSize(tight ? 16 : 17);
+        addButton.setText(tight ? "+" : I18n.t("Add"));
     }
 
     /**
@@ -870,6 +930,7 @@ public final class LibraryActivity extends Activity {
             showStatus(torrents, String.valueOf(count));
         }
         renderHome(false);
+        updateDetail();
         syncWatchNext();
     }
 
@@ -992,6 +1053,7 @@ public final class LibraryActivity extends Activity {
         firstCard = null;
         firstHash = null;
         rows.removeAllViews();
+        glow(Color.TRANSPARENT);
     }
 
     private void addRow(String header, List<JSONObject> items) {
@@ -1089,6 +1151,25 @@ public final class LibraryActivity extends Activity {
         }
     }
 
+    /** The focusable frame of a Home card: the ring sits RING dp outside the poster's rounded clip. */
+    private FrameLayout posterFrame(View poster) {
+        FrameLayout card = new FrameLayout(this);
+        card.setBackground(focusRing(10 + RING));
+        // After setBackground, which replaces the padding with the drawable's own.
+        card.setPadding(dp(RING), dp(RING), dp(RING), dp(RING));
+        // Else the zoomed poster is cut to its unzoomed rectangle, which takes its round corners off.
+        card.setClipToPadding(false);
+        card.addView(poster, new FrameLayout.LayoutParams(-1, -1));
+        card.setFocusable(true);
+        card.setClickable(true);
+        return card;
+    }
+
+    /** Unlike {@link #lift} it does not raise the poster: its shadow would grey the white ring around it. */
+    private static void zoom(View poster, boolean focused) {
+        poster.animate().scaleX(focused ? ZOOM : 1f).scaleY(focused ? ZOOM : 1f).setDuration(120).start();
+    }
+
     private View card(JSONObject torrent) {
         String hash = torrent.optString("info_hash");
         String name = title(torrent);
@@ -1109,21 +1190,14 @@ public final class LibraryActivity extends Activity {
         FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         corner.setMargins(dp(6), dp(6), dp(6), 0);
         poster.addView(chip, corner);
-        // The ring sits on a frame RING dp larger than the poster, outside its rounded clip.
-        FrameLayout card = new FrameLayout(this);
-        card.setBackground(focusRing(10 + RING));
-        // After setBackground, which replaces the padding with the drawable's own.
-        card.setPadding(dp(RING), dp(RING), dp(RING), dp(RING));
-        card.addView(poster, new FrameLayout.LayoutParams(-1, -1));
-        card.setFocusable(true);
-        card.setClickable(true);
+        FrameLayout card = posterFrame(poster);
         Chip holder = new Chip(card, stateName, fill, name, CATEGORY_NAMES[categoryIndex(torrent.optString("category"))]);
         holder.set(state);
         chips.put(hash, holder);
         card.setOnFocusChangeListener((view, focused) -> {
             // Zoom the poster inside the fixed frame: nothing grows past the frame, so scroll
             // containers cannot clip the ring.
-            lift(poster, focused, 1.05f);
+            zoom(poster, focused);
             if (focused) {
                 focusHash = hash;
                 focusResume = null;
@@ -1149,14 +1223,20 @@ public final class LibraryActivity extends Activity {
         if (hash == null || !cards.containsKey(hash)) hash = firstHash;
         JSONObject torrent = hash == null ? null : byHash.get(hash);
         if (torrent == null) {
-            heroShade.setColors(new int[]{BACKGROUND, BACKGROUND});
+            glow(Color.TRANSPARENT);
             return;
         }
         heroEyebrow.setText(STATE_LINES[state(torrent)]);
         heroTitle.setText(title(torrent));
         heroMeta.setText(meta(torrent));
-        int tint = tint(torrent.optString("info_hash"));
-        heroShade.setColors(new int[]{BACKGROUND, BACKGROUND, (tint & 0x00ffffff) | 0x99000000});
+        glow(tint(torrent.optString("info_hash")));
+    }
+
+    /** Colours the backdrop behind Home; transparent clears it. */
+    private void glow(int tint) {
+        int rgb = tint & 0x00ffffff;
+        boolean shown = tint != Color.TRANSPARENT;
+        heroGlow.setColors(new int[]{rgb | (shown ? 0x99000000 : 0), rgb | (shown ? 0x38000000 : 0), rgb});
     }
 
     /** "Movie · 6.1 GB · Speed OK · 24 seeders", with the speed verdict coloured. */
@@ -1187,7 +1267,9 @@ public final class LibraryActivity extends Activity {
         hero.setVisibility(View.GONE);
         notice.setVisibility(View.VISIBLE);
         notice.removeAllViews();
-        notice.addView(bold(label(heading, 34, TEXT)));
+        TextView head = bold(label(heading, 34, TEXT));
+        head.setGravity(Gravity.CENTER);
+        notice.addView(head);
         TextView body = label(text, 18, SOFT);
         body.setGravity(Gravity.CENTER);
         notice.addView(body, margins(-2, -2, 0, dp(10), 0, 0));
@@ -1221,6 +1303,8 @@ public final class LibraryActivity extends Activity {
         main.removeCallbacks(detailStats);
         detailHash = null;
         detailStatsBox = null;
+        detailSeeders = null;
+        detailState = null;
         detailFiles = null;
         detailEdit = null;
         detailActions = null;
@@ -1244,6 +1328,7 @@ public final class LibraryActivity extends Activity {
     private void setFilter(String text) {
         filter = text;
         searchButton.setText(searchLabel());
+        fitTopBar();
         if (loaded) renderHome(true);
         if (continueShown()) refreshContinue();
     }
@@ -1494,16 +1579,11 @@ public final class LibraryActivity extends Activity {
         bar.addView(rest, new LinearLayout.LayoutParams(0, -1, 100));
         foot.addView(bar, margins(-1, dp(4), 0, dp(5), 0, 0));
         poster.addView(foot, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
-        FrameLayout card = new FrameLayout(this);
-        card.setBackground(focusRing(10 + RING));
-        card.setPadding(dp(RING), dp(RING), dp(RING), dp(RING));
-        card.addView(poster, new FrameLayout.LayoutParams(-1, -1));
-        card.setFocusable(true);
-        card.setClickable(true);
+        FrameLayout card = posterFrame(poster);
         ResumeCard holder = new ResumeCard(key, hash, card, where, fill, rest);
         holder.update(item);
         card.setOnFocusChangeListener((view, focused) -> {
-            lift(poster, focused, 1.05f);
+            zoom(poster, focused);
             if (focused) {
                 focusHash = hash;
                 focusResume = key;
@@ -1537,8 +1617,7 @@ public final class LibraryActivity extends Activity {
         heroTitle.setText(torrent == null ? card.item.optString("display_title") : title(torrent));
         heroMeta.setText((which == null ? "" : which + "  ·  ")
                 + (progress == null ? size(video.bytes) : progress));
-        int tint = tint(card.hash);
-        heroShade.setColors(new int[]{BACKGROUND, BACKGROUND, (tint & 0x00ffffff) | 0x99000000});
+        glow(tint(card.hash));
     }
 
     /** Select on a card: resume at once (the Detail Resume path); with no time known, ask. */
@@ -1789,7 +1868,6 @@ public final class LibraryActivity extends Activity {
     private void renderDetail(JSONObject torrent, JSONArray files) {
         String hash = torrent.optString("info_hash");
         String name = title(torrent);
-        int state = state(torrent);
         List<Video> videos = playable(files);
         int listed = 0;
         for (int i = 0; i < files.length(); i++) {
@@ -1805,11 +1883,13 @@ public final class LibraryActivity extends Activity {
         page.setClipChildren(false);
 
         LinearLayout side = column();
-        side.addView(tile(torrent, 200, 300, 24), new LinearLayout.LayoutParams(dp(200), dp(300)));
-        side.addView(info(I18n.t("Size"), size(torrent.optLong("size_bytes"))), margins(-1, -2, 0, dp(16), 0, 0));
-        side.addView(info(I18n.t("Seeders"), I18n.f("%d connected", Math.max(0, torrent.optInt("connected_seeders")))),
-                margins(-1, -2, 0, dp(8), 0, 0));
-        side.addView(info(I18n.t("State"), STATE_LINES[state]), margins(-1, -2, 0, dp(8), 0, 0));
+        int posterHeight = detailPosterHeight();
+        int posterWidth = posterHeight * 2 / 3;
+        side.addView(tile(torrent, posterWidth, posterHeight, 24), new LinearLayout.LayoutParams(dp(posterWidth), dp(posterHeight)));
+        info(side, I18n.t("Size"), 16).setText(size(torrent.optLong("size_bytes")));
+        detailSeeders = info(side, I18n.t("Seeders"), 8);
+        detailState = info(side, I18n.t("State"), 8);
+        showSeedersAndState(torrent);
         side.getChildAt(0).setContentDescription(I18n.f("Poster for %s", name));
         page.addView(side, new LinearLayout.LayoutParams(dp(200), -1));
 
@@ -1830,9 +1910,8 @@ public final class LibraryActivity extends Activity {
         heading.setEllipsize(TextUtils.TruncateAt.END);
         body.addView(heading, margins(-1, -2, 0, dp(6), 0, 0));
 
-        LinearLayout actions = new LinearLayout(this);
-        actions.setClipChildren(false);
-        actions.setPadding(0, dp(4), 0, dp(4));
+        // A long Resume label or longer words can outgrow the column: the buttons then wrap.
+        ButtonRows actions = new ButtonRows(this, dp(12), dp(48));
         detailActions = actions;
         detailRows.clear();
         Button play = null;
@@ -1853,25 +1932,16 @@ public final class LibraryActivity extends Activity {
                 String label = videos.size() > 1 && "series".equals(torrent.optString("category")) ? I18n.t("Play episode 1") : I18n.t("Play");
                 play = button(label, PRIMARY, () -> play(hash, first, name, false));
             }
-            actions.addView(play, margins(-2, dp(48), 0, 0, dp(12), 0));
+            actions.add(play);
         }
         String magnet = str(torrent, "magnet_uri");
         if (magnet != null) {
-            actions.addView(button(I18n.t("Send magnet to phone"), SECONDARY, () -> showMagnet(name, magnet)),
-                    margins(-2, dp(48), 0, 0, dp(12), 0));
+            actions.add(button(I18n.t("Send magnet to phone"), SECONDARY, () -> showMagnet(name, magnet)));
         }
         detailEdit = button(I18n.t("Edit"), SECONDARY, () -> editDetails(hash));
-        actions.addView(detailEdit, margins(-2, dp(48), 0, 0, dp(12), 0));
-        actions.addView(button(I18n.t("Remove"), SECONDARY, () -> confirmRemove(hash, name)), new LinearLayout.LayoutParams(-2, dp(48)));
-        // A long Resume label and the magnet button can outgrow the column: scroll the row (it
-        // follows D-pad focus) rather than letting LinearLayout squeeze Remove down to "Re…".
-        HorizontalScrollView actionRow = new HorizontalScrollView(this);
-        actionRow.setFocusable(false);
-        actionRow.setHorizontalScrollBarEnabled(false);
-        actionRow.setClipToPadding(false);
-        actionRow.setClipChildren(false);
-        actionRow.addView(actions);
-        body.addView(actionRow, margins(-1, -2, 0, dp(18), 0, 0));
+        actions.add(detailEdit);
+        actions.add(button(I18n.t("Remove"), SECONDARY, () -> confirmRemove(hash, name)));
+        body.addView(actions, margins(-1, -2, 0, dp(22), 0, dp(4)));
         // Live numbers while the torrent is loaded; hidden for a stored one.
         Stats live = new Stats();
         live.view.setTag(live);
@@ -1893,7 +1963,7 @@ public final class LibraryActivity extends Activity {
                 View row = fileRow(i + 1, videos.get(i), hash, name);
                 detailRows.add(row);
                 body.addView(row, margins(-1, dp(72), 0, dp(8), 0, 0));
-                if (i == 0) linkBelow(actions, play != null ? play : actions.getChildAt(0), row);
+                if (i == 0) actions.below(row);
             }
         }
         if (hidden > 0) {
@@ -1927,13 +1997,50 @@ public final class LibraryActivity extends Activity {
         if (target != null) target.requestFocus();
     }
 
-    private View info(String name, String value) {
-        LinearLayout line = new LinearLayout(this);
-        line.addView(label(name, 15, MUTED), new LinearLayout.LayoutParams(dp(76), -2));
-        TextView text = label(value, 16, TEXT);
-        text.setMaxLines(2);
-        line.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
-        return line;
+    /**
+     * Detail's poster height in dp: 300, or less when a larger system font needs the room for the
+     * facts under it, which cannot scroll. Counts the longest State, as it changes while shown.
+     */
+    private int detailPosterHeight() {
+        int state = 0;
+        for (String line : STATE_LINES) state = Math.max(state, factHeight(line, 16));
+        int facts = 3 * factHeight("0", 15) + 2 * factHeight("0", 16) + state + dp(16 + 8 + 8);
+        int room = getResources().getDisplayMetrics().heightPixels - 2 * dp(27) - facts;
+        return Math.max(120, Math.min(300, (int) (room / density)));
+    }
+
+    private int factHeight(String text, int size) {
+        TextView view = label(text, size, TEXT);
+        view.setMaxLines(FACT_LINES);
+        view.measure(View.MeasureSpec.makeMeasureSpec(dp(200), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        return view.getMeasuredHeight();
+    }
+
+    /** Adds a fact under Detail's poster, its name over its value (returned), so both get the full width. */
+    private TextView info(LinearLayout side, String name, int top) {
+        side.addView(label(name, 15, MUTED), margins(-1, -2, 0, dp(top), 0, 0));
+        TextView value = label("", 16, TEXT);
+        value.setMaxLines(FACT_LINES);
+        side.addView(value);
+        return value;
+    }
+
+    private void showSeedersAndState(JSONObject torrent) {
+        String seeders = I18n.f("%d connected", Math.max(0, torrent.optInt("connected_seeders")));
+        String state = STATE_LINES[state(torrent)];
+        // Unchanged text would still lay the page out again.
+        if (!seeders.contentEquals(detailSeeders.getText())) detailSeeders.setText(seeders);
+        if (!state.contentEquals(detailState.getText())) detailState.setText(state);
+    }
+
+    /** A new library listing while Detail is open: show the torrent's seeders and state now. */
+    private void updateDetail() {
+        JSONObject torrent = detailHash == null ? null : byHash.get(detailHash);
+        if (torrent == null || detailState == null) return;
+        showSeedersAndState(torrent);
+        // The stats poll stops on a stored torrent; another app or device may have loaded it since.
+        if (state(torrent) != STORED && detailStatsBox.getVisibility() != View.VISIBLE) main.post(detailStats);
     }
 
     private View fileRow(int number, Video video, String hash, String title) {
@@ -1967,7 +2074,7 @@ public final class LibraryActivity extends Activity {
         row.setContentDescription(I18n.f("Play %s", video.name) + ", " + meta + ". " + I18n.t("Hold OK for file actions"));
         // Full-width rows sit flush with the scroller's edges: lift without zooming, so the
         // focus ring is never cut.
-        row.setOnFocusChangeListener((view, focused) -> lift(view, focused, 1f));
+        row.setOnFocusChangeListener((view, focused) -> lift(view, focused));
         row.setOnClickListener(view -> {
             if (busy) return;
             if (video.progress() == null) play(hash, video, title, false);
@@ -2401,7 +2508,7 @@ public final class LibraryActivity extends Activity {
     /** "Ask every time", or the default player's name. */
     String preferredPlayerName() {
         var prefs = getSharedPreferences("player", MODE_PRIVATE);
-        return prefs.getString("component", null) == null ? "Ask every time" : prefs.getString("name", "Saved player");
+        return prefs.getString("component", null) == null ? I18n.t("Ask every time") : prefs.getString("name", I18n.t("Saved player"));
     }
 
     /** Our own chooser, so a player can be kept as the default ("Always"). */
@@ -2688,7 +2795,7 @@ public final class LibraryActivity extends Activity {
             amount.setText(status.percent + "%" + (status.etaMillis >= 0
                     ? "  ·  " + I18n.f("about %d s left", Math.max(1, (status.etaMillis + 999) / 1000)) : ""));
             target.setText(I18n.f("%s of %s", size(status.readyBytes), size(status.targetBytes)));
-            String download = size(status.downloadBytesPerSec) + "/s";
+            String download = rate(status.downloadBytesPerSec);
             rate.setText(status.neededBytesPerSec > 0 ? download + "  ·  " + I18n.f("needs %s/s", size(status.neededBytesPerSec))
                     : download);
             setWarning(!status.tooSlow() ? "" : status.neededBytesPerSec > 0
@@ -2804,7 +2911,7 @@ public final class LibraryActivity extends Activity {
                     break;
                 }
             }
-            set("Download", size(transfer.optLong("download_bytes_per_sec")) + "/s");
+            set("Download", rate(transfer.optLong("download_bytes_per_sec")));
             set("Peers", I18n.f("%d of %d", peers.optInt("connected"), peers.optInt("target")));
             set("Sending to you", String.valueOf(peers.optInt("unchoked")));
             set("Finding peers", peers.optInt("dials_in_flight") > 0 ? I18n.f("%d dialing", peers.optInt("dials_in_flight")) : I18n.t("idle"));
@@ -2817,7 +2924,7 @@ public final class LibraryActivity extends Activity {
                 return;
             }
             long needed = stream.isNull("needed_bytes_per_sec") ? -1 : stream.optLong("needed_bytes_per_sec", -1);
-            set("Video needs", needed > 0 ? size(needed) + "/s" : "–");
+            set("Video needs", needed > 0 ? rate(needed) : "–");
             double ahead = stream.optDouble("buffer_seconds", -1);
             set("Buffered ahead", ahead >= 0 ? I18n.f("%.0f s · %s", ahead,
                     size(stream.optLong("buffer_ready_bytes"))) : "–");
@@ -2843,8 +2950,8 @@ public final class LibraryActivity extends Activity {
     /**
      * While Detail shows a loaded torrent, poll its stats every two seconds. Under an overlay
      * (buffering polls the same status itself) it only waits. A stored torrent has nothing live
-     * to show, so polling stops; onStart and closing an overlay start it again, after a Play
-     * may have loaded the torrent.
+     * to show, so polling stops; onStart, closing an overlay (a Play may have loaded the torrent)
+     * and a listing that shows it loaded ({@link #updateDetail}) start it again.
      */
     private void pollDetailStats() {
         main.removeCallbacks(detailStats);
@@ -3670,7 +3777,7 @@ public final class LibraryActivity extends Activity {
                 : ColorStateList.valueOf(kind == PRIMARY ? Color.WHITE : TEXT));
         // Ring and lift only: a zoomed button grew into the next one (tabs sit 4 dp apart)
         // and its ring was cut by the scroller on Detail.
-        button.setOnFocusChangeListener((view, focused) -> lift(view, focused, 1f));
+        button.setOnFocusChangeListener((view, focused) -> lift(view, focused));
         button.setOnClickListener(view -> { if (!busy) action.run(); });
         return button;
     }
@@ -3687,14 +3794,6 @@ public final class LibraryActivity extends Activity {
         for (int i = 0; i < buttons.getChildCount(); i++) buttons.getChildAt(i).setNextFocusUpId(above.getId());
     }
 
-    /** Down from every button in `buttons` goes to `below`, and up from `below` to `primary`. */
-    private static void linkBelow(ViewGroup buttons, View primary, View below) {
-        if (below.getId() == View.NO_ID) below.setId(View.generateViewId());
-        if (primary.getId() == View.NO_ID) primary.setId(View.generateViewId());
-        below.setNextFocusUpId(primary.getId());
-        for (int i = 0; i < buttons.getChildCount(); i++) buttons.getChildAt(i).setNextFocusDownId(below.getId());
-    }
-
     /** A square secondary button showing only an icon, named for accessibility. */
     private View iconButton(int icon, String description, Runnable action) {
         ImageView button = new ImageView(this);
@@ -3704,7 +3803,7 @@ public final class LibraryActivity extends Activity {
         button.setFocusable(true);
         button.setClickable(true);
         button.setBackground(states(0x1fffffff, SURFACE_FOCUSED, 10, false));
-        button.setOnFocusChangeListener((view, focused) -> lift(view, focused, 1f));
+        button.setOnFocusChangeListener((view, focused) -> lift(view, focused));
         button.setOnClickListener(view -> { if (!busy) action.run(); });
         return button;
     }
@@ -3730,10 +3829,9 @@ public final class LibraryActivity extends Activity {
         return ring;
     }
 
-    /** Focus is a ring plus a slight scale and lift, never colour alone. */
-    void lift(View view, boolean focused, float scale) {
-        view.animate().scaleX(focused ? scale : 1f).scaleY(focused ? scale : 1f)
-                .translationZ(focused ? dp(8) : 0).setDuration(120).start();
+    /** Focus is a ring plus a slight lift, never colour alone. */
+    void lift(View view, boolean focused) {
+        view.animate().translationZ(focused ? dp(8) : 0).setDuration(120).start();
     }
 
     EditText field(String hint) {
@@ -3796,6 +3894,10 @@ public final class LibraryActivity extends Activity {
 
     private String size(long bytes) {
         return Formatter.formatShortFileSize(this, Math.max(0, bytes));
+    }
+
+    private String rate(long bytesPerSec) {
+        return I18n.f("%s/s", size(bytesPerSec));
     }
 
     // ---------------------------------------------------------------- Torrent helpers

@@ -49,6 +49,20 @@ final class I18nTest {
         });
     }
 
+    /** Sizes come from Android in Russian ("146 кБ"), so no Latin "/s" or "s" may follow them. */
+    static void testRussianUnits() {
+        eq("146 kB/s", I18n.f("%s/s", "146 kB"));
+        inRussian(() -> {
+            eq("146 кБ/с", I18n.f("%s/s", "146 кБ"));
+            eq("166 с · 24 МБ", I18n.f("%.0f s · %s", 166.0, "24 МБ"));
+            eq("осталось около 5 с", I18n.f("about %d s left", 5));
+        });
+        Pattern latin = Pattern.compile("/s\\b|(%d|%\\.0f|%s) s\\b");
+        for (int i = 1; i < I18n.RU.length; i += 2) {
+            check(!latin.matcher(I18n.RU[i]).find(), "Latin seconds in: " + I18n.RU[i]);
+        }
+    }
+
     static void testRussianPluralRule() {
         int[] one = {1, 21, 101, 1001};
         int[] few = {2, 3, 4, 22, 34, 102};

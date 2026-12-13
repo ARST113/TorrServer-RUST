@@ -14,6 +14,20 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Android TV, a film's page.** Seeders and State now follow the torrent
+  while the page is open, and the statistics appear when a stored torrent
+  starts streaming. Buttons that do not fit on one line continue on the next
+  instead of running off the screen, and the facts under the poster have the
+  full width, so long Russian ones are no longer cut.
+- **Android TV, Home.** The torrent count and Settings stay on screen in
+  Russian and with a long search. The focused poster keeps its round corners,
+  and the colour behind the title fades out on every side without stripes.
+  The heading of an empty library is centred over its text.
+- **Android TV in Russian.** Speeds and seconds are written "кБ/с" and "с",
+  and Settings shows "Спрашивать каждый раз" for the video player.
+
 ## [1.0.0] - 2026-12-12
 
 The first stable release. The `/api/v1` REST API, the CLI flags, the

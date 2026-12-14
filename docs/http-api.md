@@ -103,7 +103,7 @@ Where management over plain HTTP is loopback-only (`seedpipe serve` without `--l
 | `seedpipe_magnets_resolving`, `seedpipe_magnet_resolutions_total` | gauge, counter | `result`: `ok`, `timeout`, `error` (counter) | Magnet metadata lookups in progress and finished. |
 | `seedpipe_torrent_wakes_total` | counter | | Sleeping torrents woken up. |
 | `seedpipe_blocked_peers_total` | counter | `direction`: `outbound`, `inbound` | Peer addresses the IP blocklist refused: candidates and dials (repeats included), and inbound connections (also counted as `rejected` inbound). |
-| `seedpipe_encrypted_connections_total` | counter | `direction`: `outbound`, `inbound` | Peer connections that completed an MSE/PE exchange (magnet metadata fetches are not counted). Stays 0 without the `mse` feature. |
+| `seedpipe_encrypted_connections_total` | counter | `direction`: `outbound`, `inbound` | Peer connections that completed an MSE/PE exchange (a magnet metadata fetch counts once the torrent takes the connection over). Stays 0 without the `mse` feature. |
 | `seedpipe_blocklist_ranges` | gauge | | Merged address ranges in the IP blocklist; 0 without one or before it is first needed. |
 | `seedpipe_actor_panics_total` | counter | | Torrent actors that panicked. Each is restarted; a fourth panic within a minute fails the torrent (remove it and add it again). |
 | `seedpipe_streams_active`, `_paused`, `_waiting`, `_stalled`, `_slow` | gauge | | Player streams: reading, paused, waiting for a piece, waiting past the stall warning, downloading slower than playback. |

@@ -1209,12 +1209,12 @@ impl Engine {
         link: &Link,
         opts: &AddOptions,
         progress: Option<&Arc<adds::AddProgress>>,
-    ) -> Result<(Meta, Vec<SocketAddr>), EngineError> {
+    ) -> Result<(Meta, WarmSource), EngineError> {
         if self.inner.cancel.is_cancelled() {
             return Err(EngineError::ShuttingDown);
         }
         match link {
-            Link::Torrent(bytes) => Ok((Meta::from_torrent(bytes)?, Vec::new())),
+            Link::Torrent(bytes) => Ok((Meta::from_torrent(bytes)?, WarmSource::default())),
             Link::Magnet {
                 info_hash,
                 trackers,
@@ -1225,7 +1225,7 @@ impl Engine {
                         &t.meta().info_bytes,
                         t.meta().trackers.clone(),
                     )
-                    .map(|meta| (meta, Vec::new()))
+                    .map(|meta| (meta, WarmSource::default()))
                     .map_err(EngineError::from);
                 }
                 // Privacy is unknown until the info dict arrives.
@@ -1250,14 +1250,14 @@ impl Engine {
                 )
                 .await
                 .map_err(|e| EngineError::Metadata(e.to_string()))?;
-                // The peers that just answered, for the torrent to dial first.
-                let reached = lookup.take_reached();
+                // The peers it found, for the torrent to go on with.
+                let warm = lookup.take_warm();
                 let meta = Meta::from_info(*info_hash, &info, trackers.clone())?;
                 // Now known to be private: take it off the public trackers.
                 if let Some(public) = public.filter(|_| meta.private) {
                     public.stop().await;
                 }
-                Ok((meta, reached))
+                Ok((meta, warm))
             }
         }
     }
@@ -1395,7 +1395,7 @@ impl Engine {
         progress: Option<&Arc<adds::AddProgress>>,
     ) -> Result<(TorrentHandle, bool), EngineError> {
         // Discovery setup (DHT bind, tracker clients) counts toward the limit too.
-        let (meta, reached) = tokio::time::timeout(
+        let (meta, warm) = tokio::time::timeout(
             self.inner.cfg.metadata_timeout,
             self.resolve_meta_counted(link, &opts, progress),
         )
@@ -1405,10 +1405,10 @@ impl Engine {
             return Ok((t, false));
         }
         let mut sources = self.sources(&meta.trackers, &opts, meta.private).await;
-        // The lookup's peers, dialled first. A private torrent takes peers from
+        // The lookup's peers, used first. A private torrent takes peers from
         // its trackers only, and the lookup may have reached some over the DHT or PEX.
-        if !meta.private && !reached.is_empty() {
-            sources.insert(0, Arc::new(WarmSource::new(reached)));
+        if !meta.private {
+            sources.insert(0, Arc::new(warm));
         }
         let opts = AddOptions {
             peers: Vec::new(),
@@ -2356,21 +2356,17 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
     let mut known = load_known(c.store.clone(), c.info_hash).await;
     {
         let now = std::time::Instant::now();
-        for (i, addr) in known.iter().enumerate() {
-            if blocked(addr) {
-                continue;
-            }
-            book.add(addr);
-            let when = now
-                .checked_sub(Duration::from_millis(i as u64))
-                .unwrap_or(now);
-            book.record_success(addr, when);
-        }
         // The metadata lookup's peers answered moments ago: ahead of known peers.
-        for &addr in c.sources.iter().flat_map(|source| source.seeds()) {
-            if !blocked(addr) {
-                book.add(addr);
-                book.record_success(addr, now);
+        let seeds = c.sources.iter().flat_map(|source| source.seeds()).copied();
+        for (i, addr) in seeds.chain(known.iter()).enumerate() {
+            if !blocked(addr) && book.add(addr) {
+                let when = now.checked_sub(Duration::from_millis(i as u64));
+                book.record_success(addr, when.unwrap_or(now));
+            }
+        }
+        for &addr in c.sources.iter().flat_map(|source| source.failed()) {
+            if !blocked(addr) && book.add(addr) {
+                book.record_failure(addr, now);
             }
         }
     }
@@ -2379,6 +2375,37 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
     let mut last_save = std::time::Instant::now();
     // Addresses handed to the actor (with when), and dials in progress.
     let mut live: HashMap<SocketAddr, std::time::Instant> = HashMap::new();
+    // The metadata lookup's connections go on as this torrent's first peers.
+    // Asleep, it has no use for them.
+    let warm = c.sources.iter().flat_map(|s| s.take_connected());
+    let mut warm: Vec<_> = warm.filter(|_| active.is_some()).collect();
+    if let Some(phase) = active.clone() {
+        warm.retain(|&(addr, _)| !blocked(addr));
+        let now = std::time::Instant::now();
+        live.extend(warm.iter().map(|&(addr, _)| (addr, now)));
+        let encrypted = warm.iter().filter(|(_, c)| c.dialled_encrypted()).count();
+        let totals = &c.counters.engine.encrypted_peers;
+        (0..encrypted).for_each(|_| totals.inc(crate::metrics::OUTBOUND));
+        tracing::debug!(
+            peers = warm.len(),
+            encrypted,
+            "taking over the metadata lookup's peers"
+        );
+        let tx = c.tx.clone();
+        tokio::spawn(async move {
+            for (addr, conn) in warm {
+                let activity = Some(phase.clone());
+                let peer = ActorMsg::NewPeer {
+                    conn,
+                    addr,
+                    activity,
+                };
+                if tx.send(peer).await.is_err() {
+                    return;
+                }
+            }
+        });
+    }
     let mut dialing: HashSet<SocketAddr> = HashSet::new();
     // Closed (or refused) before its dial reported done: applied when done arrives.
     let mut closed_early: HashSet<SocketAddr> = HashSet::new();

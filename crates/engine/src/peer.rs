@@ -223,6 +223,7 @@ async fn emit(ctx: &PeerCtx, ev: PeerEv) -> Result<(), SessionError> {
 
 pub(crate) async fn run(conn: PeerConnection<BoxConn>, ctx: PeerCtx) {
     let fast = conn.capabilities().fast;
+    let spoke = conn.spoke();
     let (rd, mut wr) = conn.into_split();
     let inflight: SharedInflight = Arc::default();
     let peer_choking = AtomicBool::new(true);
@@ -234,9 +235,13 @@ pub(crate) async fn run(conn: PeerConnection<BoxConn>, ctx: PeerCtx) {
     }
     // Either loop ending (error or cancel) stops the other at its next safe point.
     let stop = ctx.cancel.child_token();
-    if let Err(e) = announce(&ctx, fast, &mut wr).await {
+    if let Err(e) = announce(&ctx, fast, spoke, &mut wr).await {
         tracing::debug!(slot = ctx.slot.0, error = %e, "peer announce failed");
         stop.cancel();
+    }
+    // Extensions the peer offered before this session (to a metadata lookup).
+    if rd.extensions() != PeerExtendedMessageIds::default() {
+        ctx.outbox.control(Ctl::Extensions(rd.extensions()));
     }
     let mut reader = ReadLoop {
         ctx: &ctx,
@@ -292,13 +297,24 @@ pub(crate) async fn run(conn: PeerConnection<BoxConn>, ctx: PeerCtx) {
 }
 
 /// Our have state, before anything else: HaveAll / HaveNone for fast peers, else a
-/// bitfield if we have any piece. Then our extended handshake (BEP 10).
-async fn announce(ctx: &PeerCtx, fast: bool, wr: &mut Writer) -> Result<(), SessionError> {
+/// bitfield if we have any piece. On a connection that `spoke` already (a metadata
+/// lookup's) it is too late for those: a Have per piece. Then our extended
+/// handshake (BEP 10).
+async fn announce(
+    ctx: &PeerCtx,
+    fast: bool,
+    spoke: bool,
+    wr: &mut Writer,
+) -> Result<(), SessionError> {
     let n = ctx.geom.num_pieces();
     let have: Vec<bool> = (0..n).map(|p| ctx.shared.has(PieceIdx(p))).collect();
     let count = have.iter().filter(|&&h| h).count();
     let mut out = Vec::new();
-    if fast && count == n as usize {
+    if spoke {
+        for (i, _) in have.iter().enumerate().filter(|(_, h)| **h) {
+            wr.encode(&Message::Have(i as u32), &mut out)?;
+        }
+    } else if fast && count == n as usize {
         wr.encode_fast(FastMessage::HaveAll, &mut out)?;
     } else if fast && count == 0 {
         wr.encode_fast(FastMessage::HaveNone, &mut out)?;

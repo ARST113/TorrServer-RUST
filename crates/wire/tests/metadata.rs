@@ -379,3 +379,72 @@ async fn the_source_runs_on_while_every_session_is_busy() {
     assert!(fetch.await.is_err());
     assert_eq!(taken.load(std::sync::atomic::Ordering::Relaxed), 6);
 }
+
+/// The only peer hangs up after its first piece. The next one, which comes later,
+/// is asked for the rest only.
+#[tokio::test(start_paused = true)]
+async fn the_next_peer_goes_on_where_the_only_one_hung_up() {
+    use extended::{
+        ExtendedMessage,
+        handshake::ExtendedHandshake,
+        ut_metadata::{UtMetadata, UtMetadataData},
+    };
+    let bytes: Vec<u8> = (0..40_000u32).map(|i| i as u8).collect();
+    let caps = Capabilities {
+        extended: true,
+        ..Capabilities::default()
+    };
+    let info_hash = hash(&bytes);
+    // Serves `pieces` requests, then hangs up; returns the pieces asked for.
+    let peer = |id: u8, pieces: usize, io| {
+        let bytes = bytes.clone();
+        async move {
+            let local = Handshake::new(info_hash, Id20::new([id; 20]), caps);
+            let mut peer = PeerConnection::open(io, &local, Role::Inbound)
+                .await
+                .unwrap();
+            let mut hello = ExtendedHandshake::new();
+            hello.metadata_size = Some(bytes.len() as u32);
+            let hello = Message::Extended(ExtendedMessage::Handshake(hello));
+            peer.send(&hello).await.unwrap();
+            let mut asked = Vec::new();
+            while asked.len() < pieces {
+                let Ok(Frame::Control(Control::Base(Message::Extended(message)))) =
+                    peer.receive().await
+                else {
+                    break;
+                };
+                let ExtendedMessage::UtMetadata(UtMetadata::Request(piece)) = message else {
+                    continue;
+                };
+                let start = piece as usize * 16_384;
+                let block = &bytes[start..(start + 16_384).min(bytes.len())];
+                let data = UtMetadataData::from_bytes(piece, bytes.len() as u32, block.into());
+                let data = Message::Extended(ExtendedMessage::UtMetadata(UtMetadata::Data(data)));
+                peer.send(&data).await.unwrap();
+                asked.push(piece);
+            }
+            asked
+        }
+    };
+    let (first, theirs) = tokio::io::duplex(1 << 16);
+    let first_peer = peer(2, 1, theirs);
+    let (second, theirs) = tokio::io::duplex(1 << 16);
+    let second_peer = peer(3, 2, theirs);
+    let transports = futures::stream::unfold(Some((first, Some(second))), |next| async {
+        let (io, after) = next?;
+        if after.is_none() {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        Some((
+            Box::new(io) as seedpipe_wire::BoxConn,
+            after.map(|io| (io, None)),
+        ))
+    });
+    let caller = Handshake::new(info_hash, Id20::new([1; 20]), caps);
+    let fetch = seedpipe_wire::fetch_metadata_from(caller, transports, Duration::from_secs(30));
+    let (fetched, first, second) = tokio::join!(fetch, first_peer, second_peer);
+    assert_eq!(fetched.unwrap(), bytes);
+    assert_eq!(first, [0]);
+    assert_eq!(second, [1, 2]);
+}

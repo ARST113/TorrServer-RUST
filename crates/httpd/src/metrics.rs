@@ -237,7 +237,7 @@ fn render(engine: &Engine, profile: Option<&'static str>, out: &mut Writer) {
     );
     out.counter_vec(
         "seedpipe_encrypted_connections_total",
-        "Peer connections that completed an MSE/PE exchange, by direction (magnet metadata fetches not counted).",
+        "Peer connections that completed an MSE/PE exchange, by direction (a magnet metadata fetch counts once the torrent takes the connection over).",
         "direction",
         &totals.encrypted_peers,
     );

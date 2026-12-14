@@ -7,12 +7,16 @@ mod support;
 
 use std::{net::SocketAddr, time::Duration};
 
-use seedpipe_engine::{AddOptions, Engine, EngineConfig, FileReader, Meta, TorrentHandle};
+use seedpipe_engine::{AddOptions, Engine, EngineConfig, FileReader, Link, Meta, TorrentHandle};
 use seedpipe_types::FileIdx;
 use seedpipe_wire::{
     Capabilities, Control, ExtendedHello, FastMessage, Frame, Handshake, Id20, Message,
     PeerConnection, PeerReader, PeerWriter, Role,
-    extended::{ExtendedMessage, PeerExtendedMessageIds, ut_metadata::UtMetadata, ut_pex::UtPex},
+    extended::{
+        ExtendedMessage, PeerExtendedMessageIds,
+        ut_metadata::{UtMetadata, UtMetadataData},
+        ut_pex::UtPex,
+    },
 };
 use support::{Fixture, sha1};
 use tokio::{
@@ -229,6 +233,61 @@ async fn peers_get_metadata_and_pex_both_ways() {
     let named = TcpListener::bind("127.0.0.1:0").await.unwrap();
     send_pex(&mut a_wr, &[named.local_addr().unwrap()]).await;
     assert!(dialed(&named, fx.info_hash, Duration::from_secs(10)).await);
+}
+
+/// A peer that served a magnet's metadata goes on as the torrent's peer. It offered
+/// PEX to the lookup, and gets it from the torrent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_peer_of_a_metadata_lookup_gets_pex() {
+    let fx = Fixture::new(16 * 1024, &[256 * 1024], 9);
+    let eng = engine().await;
+    let a_listen = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let opts = AddOptions {
+        peers: vec![a_listen.local_addr().unwrap()],
+        ..AddOptions::default()
+    };
+    let magnet = Link::Magnet {
+        info_hash: fx.info_hash,
+        trackers: vec![],
+    };
+    let adding = tokio::spawn({
+        let eng = eng.clone();
+        async move { eng.add_link(&magnet, opts).await.unwrap() }
+    });
+
+    let (sock, _) = a_listen.accept().await.unwrap();
+    let local = Handshake::new(fx.info_hash, Id20::new([1; 20]), CAPS);
+    let conn = PeerConnection::open(sock, &local, Role::Inbound).await;
+    let (mut a_rd, mut a_wr) = conn.unwrap().into_split();
+    let mut out = Vec::new();
+    ExtendedHello {
+        metadata_size: Some(fx.meta_info.len() as u32),
+        pex: true,
+        port: 0,
+        reqq: 16,
+        client: "test",
+    }
+    .encode(&mut out);
+    a_wr.write(&out, &[]).await.unwrap();
+    a_wr.set_extensions(PeerExtendedMessageIds::my());
+    loop {
+        if let Frame::Control(Control::Base(Message::Extended(ExtendedMessage::UtMetadata(
+            UtMetadata::Request(0),
+        )))) = a_rd.receive().await.unwrap()
+        {
+            break;
+        }
+    }
+    let info = &fx.meta_info[..];
+    let data = UtMetadataData::from_bytes(0, info.len() as u32, info.into());
+    let data = Message::Extended(ExtendedMessage::UtMetadata(UtMetadata::Data(data)));
+    send(&mut a_wr, &data).await;
+    let torrent = adding.await.unwrap();
+    let _reader = torrent.open(FileIdx(0), 0).unwrap();
+
+    let (_b_rd, _b_wr, _) = dial(&eng, fx.info_hash, 2, 6881).await;
+    let told = next_pex(&mut a_rd, Duration::from_secs(10)).await;
+    assert_eq!(told, Some(vec![SocketAddr::from(([127, 0, 0, 1], 6881))]));
 }
 
 /// BEP 27: no PEX for a private torrent, and PEX from its peers is not

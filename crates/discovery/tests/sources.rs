@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::{
+    collections::HashSet,
     net::SocketAddr,
     sync::Arc,
     time::{Duration, Instant},
@@ -895,63 +896,93 @@ fn peers_that_failed_wait_behind_untried_ones() {
     assert_eq!(book.candidates(later), vec![peer(3), peer(2), peer(1)]);
 }
 
+/// Only a peer that finished its handshake is one to start the torrent with. One
+/// that refuses the encryption we require is not even reachable.
 #[tokio::test]
 async fn resolve_keeps_the_addresses_that_answered() {
     use seedpipe_discovery::{MetadataProgress, resolve_metadata_with_progress};
-    use seedpipe_wire::{Dialer, Encryption, TcpTransport};
-    // Accepts and hangs up: reachable, but no metadata.
-    let listener = tokio::net::TcpListener::bind(peer(0)).await.unwrap();
-    let answering = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            drop(stream);
-        }
-    });
-    let sources: Vec<Arc<dyn PeerSource>> =
-        vec![Arc::new(ManualSource::new(vec![peer(1), answering]))];
-    // A peer that refuses the encryption we require did not answer.
-    for (encryption, kept) in [
-        (Encryption::Off, vec![answering]),
-        (Encryption::Require, vec![]),
+    use seedpipe_wire::{
+        BoxConn, Capabilities, Dialer, Encryption, Handshake, PeerConnection, Role, TcpTransport,
+    };
+    let info_hash = Id20::new([5; 20]);
+    // One hangs up at once; the other finishes its handshake, then hangs up.
+    let mut at = Vec::new();
+    for answers in [false, true] {
+        let listener = tokio::net::TcpListener::bind(peer(0)).await.unwrap();
+        at.push(listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                if answers {
+                    let local =
+                        Handshake::new(info_hash, Id20::new([7; 20]), Capabilities::default());
+                    let io: BoxConn = Box::new(stream);
+                    let _ = PeerConnection::open(io, &local, Role::Inbound).await;
+                }
+            }
+        });
+    }
+    for (encryption, reachable, kept) in [
+        (Encryption::Off, 2, vec![at[1]]),
+        (Encryption::Require, 0, vec![]),
     ] {
+        let sources: Vec<Arc<dyn PeerSource>> = vec![Arc::new(ManualSource::new(at.clone()))];
         let dialer = Dialer::desktop(Arc::new(TcpTransport), None).with_encryption(encryption);
         let progress = MetadataProgress::default();
+        let ctx = SourceCtx {
+            peer_id: Id20::new([6; 20]),
+            port: 6881,
+            stats: None,
+        };
+        let limit = Duration::from_secs(20);
         let result = resolve_metadata_with_progress(
-            Id20::new([5; 20]),
-            SourceCtx {
-                peer_id: Id20::new([6; 20]),
-                port: 6881,
-                stats: None,
-            },
+            info_hash,
+            ctx.clone(),
             &sources,
             &dialer,
-            Duration::from_secs(10),
+            limit,
             &progress,
         )
         .await;
         assert!(result.is_err());
-        assert_eq!(progress.connected() as usize, kept.len());
-        assert_eq!(progress.take_reached(), kept);
-        assert!(progress.take_reached().is_empty(), "taken once");
+        assert_eq!(progress.connected(), reachable);
+        let warm = progress.take_warm();
+        assert_eq!(warm.seeds(), kept);
+        assert!(warm.take_connected().is_empty(), "it hung up");
+        // The others go to the back of the torrent's queue.
+        let failed: HashSet<_> = warm.failed().iter().copied().collect();
+        let others = at.iter().copied().filter(|addr| !kept.contains(addr));
+        assert_eq!(failed, others.collect());
+        assert_eq!(warm.start(info_hash, ctx).count().await, 0);
+        assert!(progress.take_warm().seeds().is_empty(), "taken once");
     }
 }
 
+/// A peer that refused the first try may take the second.
 #[tokio::test]
-async fn warm_peers_are_seeds_not_discoveries() {
-    use seedpipe_discovery::WarmSource;
-    let warm = WarmSource::new(vec![peer(7), peer(8)]);
-    assert_eq!(warm.seeds(), &[peer(7), peer(8)]);
+async fn resolve_tries_a_failed_address_again() {
+    use seedpipe_discovery::{MetadataProgress, resolve_metadata_with_progress};
+    use seedpipe_wire::{Capabilities, Dialer, Handshake, PeerConnection, Role, TcpTransport};
+    let info_hash = Id20::new([5; 20]);
+    let listener = tokio::net::TcpListener::bind(peer(0)).await.unwrap();
+    let at = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        drop(listener.accept().await.unwrap());
+        let (stream, _) = listener.accept().await.unwrap();
+        let local = Handshake::new(info_hash, Id20::new([7; 20]), Capabilities::default());
+        let _ = PeerConnection::open(stream, &local, Role::Inbound).await;
+    });
+    let sources: Vec<Arc<dyn PeerSource>> = vec![Arc::new(ManualSource::new(vec![at]))];
+    let dialer = Dialer::desktop(Arc::new(TcpTransport), None);
+    let progress = MetadataProgress::default();
     let ctx = SourceCtx {
         peer_id: Id20::new([6; 20]),
         port: 6881,
         stats: None,
     };
-    let found: Vec<_> = warm.start(Id20::new([5; 20]), ctx).collect().await;
-    assert!(
-        found.is_empty(),
-        "discovery restarts must not count them again"
-    );
-    assert!(ManualSource::new(vec![peer(7)]).seeds().is_empty());
+    let limit = Duration::from_secs(10);
+    let _ =
+        resolve_metadata_with_progress(info_hash, ctx, &sources, &dialer, limit, &progress).await;
+    assert_eq!(progress.take_warm().seeds(), &[at]);
 }
 
 #[test]

@@ -48,6 +48,8 @@ async fn engine() -> Engine {
         hash_threads: Some(1),
         listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
         pause_after: Duration::from_secs(600),
+        // A route change on this machine (Wi-Fi, VPN, sleep) would drop our peers.
+        watch_network: false,
         ..EngineConfig::default()
     })
     .await

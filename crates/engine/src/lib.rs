@@ -222,6 +222,12 @@ pub struct EngineConfig {
     /// needs the `mse` feature; without it `Prefer` stays plaintext and
     /// `Require` refuses every peer connection.
     pub encryption: Encryption,
+    /// Watch this host's routes and addresses. A test whose loopback peers must
+    /// stay connected turns it off: a route change on the machine running it
+    /// drops every peer.
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
+    pub watch_network: bool,
 }
 
 /// The most the payload cap may be raised to hold 4 pieces of one torrent when
@@ -337,6 +343,8 @@ impl Default for EngineConfig {
             } else {
                 Encryption::Off
             },
+            #[cfg(any(test, feature = "test-hooks"))]
+            watch_network: true,
         }
     }
 }
@@ -677,6 +685,10 @@ impl Engine {
         let (download_limit, upload_limit) = (cfg.download_limit, cfg.upload_limit);
         let burst = burst::Controller::new(cache_bytes, cfg.cache_burst_bytes, cfg.burst_allowance);
         let bursts = burst.configured();
+        #[cfg(any(test, feature = "test-hooks"))]
+        let watch_network = cfg.watch_network;
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        let watch_network = true;
         let inner = Arc::new(EngineInner {
             dialer,
             port,
@@ -714,7 +726,9 @@ impl Engine {
         if persistent {
             tokio::spawn(persist::run(Arc::downgrade(&inner), cancel.clone()));
         }
-        tokio::spawn(network::monitor(Arc::downgrade(&inner), cancel.clone()));
+        if watch_network {
+            tokio::spawn(network::monitor(Arc::downgrade(&inner), cancel.clone()));
+        }
         if bursts {
             tokio::spawn(burst::run(Arc::downgrade(&inner), cancel.clone()));
         }

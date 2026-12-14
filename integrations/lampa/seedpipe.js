@@ -861,7 +861,7 @@
             if (!stopped) cancelWarm(ctx, item);
             stop();
         }, '', { media: { title: plainText(item.title), card: ctx.movie, img: ctx.movie.img } });
-        var peers = { active: 0, seeders: 0 };
+        var peers = { active: 0, known: 0, seeders: 0 };
         var show = function (state) {
             if (state.ready_bytes > lastReady) {
                 lastReady = state.ready_bytes;
@@ -874,7 +874,7 @@
             Lampa.Loading.setProgress(state.percent, {
                 speed: Lampa.Utils.bytesToSize((state.download_bytes_per_sec || 0) * 8, true),
                 active_peers: peers.active,
-                total_peers: peers.active,
+                total_peers: Math.max(peers.known, peers.active),
                 seeders: peers.seeders,
                 preloaded: state.ready_bytes || 0,
                 preload_size: state.target_bytes || 0,
@@ -884,7 +884,7 @@
         var tick = function () {
             if (stopped || ctx.cancelled) return stop();
             api('GET', '/api/v1/torrents/' + ctx.hash, undefined, function (torrent) {
-                if (torrent) peers = { active: torrent.peers || 0, seeders: torrent.connected_seeders || 0 };
+                if (torrent) peers = { active: torrent.peers || 0, known: torrent.known_peers || 0, seeders: torrent.connected_seeders || 0 };
             });
             api('GET', path, undefined, function (state) {
                 if (stopped) return;

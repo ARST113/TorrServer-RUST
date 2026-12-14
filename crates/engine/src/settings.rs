@@ -24,6 +24,10 @@ pub const UPDATE_CHECK_SETTING_KEY: &str = "engine_settings_update_check_v1";
 /// apart from [`ENGINE_SETTINGS_KEY`] for the same reason as
 /// [`NATPMP_SETTING_KEY`].
 pub const CACHE_BURST_SETTING_KEY: &str = "engine_settings_cache_burst_v1";
+/// Store key of the saved `public_trackers` override (JSON `true`, `false` or
+/// `null`), apart from [`ENGINE_SETTINGS_KEY`] for the same reason as
+/// [`NATPMP_SETTING_KEY`].
+pub const PUBLIC_TRACKERS_SETTING_KEY: &str = "engine_settings_public_trackers_v1";
 
 /// Payload cache bounds, in MiB. A 32-bit process cannot map gigabytes of
 /// cache next to everything else (and such hosts are low-memory TVs), so its
@@ -58,6 +62,9 @@ pub struct EngineSettings {
     /// 0 picks a free port, kept across restarts while it stays free.
     pub bt_port: Option<u16>,
     pub dht: Option<bool>,
+    /// Built-in public trackers for torrents that are not private. Saved under
+    /// [`PUBLIC_TRACKERS_SETTING_KEY`], never in the main record.
+    pub public_trackers: Option<bool>,
     pub upnp: Option<bool>,
     /// NAT-PMP/PCP port mapping. Saved under [`NATPMP_SETTING_KEY`], never in
     /// the main record.
@@ -80,6 +87,7 @@ pub struct Locked {
     pub peers: bool,
     pub bt_port: bool,
     pub dht: bool,
+    pub public_trackers: bool,
     pub upnp: bool,
     pub natpmp: bool,
     pub stall_timeout: bool,
@@ -152,6 +160,9 @@ impl EngineSettings {
         if let (Some(dht), false) = (self.dht, locked.dht) {
             cfg.dht = dht;
         }
+        if let (Some(public), false) = (self.public_trackers, locked.public_trackers) {
+            cfg.public_trackers = public;
+        }
         if let (Some(upnp), false) = (self.upnp, locked.upnp) {
             cfg.upnp = upnp;
         }
@@ -183,6 +194,7 @@ impl EngineSettings {
             peers: Some(u16::try_from(config.peer_target).unwrap_or(u16::MAX)),
             bt_port: Some(bt_port.unwrap_or_else(|| config.listen.map_or(0, |a| a.port()))),
             dht: Some(config.dht),
+            public_trackers: Some(config.public_trackers),
             upnp: Some(config.upnp),
             natpmp: Some(config.natpmp),
             stall_timeout_secs: Some(
@@ -222,6 +234,9 @@ impl EngineSettings {
         if locked.dht {
             self.dht = None;
         }
+        if locked.public_trackers {
+            self.public_trackers = None;
+        }
         if locked.upnp {
             self.upnp = None;
         }
@@ -255,6 +270,11 @@ impl EngineSettings {
             (self.peers.is_some(), locked.peers, "peers"),
             (self.bt_port.is_some(), locked.bt_port, "bt_port"),
             (self.dht.is_some(), locked.dht, "dht"),
+            (
+                self.public_trackers.is_some(),
+                locked.public_trackers,
+                "public_trackers",
+            ),
             (self.upnp.is_some(), locked.upnp, "upnp"),
             (self.natpmp.is_some(), locked.natpmp, "natpmp"),
             (
@@ -312,6 +332,12 @@ impl EngineSettings {
             settings.update_check =
                 serde_json::from_slice(&check).map_err(|error| StoreError(error.to_string()))?;
         }
+        if settings.public_trackers.is_none()
+            && let Some(public) = store.get_value(PUBLIC_TRACKERS_SETTING_KEY)?
+        {
+            settings.public_trackers =
+                serde_json::from_slice(&public).map_err(|error| StoreError(error.to_string()))?;
+        }
         // A cache saved by a build with a higher ceiling (64-bit, or before the
         // 32-bit cap) is clamped rather than dropping every saved field.
         for mib in [&mut settings.cache_mib, &mut settings.cache_burst_mib] {
@@ -331,11 +357,13 @@ impl EngineSettings {
     }
 
     /// What stands for the saved settings when the record cannot be loaded:
-    /// the defaults, but with the saved `update_check`, which has its own key,
-    /// so saving other settings over a bad record keeps the opt-out.
+    /// the defaults, but with the saved `update_check` and `public_trackers`,
+    /// which have their own keys, so saving other settings over a bad record
+    /// keeps those opt-outs.
     pub fn fallback(store: &dyn MetaStore) -> Self {
         Self {
             update_check: Self::saved_update_check(store),
+            public_trackers: Self::saved_public_trackers(store),
             ..Self::default()
         }
     }
@@ -345,13 +373,22 @@ impl EngineSettings {
     /// settings failed): turning the check off is a privacy choice, which a
     /// bad port or cache value must not undo.
     pub fn saved_update_check(store: &dyn MetaStore) -> Option<bool> {
-        let bytes = store.get_value(UPDATE_CHECK_SETTING_KEY).ok()??;
+        Self::saved_switch(store, UPDATE_CHECK_SETTING_KEY)
+    }
+
+    /// The saved `public_trackers` alone, for the same reason.
+    pub fn saved_public_trackers(store: &dyn MetaStore) -> Option<bool> {
+        Self::saved_switch(store, PUBLIC_TRACKERS_SETTING_KEY)
+    }
+
+    fn saved_switch(store: &dyn MetaStore, key: &str) -> Option<bool> {
+        let bytes = store.get_value(key).ok()??;
         serde_json::from_slice::<Option<bool>>(&bytes).ok()?
     }
 
     /// Durable when it returns. Unset rate limits are left out of the record,
-    /// and `natpmp`, `update_check` and `cache_burst_mib` go under their own
-    /// keys, so a build from before them (which refuses unknown fields) still
+    /// and `natpmp`, `update_check`, `cache_burst_mib` and `public_trackers` go
+    /// under their own keys, so a build from before them (which refuses unknown fields) still
     /// loads it after a rollback.
     pub fn save(&self, store: &dyn MetaStore) -> Result<(), StoreError> {
         self.validate().map_err(StoreError)?;
@@ -364,12 +401,16 @@ impl EngineSettings {
         let burst = serde_json::to_vec(&self.cache_burst_mib)
             .map_err(|error| StoreError(error.to_string()))?;
         store.put_value(CACHE_BURST_SETTING_KEY, &burst)?;
+        let public = serde_json::to_vec(&self.public_trackers)
+            .map_err(|error| StoreError(error.to_string()))?;
+        store.put_value(PUBLIC_TRACKERS_SETTING_KEY, &public)?;
         let mut record =
             serde_json::to_value(self).map_err(|error| StoreError(error.to_string()))?;
         if let Some(fields) = record.as_object_mut() {
             fields.remove("natpmp");
             fields.remove("update_check");
             fields.remove("cache_burst_mib");
+            fields.remove("public_trackers");
             for key in ["download_limit_kib", "upload_limit_kib"] {
                 if fields.get(key).is_some_and(serde_json::Value::is_null) {
                     fields.remove(key);
@@ -414,6 +455,7 @@ mod tests {
             peers: Some(60),
             bt_port: Some(51413),
             dht: Some(false),
+            public_trackers: Some(false),
             upnp: Some(true),
             natpmp: Some(false),
             stall_timeout_secs: Some(45),
@@ -441,6 +483,7 @@ mod tests {
         assert!(!cfg.dht);
         assert!(cfg.upnp);
         assert!(!cfg.natpmp);
+        assert!(!cfg.public_trackers);
         assert_eq!(cfg.sched.stall_ladder[3], seedpipe_types::ticks::secs(45));
         assert_eq!(cfg.download_limit, 2048 << 10);
         assert_eq!(cfg.upload_limit, 0, "locked by a launch option");
@@ -491,6 +534,7 @@ mod tests {
         let saved = EngineSettings {
             peers: Some(60),
             natpmp: Some(false),
+            public_trackers: Some(false),
             ..EngineSettings::default()
         };
         saved.save(&store).unwrap();
@@ -521,6 +565,7 @@ mod tests {
         let saved = EngineSettings {
             peers: Some(60),
             update_check: Some(false),
+            public_trackers: Some(false),
             ..EngineSettings::default()
         };
         saved.save(&store).unwrap();
@@ -556,6 +601,7 @@ mod tests {
             fallback,
             EngineSettings {
                 update_check: Some(false),
+                public_trackers: Some(false),
                 ..EngineSettings::default()
             }
         );

@@ -165,6 +165,7 @@ impl Entry {
                 name: r.name.clone(),
                 peers: 0,
                 connected_seeders: 0,
+                known_peers: 0,
                 asleep: true,
                 peer_target: 0,
                 bytes_received: 0,
@@ -1104,6 +1105,7 @@ mod tests {
         let bootstrap = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let cfg = || EngineConfig {
             dht: true,
+            public_trackers: false,
             dht_bootstrap: Some(vec![bootstrap.local_addr().unwrap().to_string()]),
             listen: None,
             upnp: false,
@@ -1169,6 +1171,7 @@ mod tests {
         let eng = Engine::start_with_store(
             EngineConfig {
                 dht: true,
+                public_trackers: false,
                 dht_bootstrap: Some(vec![bootstrap.local_addr().unwrap().to_string()]),
                 listen: None,
                 upnp: false,

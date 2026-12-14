@@ -38,6 +38,12 @@ pub struct TorrentTelemetry {
     pub inbound: usize,
     pub peer_target: usize,
     pub dials_in_flight: usize,
+    /// Peer addresses discovery has named so far, connected or not.
+    pub known_peers: usize,
+    /// Connected peers that have every piece.
+    pub seeders: usize,
+    /// Finished outbound dials by outcome, since the torrent was loaded.
+    pub dial_results: Vec<(&'static str, u64)>,
     pub request_depth: u64,
     pub requests_on_wire: u64,
     pub verified_pieces: usize,
@@ -156,6 +162,12 @@ impl TorrentHandle {
             } else {
                 counters.dials_in_flight.load(Ordering::Relaxed)
             },
+            known_peers: counters.known_peers.load(Ordering::Relaxed),
+            seeders: counters
+                .connected_seeders
+                .load(Ordering::Relaxed)
+                .min(stats.connected),
+            dial_results: counters.dial_results().collect(),
             request_depth: stats.depth,
             requests_on_wire: stats.on_wire,
             verified_pieces: stats.verified,

@@ -262,7 +262,7 @@ TorrServer's next generation ("Silo", a rewrite on its own branch) ships 32–39
 | Disk cache | No: RAM only, by design | Optional |
 | Transcoding | No (non-goal) | GStreamer builds on desktop (not Android) |
 | Subtitles | Sidecar SRT/VTT (as WebVTT), ASS/SSA; handed to external players | Sidecar SRT/ASS/SSA/VTT to WebVTT, cp1251 support |
-| Peer encryption (MSE/PE) | Optional build feature, untested against other clients | Yes |
+| Peer encryption (MSE/PE) | Yes, preferred by default, with a plaintext fallback | Yes |
 | BitTorrent v2 | No | No (only on an experimental branch) |
 | Device testing | By hand: the RT-G2 box above; for DLNA, a Samsung Tizen TV and a Mi TV box | Wide real-world use |
 | Community | One developer | 3,276 GitHub stars, 401 forks |

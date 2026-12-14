@@ -316,6 +316,7 @@ fn serve_keys(profile: Profile) -> Vec<Key> {
     }
     keys.extend([
         key("no_dht", None, "false"),
+        key("no_public_trackers", None, "false"),
         key("no_upnp", None, "false"),
         key("no_natpmp", None, "false"),
         key("no_lsd", None, "false"),
@@ -338,7 +339,7 @@ fn serve_keys(profile: Profile) -> Vec<Key> {
         keys.push(key("blocklist", Some("SEEDPIPE_BLOCKLIST"), "none"));
     }
     if cfg!(feature = "mse") {
-        keys.push(key("encryption", Some("SEEDPIPE_ENCRYPTION"), "off"));
+        keys.push(key("encryption", Some("SEEDPIPE_ENCRYPTION"), "prefer"));
     }
     keys
 }
@@ -546,7 +547,7 @@ fn text(report: &Value) -> String {
         }
     }
     out.push_str(
-        "\nSettings saved from the web console fill in cache, cache_burst, peers, bt_port,\ndht, upnp, natpmp, stall_timeout, download_limit, upload_limit and update_check\nwhere no option, environment variable or config key sets them; `seedpipe config\nshow --remote` shows a running daemon's.\n",
+        "\nSettings saved from the web console fill in cache, cache_burst, peers, bt_port,\ndht, public_trackers, upnp, natpmp, stall_timeout, download_limit, upload_limit\nand update_check where no option, environment variable or config key sets them; `seedpipe config\nshow --remote` shows a running daemon's.\n",
     );
     out
 }
@@ -586,6 +587,7 @@ fn remote_text(view: &Value, server: &reqwest::Url) -> String {
         "peers",
         "bt_port",
         "dht",
+        "public_trackers",
         "upnp",
         "natpmp",
         "stall_timeout_secs",

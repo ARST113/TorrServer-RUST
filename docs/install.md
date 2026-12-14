@@ -212,7 +212,7 @@ Every release build has the default features: the archives for all platforms, Ho
 | `lampa` | on | The Lampa plugin at `/seedpipe.js` |
 | `dlna` | on | `serve --dlna`: a read-only DLNA media server for smart TVs, Kodi and VLC on the LAN (off until you pass it) |
 | `proxy` | off | `--proxy socks5://…`, `--bind-interface`, `--bind-address` |
-| `mse` | off | BitTorrent protocol encryption, `--encryption` |
+| `mse` | on | BitTorrent protocol encryption, `--encryption` |
 | `blocklist` | off | An IP blocklist for peers, `--blocklist` |
 | `mdns` | off | `serve --mdns` advertises the daemon as `HOST.local` (Unix only) |
 
@@ -223,7 +223,7 @@ A few things depend on the platform rather than on the build:
 - **Keeping the computer awake** while streaming works on macOS and Windows.
 
 ```bash
-cargo build --locked --release -p seedpipe --features proxy,mse,blocklist
+cargo build --locked --release -p seedpipe --features proxy,blocklist
 cargo build --locked --release -p seedpipe --no-default-features --features persist   # smallest daemon
 ```
 

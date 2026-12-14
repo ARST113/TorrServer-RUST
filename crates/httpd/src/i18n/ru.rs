@@ -167,8 +167,8 @@ pub(super) const API: &[(&str, &str)] = &[
         "sort — hash, name, added или size; order — asc или desc; limit — от 1 до 500; cursor должен быть из X-Next-Cursor с той же сортировкой и порядком",
     ),
     (
-        "send a JSON object with only cache_mib, cache_burst_mib, peers, bt_port, dht, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib and update_check",
-        "отправьте JSON-объект только с cache_mib, cache_burst_mib, peers, bt_port, dht, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib и update_check",
+        "send a JSON object with only cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib and update_check",
+        "отправьте JSON-объект только с cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib и update_check",
     ),
     (
         "persistence is off, so settings cannot be saved",
@@ -594,8 +594,8 @@ pub(super) const UI: &[(&str, &str)] = &[
     // The torrent's page and the player.
     ("Peers", "Пиры"),
     (
-        "{n} connected, {n} seeding",
-        "подключено: {0}, раздают: {1}",
+        "{n} connected, {n} seeding, {n} known",
+        "подключено: {0}, раздают: {1}, известно: {2}",
     ),
     ("Playlist (.m3u)", "Плейлист (.m3u)"),
     ("Size", "Размер"),
@@ -1200,6 +1200,11 @@ pub(super) const UI: &[(&str, &str)] = &[
         "Find peers without trackers.",
         "Находить пиров без трекеров.",
     ),
+    ("Public trackers", "Публичные трекеры"),
+    (
+        "Also ask a built-in list of public trackers for peers. Not while DHT is off, nor for private torrents once their file list is known.",
+        "Искать пиров и через встроенный список публичных трекеров. Не работает при выключенном DHT и для приватных торрентов, когда известен их список файлов.",
+    ),
     ("UPnP port mapping", "Проброс порта через UPnP"),
     (
         "Ask the router to forward the BitTorrent port so more peers can connect to you.",
@@ -1210,8 +1215,8 @@ pub(super) const UI: &[(&str, &str)] = &[
         "Проброс порта через NAT-PMP и PCP",
     ),
     (
-        "Ask the router to forward the BitTorrent port over NAT-PMP or PCP: one small message per hour, so it is on even where UPnP is off.",
-        "Просить роутер пробросить порт BitTorrent по NAT-PMP или PCP: одно короткое сообщение в час, поэтому включено даже там, где UPnP выключен.",
+        "Ask the router to forward the BitTorrent port over NAT-PMP or PCP: one small message per hour.",
+        "Просить роутер пробросить порт BitTorrent по NAT-PMP или PCP: одно короткое сообщение в час.",
     ),
     ("Check for updates", "Проверять обновления"),
     (

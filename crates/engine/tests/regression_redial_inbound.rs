@@ -62,6 +62,8 @@ async fn review4_inbound_same_addr_redials_live_peer() {
         hash_threads: Some(1),
         dht: false,
         peer_target: 8,
+        // One connection per dial: no encrypted try before the plaintext one.
+        encryption: seedpipe_engine::Encryption::Off,
         listen: Some("127.0.0.1:0".parse().unwrap()),
         ..EngineConfig::default()
     })

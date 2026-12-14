@@ -108,6 +108,12 @@ pub trait PeerSource: Send + Sync {
     /// The local addresses changed: the next [`PeerSource::start`] announces
     /// afresh, from the new addresses, instead of joining a running announce.
     fn network_changed(&self) {}
+
+    /// A stream is starving: ask for more peers now instead of at the next
+    /// interval, as often as the source finds fair. Never called for a private
+    /// torrent, whose tracker may count announces ahead of its interval against us. What it learns reaches the
+    /// streams [`PeerSource::start`] returned.
+    fn refresh(&self) {}
 }
 
 /// A loopback or link-local address (IPv4-mapped included).

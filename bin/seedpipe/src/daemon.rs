@@ -297,6 +297,13 @@ pub(crate) struct ServeOptions {
     /// Use DHT peer discovery even if the config file sets "no_dht".
     #[arg(long, conflicts_with = "no_dht", help_heading = "Torrent engine")]
     dht: bool,
+    /// Ask only the trackers a torrent names, not the built-in public ones.
+    ///
+    /// The public ones are asked for every torrent not known to be private
+    /// (a magnet link does not say until its metadata has arrived), unless the
+    /// DHT is off.
+    #[arg(long, help_heading = "Torrent engine")]
+    no_public_trackers: bool,
     /// Disable UPnP mapping of the BitTorrent port.
     #[arg(long, help_heading = "Torrent engine")]
     no_upnp: bool,
@@ -338,7 +345,7 @@ pub(crate) struct ServeOptions {
         help_heading = "Torrent engine"
     )]
     blocklist: Option<PathBuf>,
-    /// Encrypt peer connections (MSE/PE): off (default), prefer or require.
+    /// Encrypt peer connections (MSE/PE): off, prefer (default) or require.
     ///
     /// prefer tries encryption first and falls back to plaintext for peers that
     /// do not answer it, and accepts both inbound; require refuses plaintext both
@@ -417,6 +424,7 @@ struct FileConfig {
     #[cfg(feature = "web-ui")]
     web_ui_playback_origin: Option<String>,
     no_dht: bool,
+    no_public_trackers: bool,
     no_upnp: bool,
     no_natpmp: bool,
     no_lsd: bool,
@@ -722,6 +730,7 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
         dht: switch(options.dht, options.no_dht, file.no_dht).is_some(),
         upnp: switch(options.upnp, options.no_upnp, file.no_upnp).is_some(),
         natpmp: options.no_natpmp || file.no_natpmp,
+        public_trackers: options.no_public_trackers || file.no_public_trackers,
         stall_timeout: options.stall_timeout.is_some() || file.stall_timeout.is_some(),
         download_limit: options.limits.download_limit.is_some() || file.download_limit.is_some(),
         upload_limit: options.limits.upload_limit.is_some() || file.upload_limit.is_some(),
@@ -750,11 +759,12 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
     cfg.peer_target = options.peers.or(file.peers).unwrap_or(cfg.peer_target);
     cfg.dht = switch(options.dht, options.no_dht, file.no_dht).unwrap_or(true);
     // A flag or the config file decides UPnP when it says; otherwise the
-    // profile does (UPnP is off on tv). The others are only turned off.
+    // profile does. The others are only turned off.
     if let Some(upnp) = switch(options.upnp, options.no_upnp, file.no_upnp) {
         cfg.upnp = upnp;
     }
     cfg.natpmp &= !(options.no_natpmp || file.no_natpmp);
+    cfg.public_trackers &= !(options.no_public_trackers || file.no_public_trackers);
     cfg.lsd &= !(options.no_lsd || file.no_lsd);
     cfg.fetch_private = options.fetch_private || file.fetch_private;
     if let Some(check) = switch(
@@ -1092,6 +1102,14 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
             && let Some(check) = seedpipe_engine::EngineSettings::saved_update_check(store.as_ref())
         {
             cfg.update_check = check;
+        }
+        // So does keeping torrents off the public trackers.
+        if let Some(store) = &store
+            && !locked.public_trackers
+            && let Some(public) =
+                seedpipe_engine::EngineSettings::saved_public_trackers(store.as_ref())
+        {
+            cfg.public_trackers = public;
         }
         update.set_enabled(cfg.update_check);
         let engine = match &store {

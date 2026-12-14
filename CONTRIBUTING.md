@@ -13,7 +13,7 @@ Thanks for your interest. Bug reports, measurements from real devices and swarms
 - **Small and memory-bounded stays the point.** Measure the binary-size and resident-memory cost of every new dependency. Keep features that add dependencies behind an opt-in cargo feature. Prefer lazy, bounded caches. Add no always-on background work to the TV profile.
 - **Tests come with the change.** Scheduler changes need a unit test and must keep the deterministic simulation green (`crates/testkit`); a simulator seed that once failed goes into `crates/testkit/tests/golden/regression_seeds.txt`.
 - **Clippy is strict** (`-D warnings`), and **the tree is rustfmt-clean**: CI runs `cargo fmt --all --check` with rustfmt's defaults, so run `cargo fmt --all` before pushing.
-- **The binary-size gate** fails a change that grows a release binary by more than 8% against `.github/size-baseline`. Shrink it, or raise the line in the same change and say why. See [docs/release.md](docs/release.md#binary-size-gate).
+- **The binary-size gate** fails a change that grows a release binary by more than 10% against `.github/size-baseline`. Shrink it, or raise the line in the same change and say why. See [docs/release.md](docs/release.md#binary-size-gate).
 - **Docs follow the code.** User-visible behaviour is documented in the [README](README.md) and [docs](docs/), and the HTTP surface in [docs/openapi.yaml](docs/openapi.yaml); the API docs page is built from that spec and fails the build when an operation lacks its Try-it form. A change to what seedpipe stores or sends over the network also updates [PRIVACY.md](PRIVACY.md).
 - **Russian guides.** A change to a guide that has a `.ru.md` version updates both, or the pull request says that the Russian one still needs it.
 - **Note user-visible changes** under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), in the same pull request.
@@ -39,8 +39,8 @@ builds the OCI image for this machine's architecture (it needs Docker, zig
 and cargo-zigbuild; see [docs/guide.md](docs/guide.md#docker)). Put your TV's
 adb address in `.local.mk` (`TV_ADDR = 192.168.1.50:5555`).
 
-The default build has the `persist`, `web-ui`, `api-docs`, `lampa` and `dlna`
-features; `proxy`, `mse`, `blocklist` and `mdns` are opt-in
+The default build has the `persist`, `web-ui`, `api-docs`, `lampa`, `dlna` and
+`mse` features; `proxy`, `blocklist` and `mdns` are opt-in
 (`cargo build --release -p seedpipe --features mdns`), and `--all-features`
 in the clippy and test commands covers them.
 

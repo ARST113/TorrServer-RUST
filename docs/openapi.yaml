@@ -1818,7 +1818,7 @@ components:
         eta_ms: {type: [integer, 'null'], minimum: 0, description: Time to the target at the current download rate. Null when ready or nothing is arriving.}
     Torrent:
       type: object
-      required: [info_hash, name, size_bytes, category, asleep, loaded, peers, connected_seeders, pieces_resident, pieces_total, streams, health, magnet_uri, added_at, download_bytes_per_sec, upload_bytes_per_sec, file_count]
+      required: [info_hash, name, size_bytes, category, asleep, loaded, peers, known_peers, connected_seeders, pieces_resident, pieces_total, streams, health, magnet_uri, added_at, download_bytes_per_sec, upload_bytes_per_sec, file_count]
       properties:
         info_hash: {type: string}
         name: {type: string}
@@ -1832,7 +1832,8 @@ components:
         asleep: {type: boolean}
         loaded: {type: boolean, description: 'Whether the engine has loaded the full torrent. Turns false again when an idle torrent is unloaded (serve --idle-unload).'}
         persisted: {type: boolean, description: Whether the store confirmed the add. Omitted when state is disabled.}
-        peers: {$ref: '#/components/schemas/Count'}
+        peers: {$ref: '#/components/schemas/Count', description: Connected peers.}
+        known_peers: {$ref: '#/components/schemas/Count', description: 'Peer addresses trackers, the DHT, the LAN and other peers have named so far, connected or not.'}
         pieces_resident: {$ref: '#/components/schemas/Count'}
         pieces_total: {$ref: '#/components/schemas/Count'}
         streams: {$ref: '#/components/schemas/Count'}
@@ -1954,6 +1955,7 @@ components:
         peers: {type: [integer, 'null'], minimum: 1, maximum: 500, description: Connected peers to aim for per torrent.}
         bt_port: {type: [integer, 'null'], minimum: 0, maximum: 65535, description: BitTorrent port; 0 picks a free port at every start.}
         dht: {type: [boolean, 'null'], description: DHT peer discovery.}
+        public_trackers: {type: [boolean, 'null'], description: 'Also ask a built-in list of public trackers for peers of every torrent not known to be private (a magnet does not say until its metadata has arrived). Not while dht is off. On by default.'}
         upnp: {type: [boolean, 'null'], description: UPnP mapping of the BitTorrent port.}
         natpmp: {type: [boolean, 'null'], description: NAT-PMP/PCP mapping of the BitTorrent port.}
         stall_timeout_secs: {type: [integer, 'null'], minimum: 11, maximum: 600, description: A stream fails after waiting this long for data.}
@@ -1999,7 +2001,7 @@ components:
         locked:
           type: array
           description: Fields fixed by launch options; saved values for them are ignored.
-          items: {type: string, enum: [cache_mib, cache_burst_mib, peers, bt_port, dht, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib, update_check]}
+          items: {type: string, enum: [cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib, update_check]}
         persisted: {type: boolean, description: Whether settings can be saved (persistence is on).}
         restart_supported: {type: boolean, description: Whether POST /api/v1/restart works on this host.}
         restart_required: {type: boolean, description: Whether the next start would run with different settings. A bt_port this start failed to bind does not count; see bt_port_error.}
@@ -2098,11 +2100,12 @@ components:
           additionalProperties: {$ref: '#/components/schemas/Count'}
         network:
           type: object
-          required: [bt_port, bt_port_error, dht, upnp, natpmp, lsd, egress]
+          required: [bt_port, bt_port_error, dht, public_trackers, upnp, natpmp, lsd, egress]
           properties:
             bt_port: {$ref: '#/components/schemas/Count', description: 'The bound port, perhaps a fallback (see bt_port_error); 0 when none could be bound.'}
             bt_port_error: {type: [string, 'null'], description: Why the configured port could not be bound. See EngineSettingsView.bt_port_error.}
             dht: {type: boolean}
+            public_trackers: {type: boolean, description: Whether torrents that are not private also ask the built-in public trackers.}
             upnp: {type: boolean}
             natpmp: {type: boolean}
             lsd: {type: boolean, description: Local service discovery.}
@@ -2201,7 +2204,12 @@ components:
         piece_size_bytes: {$ref: '#/components/schemas/Count'}
         peers:
           type: object
-          required: [connected, unchoked, inbound, outbound, target, dials_in_flight, dropped_slow]
+          required: [connected, unchoked, inbound, outbound, target, dials_in_flight, dropped_slow, known, seeders]
+          description: 'known: peer addresses named so far, connected or not. seeders: connected peers that have every piece.'
+          additionalProperties: {$ref: '#/components/schemas/Count'}
+        dial_results:
+          type: object
+          description: 'Finished outbound connection attempts by outcome since the torrent was loaded: ok, timeout, refused, reset, unreachable, handshake_failed, closed_early and other.'
           additionalProperties: {$ref: '#/components/schemas/Count'}
         transfer:
           type: object

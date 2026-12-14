@@ -43,6 +43,8 @@ async fn engine() -> Engine {
     Engine::start(EngineConfig {
         dht: false,
         upnp: false,
+        // The tests read handshakes off raw sockets.
+        encryption: seedpipe_engine::Encryption::Off,
         hash_threads: Some(1),
         listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
         pause_after: Duration::from_secs(600),

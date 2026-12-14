@@ -172,7 +172,7 @@ seedpipe написан на чистом Rust, не считая двух кр�
 | `lampa` | вкл. | Плагин для Lampa по адресу `/seedpipe.js` |
 | `dlna` | вкл. | `serve --dlna`: медиасервер DLNA только для чтения для смарт-телевизоров, Kodi и VLC в локальной сети (без этого ключа не работает) |
 | `proxy` | выкл. | `--proxy socks5://…`, `--bind-interface`, `--bind-address` |
-| `mse` | выкл. | Шифрование протокола BitTorrent, `--encryption` |
+| `mse` | вкл. | Шифрование протокола BitTorrent, `--encryption` |
 | `blocklist` | выкл. | Список блокировки IP для пиров, `--blocklist` |
 | `mdns` | выкл. | `serve --mdns` объявляет службу в сети как `HOST.local` (только Unix) |
 
@@ -183,7 +183,7 @@ seedpipe написан на чистом Rust, не считая двух кр�
 - **Запрет перехода компьютера в сон** во время стриминга работает в macOS и Windows.
 
 ```bash
-cargo build --locked --release -p seedpipe --features proxy,mse,blocklist
+cargo build --locked --release -p seedpipe --features proxy,blocklist
 cargo build --locked --release -p seedpipe --no-default-features --features persist   # самая компактная сборка службы
 ```
 

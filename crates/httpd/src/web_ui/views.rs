@@ -848,9 +848,10 @@ pub(super) fn detail(show_logout: bool, page: &Detail) -> String {
     let (state, dot, explanation) = card_state(&status, entry);
     let peers = match entry {
         Entry::Active(_) => format!(
-            "<dt>Peers</dt><dd>{} connected, {} seeding</dd>",
+            "<dt>Peers</dt><dd>{} connected, {} seeding, {} known</dd>",
             status.peers,
-            status.connected_seeders.min(status.peers)
+            status.connected_seeders.min(status.peers),
+            status.known_peers
         ),
         Entry::Stored(_) => String::new(),
     };

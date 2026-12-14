@@ -87,6 +87,9 @@ struct Common {
     /// Disable DHT peer discovery. Trackers and explicit peers can still be used.
     #[arg(long, help_heading = "Peer discovery")]
     no_dht: bool,
+    /// Ask only the trackers the torrent names, not the built-in public ones.
+    #[arg(long, help_heading = "Peer discovery")]
+    no_public_trackers: bool,
     /// Disable UPnP mapping of the BitTorrent port.
     #[arg(long, help_heading = "Peer discovery")]
     no_upnp: bool,
@@ -120,7 +123,7 @@ struct Common {
         help_heading = "Peer discovery"
     )]
     blocklist: Option<std::path::PathBuf>,
-    /// Encrypt peer connections (MSE/PE): off, prefer or require.
+    /// Encrypt peer connections (MSE/PE): off, prefer (default) or require.
     ///
     /// prefer tries encryption first and falls back to plaintext for peers that
     /// do not answer it, and accepts both inbound; require refuses plaintext both
@@ -856,6 +859,7 @@ fn main() -> ExitCode {
 fn config(common: &Common) -> Result<EngineConfig, String> {
     let mut cfg = EngineConfig {
         dht: !common.no_dht,
+        public_trackers: !common.no_public_trackers,
         upnp: !common.no_upnp,
         natpmp: !common.no_natpmp,
         lsd: !common.no_lsd,

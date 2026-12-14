@@ -144,6 +144,12 @@ pub struct TorrentCounters {
     /// Engine-wide totals, bumped next to the per-torrent ones.
     pub(crate) engine: Arc<crate::EngineMetrics>,
     pub(crate) dials_in_flight: AtomicUsize,
+    /// Addresses in the connector's peer book: every one discovery named (DHT,
+    /// trackers, PEX) and could be dialled, connected ones included. Peers that
+    /// dialled us are not in it.
+    pub known_peers: AtomicUsize,
+    /// How this torrent's outbound dials ended, by [`DialResult`].
+    pub(crate) dial_results: [AtomicU64; crate::metrics::DIAL_RESULTS.len()],
     /// Scheduler totals for this torrent, and the gauges below: mirrored by the
     /// actor about once a second and when it sleeps (zero while asleep).
     pub(crate) request_timeouts: AtomicU64,
@@ -179,6 +185,21 @@ impl TorrentCounters {
     /// Outbound dials this torrent has in flight.
     pub fn dials_in_flight(&self) -> usize {
         self.dials_in_flight.load(Ordering::Relaxed)
+    }
+
+    /// Count a finished outbound dial, here and in the engine totals.
+    pub(crate) fn dial(&self, result: crate::metrics::DialResult) {
+        self.dial_results[result as usize].fetch_add(1, Ordering::Relaxed);
+        self.engine.dial(result);
+    }
+
+    /// Outbound dials by how they ended ([`crate::metrics::DIAL_RESULTS`]),
+    /// since the torrent was loaded.
+    pub fn dial_results(&self) -> impl Iterator<Item = (&'static str, u64)> + '_ {
+        crate::metrics::DIAL_RESULTS
+            .iter()
+            .zip(&self.dial_results)
+            .map(|(name, n)| (*name, n.load(Ordering::Relaxed)))
     }
 }
 
@@ -671,7 +692,19 @@ impl Actor {
             }
             ActorMsg::Debug(reply) => {
                 if !reply.is_closed() {
-                    let _ = reply.send(self.debug_lines(None).join("\n"));
+                    let mut lines = self.debug_lines(None);
+                    let dials: Vec<String> = self
+                        .counters
+                        .dial_results()
+                        .map(|(result, n)| format!("{result}={n}"))
+                        .collect();
+                    lines.push(format!(
+                        "connector: known={} dialing={} {}",
+                        self.counters.known_peers.load(Ordering::Relaxed),
+                        self.counters.dials_in_flight(),
+                        dials.join(" ")
+                    ));
+                    let _ = reply.send(lines.join("\n"));
                 }
             }
             ActorMsg::Shutdown(tx) => {

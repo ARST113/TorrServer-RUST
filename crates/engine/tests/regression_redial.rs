@@ -157,6 +157,8 @@ async fn dial_concurrency_above_peer_target_is_safe() {
         dht: false,
         peer_target: 1,
         dial_concurrency: usize::MAX,
+        // One connection per dial: no encrypted try before the plaintext one.
+        encryption: seedpipe_engine::Encryption::Off,
         listen: None,
         ..EngineConfig::default()
     })

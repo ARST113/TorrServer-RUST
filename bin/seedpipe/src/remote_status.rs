@@ -251,18 +251,26 @@ fn daemon_text(s: &Value) -> String {
 
 fn torrent_text(s: &Value) -> Result<String, String> {
     let peers = &s["peers"];
+    // A daemon from before these fields leaves them out.
+    let count = |key: &str| {
+        peers[key]
+            .as_u64()
+            .map_or("?".to_owned(), |n| n.to_string())
+    };
     let cache = &s["cache"];
     let transfer = &s["transfer"];
     let requests = &s["requests"];
     let mut out = format!(
-        "{:?} ({})  {}\n  peers {}/{} connected, {} unchoked, {} dialing\n  down {}/s  up {}/s  requests {}/{} on wire\n  cache {} reserved, {}/{} pieces verified, {} partial, {} hash failures\n",
+        "{:?} ({})  {}\n  peers {}/{} connected, {} seeders, {} unchoked, {} dialing, {} known\n  down {}/s  up {}/s  requests {}/{} on wire\n  cache {} reserved, {}/{} pieces verified, {} partial, {} hash failures\n",
         s["name"].as_str().unwrap_or_default(),
         s["info_hash"].as_str().unwrap_or_default(),
         s["state"].as_str().unwrap_or_default(),
         peers["connected"],
         peers["target"],
+        count("seeders"),
         peers["unchoked"],
         peers["dials_in_flight"],
+        count("known"),
         bytes(&transfer["download_bytes_per_sec"]),
         bytes(&transfer["upload_bytes_per_sec"]),
         requests["on_wire"],
@@ -273,6 +281,16 @@ fn torrent_text(s: &Value) -> Result<String, String> {
         cache["pieces_partial"],
         cache["hash_failures"],
     );
+    let dials: Vec<String> = s["dial_results"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, n)| n.as_u64() != Some(0))
+        .map(|(result, n)| format!("{result} {n}"))
+        .collect();
+    if !dials.is_empty() {
+        let _ = writeln!(out, "  dials so far: {}", dials.join(", "));
+    }
     let streams = s["streams"]
         .as_array()
         .ok_or("invalid torrent status: missing streams")?;

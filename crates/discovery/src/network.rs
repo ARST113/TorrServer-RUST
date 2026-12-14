@@ -398,7 +398,8 @@ async fn dht_alive(mut addr: SocketAddr) -> bool {
 /// One announcer per torrent runs while anything listens and for [`LINGER`]
 /// after: discovery restarts (a starving stream pokes them about every 30 s)
 /// join it rather than re-announce, so the trackers' own intervals hold, and
-/// start with the peers it already learned ([`PeerLog`]). The announces report
+/// start with the peers it already learned ([`PeerLog`]). Only a starving
+/// stream asks them in between, ever more rarely ([`Asks`]). The announces report
 /// what the torrent transferred ([`SourceCtx::stats`]); each tracker's first
 /// says `started`, and the swarm is left with `stopped` when the announcer
 /// lingers out or the torrent stops ([`PeerSource::stop`]). Without a listening
@@ -414,6 +415,8 @@ pub struct TrackerSource {
     guard: Arc<DropGuard>,
     /// A tracker URL names this host or its link: its peers may too.
     local: bool,
+    /// Send `stopped` without keeping [`PeerSource::stop`] waiting.
+    background: bool,
     announcer: Arc<Mutex<Option<Announcer>>>,
 }
 
@@ -424,7 +427,48 @@ struct Announcer {
     /// Ends it without a `stopped` announce: whoever cancels it sends that.
     stop: CancellationToken,
     context: SourceCtx,
+    asks: Asks,
 }
+
+/// When a starving stream may ask the trackers again ahead of their interval
+/// ([`PeerSource::refresh`]): first [`ASK_AGAIN`] after the announcer started,
+/// then after twice as long each time, up to [`ASK_AGAIN_MAX`]. A new stall gets
+/// the peers that joined since, or the rest of a swarm larger than one answer,
+/// and a torrent that keeps stalling does not hammer the trackers.
+struct Asks {
+    last: Instant,
+    wait: Duration,
+}
+
+impl Asks {
+    fn new(now: Instant) -> Self {
+        Self {
+            last: now,
+            wait: ASK_AGAIN,
+        }
+    }
+
+    /// Whether to ask at `now`; if so, the next time is further away.
+    fn due(&mut self, now: Instant) -> bool {
+        if now.duration_since(self.last) < self.wait {
+            return false;
+        }
+        self.last = now;
+        self.wait = (self.wait * 2).min(ASK_AGAIN_MAX);
+        true
+    }
+}
+
+/// See [`Asks`].
+const ASK_AGAIN: Duration = Duration::from_secs(60);
+const ASK_AGAIN_MAX: Duration = Duration::from_secs(600);
+/// How long an HTTP tracker has to answer (DNS, TLS and the answer together). A
+/// slow one costs nothing meanwhile: each tracker is asked by its own task.
+const TRACKER_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long an extra ask listens. Within it the client asks each tracker once:
+/// it retries a failed HTTP announce after 10 s at the earliest, and a UDP one
+/// after 60 s.
+const ASK_FOR: Duration = TRACKER_TIMEOUT;
 
 /// An announcer nothing listens to (the torrent sleeps) leaves the swarm this
 /// long after: a torrent that wakes sooner keeps its tracker session.
@@ -487,7 +531,7 @@ impl TrackerClients {
         udp_device: Option<&BindDevice>,
     ) -> io::Result<Self> {
         let http = http
-            .timeout(Duration::from_secs(2))
+            .timeout(TRACKER_TIMEOUT)
             .build()
             .map_err(io::Error::other)?;
         let stop = CancellationToken::new();
@@ -552,8 +596,17 @@ impl TrackerSource {
             cancel,
             guard,
             local,
+            background: false,
             announcer: Arc::default(),
         }
+    }
+
+    /// Leave the swarm in the background: a torrent that stops does not wait
+    /// for these trackers to hear it.
+    #[must_use]
+    pub fn in_background(mut self) -> Self {
+        self.background = true;
+        self
     }
 
     fn clients(&self) -> Clients {
@@ -593,6 +646,7 @@ struct Clients {
 /// tracker `started` in its first round (the HTTP client adds it itself).
 struct Announcing {
     stats: Option<Arc<dyn TransferStats>>,
+    /// Say `started` in the first round.
     udp: bool,
     /// When the tracker's first request went out.
     first: OnceLock<Instant>,
@@ -793,6 +847,7 @@ impl PeerSource for TrackerSource {
                         peers: peers.clone(),
                         stop: stop.clone(),
                         context: context.clone(),
+                        asks: Asks::new(Instant::now()),
                     });
                     tokio::spawn(announce(
                         self.clients(),
@@ -832,11 +887,12 @@ impl PeerSource for TrackerSource {
             return Box::pin(future::ready(()));
         };
         announcer.stop.cancel();
-        Box::pin(leave(
-            self.clients(),
-            announcer.info_hash,
-            announcer.context,
-        ))
+        let leave = leave(self.clients(), announcer.info_hash, announcer.context);
+        if self.background {
+            tokio::spawn(leave);
+            return Box::pin(future::ready(()));
+        }
+        Box::pin(leave)
     }
 
     /// End the running announcer without `stopped` (we are not leaving): the
@@ -851,6 +907,69 @@ impl PeerSource for TrackerSource {
             announcer.stop.cancel();
         }
     }
+
+    /// Ask every tracker once more, when [`Asks`] allows it. The running
+    /// announcer keeps its own schedule.
+    fn refresh(&self) {
+        let (info_hash, context, peers, stop) = {
+            let mut slot = self
+                .announcer
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(a) = slot.as_mut().filter(|a| !a.stop.is_cancelled()) else {
+                return;
+            };
+            if !a.asks.due(Instant::now()) {
+                return;
+            }
+            (
+                a.info_hash,
+                a.context.clone(),
+                a.peers.clone(),
+                a.stop.clone(),
+            )
+        };
+        tracing::debug!("a stream is starving: asking the trackers again");
+        let clients = self.clients();
+        tokio::spawn(async move {
+            let mut found = feeds(&clients, info_hash, &context, false);
+            let ask = async {
+                while let Some(addr) = found.next().await {
+                    peers.push(addr);
+                }
+            };
+            let _ = stop.run_until_cancelled(timeout(ASK_FOR, ask)).await;
+        });
+    }
+}
+
+/// The peers `clients`' trackers name, announcing to each on its own schedule.
+/// One client per tracker: each has its own first round, and only a local
+/// tracker's peers may be local. `starting`: UDP trackers hear `started` in
+/// their first round (the HTTP client always says it in its first announce).
+fn feeds(
+    clients: &Clients,
+    info_hash: Id20,
+    context: &SourceCtx,
+    starting: bool,
+) -> stream::SelectAll<BoxStream<'static, SocketAddr>> {
+    stream::select_all(clients.urls.iter().filter_map(|url| {
+        let feed = TrackerComms::start(
+            info_hash,
+            context.peer_id,
+            HashSet::from([url.clone()]),
+            Box::new(Announcing {
+                stats: context.stats.clone(),
+                udp: starting && url.scheme() == "udp",
+                first: OnceLock::new(),
+            }),
+            None,
+            context.port,
+            clients.http.clone(),
+            clients.udp.clone(),
+        )?;
+        Some(vetted(url, feed))
+    }))
 }
 
 /// Announce `info_hash` to every tracker until stopped or nothing has listened
@@ -863,26 +982,7 @@ async fn announce(
     stop: CancellationToken,
     slot: std::sync::Weak<Mutex<Option<Announcer>>>,
 ) {
-    // One client per tracker: each has its own first round, and only a local
-    // tracker's peers may be local.
-    let feeds = clients.urls.iter().filter_map(|url| {
-        let feed = TrackerComms::start(
-            info_hash,
-            context.peer_id,
-            HashSet::from([url.clone()]),
-            Box::new(Announcing {
-                stats: context.stats.clone(),
-                udp: url.scheme() == "udp",
-                first: OnceLock::new(),
-            }),
-            None,
-            context.port,
-            clients.http.clone(),
-            clients.udp.clone(),
-        )?;
-        Some(vetted(url, feed))
-    });
-    let mut comms = stream::select_all(feeds);
+    let mut comms = feeds(&clients, info_hash, &context, true);
     let lingered = {
         let idle = async {
             loop {
@@ -961,16 +1061,14 @@ async fn leave(clients: Clients, info_hash: Id20, context: SourceCtx) {
         http.iter()
             .map(|url| stop_http(&clients.http, url, info_hash, &context, &stats)),
     );
-    let udp_all = async {
-        if udp.is_empty() {
-            return;
-        }
+    // One client per tracker, so the first answer does not cut the others off.
+    let udp_all = futures::future::join_all(udp.into_iter().map(|url| async {
         // The client sends `stopped` for a Paused torrent; its answer (peers, if
         // any) ends the wait early.
         if let Some(mut comms) = TrackerComms::start(
             info_hash,
             context.peer_id,
-            udp,
+            HashSet::from([url]),
             Box::new(Stopping {
                 uploaded: stats.uploaded_bytes,
                 downloaded: stats.downloaded_bytes,
@@ -983,7 +1081,7 @@ async fn leave(clients: Clients, info_hash: Id20, context: SourceCtx) {
         ) {
             let _ = comms.next().await;
         }
-    };
+    }));
     let _ = timeout(STOP_WAIT, futures::future::join(http_all, udp_all)).await;
 }
 
@@ -1069,6 +1167,155 @@ mod tests {
         let source = TrackerSource::new([on_host, hostile]).await.unwrap();
         assert!(source.local());
         assert!(!source.configured());
+    }
+
+    /// A starving stream asks the trackers again after a minute, then ever more
+    /// rarely, however often it pokes.
+    #[test]
+    fn extra_asks_back_off() {
+        let start = Instant::now();
+        let mut asks = Asks::new(start);
+        let asked: Vec<u64> = (0..3600)
+            .step_by(30)
+            .filter(|&s| asks.due(start + Duration::from_secs(s)))
+            .collect();
+        assert_eq!(asked, [60, 180, 420, 900, 1500, 2100, 2700, 3300]);
+    }
+
+    /// A UDP tracker that names one peer per announce and answers each request
+    /// after `delay`; what it hears goes to `heard` as `(name, event)`.
+    async fn udp_tracker(
+        name: u8,
+        delay: Duration,
+        heard: tokio::sync::mpsc::UnboundedSender<(u8, u32)>,
+    ) -> Url {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("udp://{}", socket.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            loop {
+                let (_, from) = socket.recv_from(&mut buf).await.unwrap();
+                sleep(delay).await;
+                let action = u32::from_be_bytes(buf[8..12].try_into().unwrap());
+                let mut out = action.to_be_bytes().to_vec();
+                out.extend_from_slice(&buf[12..16]);
+                if action == 0 {
+                    out.extend_from_slice(&7u64.to_be_bytes());
+                } else {
+                    let event = u32::from_be_bytes(buf[80..84].try_into().unwrap());
+                    let _ = heard.send((name, event));
+                    for v in [1800u32, 0, 1] {
+                        out.extend_from_slice(&v.to_be_bytes());
+                    }
+                    out.extend_from_slice(&[198, 51, 100, name, 0x1a, 0xe1]);
+                }
+                socket.send_to(&out, from).await.unwrap();
+            }
+        });
+        url.parse().unwrap()
+    }
+
+    /// Every UDP tracker hears `stopped`, though a quicker one has already
+    /// answered, and a background source does not keep the torrent waiting.
+    #[tokio::test]
+    async fn every_udp_tracker_hears_stopped() {
+        for background in [false, true] {
+            let (heard, mut events) = tokio::sync::mpsc::unbounded_channel();
+            let quick = udp_tracker(1, Duration::ZERO, heard.clone()).await;
+            let slow = udp_tracker(2, Duration::from_millis(200), heard).await;
+            let mut source = TrackerSource::new([quick, slow]).await.unwrap();
+            if background {
+                source = source.in_background();
+            }
+            let context = SourceCtx {
+                peer_id: Id20::new([4; 20]),
+                port: 6881,
+                stats: None,
+            };
+            let mut peers = source.start(Id20::new([9; 20]), context);
+            let wait = Duration::from_secs(5);
+            for _ in 0..2 {
+                assert!(timeout(wait, peers.next()).await.unwrap().is_some());
+                assert_eq!(timeout(wait, events.recv()).await.unwrap().unwrap().1, 2);
+            }
+            let began = Instant::now();
+            source.stop().await;
+            if background {
+                assert!(began.elapsed() < Duration::from_millis(150));
+            }
+            let mut stopped = Vec::new();
+            while stopped.len() < 2 {
+                let (name, event) = timeout(wait, events.recv()).await.unwrap().unwrap();
+                if event == 3 {
+                    stopped.push(name);
+                }
+            }
+            stopped.sort_unstable();
+            assert_eq!(stopped, [1, 2], "background: {background}");
+        }
+    }
+
+    /// A refresh asks a UDP tracker once more, not as `started`, and the stream
+    /// already running hears the peers; another one right after asks nobody.
+    #[tokio::test]
+    async fn a_refresh_asks_the_trackers_once_more() {
+        let tracker = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let url: Url = format!("udp://{}", tracker.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        let (heard, mut events) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            let mut round = 0u8;
+            loop {
+                let (n, from) = tracker.recv_from(&mut buf).await.unwrap();
+                let action = u32::from_be_bytes(buf[8..12].try_into().unwrap());
+                let tid = &buf[12..16];
+                let mut out = action.to_be_bytes().to_vec();
+                out.extend_from_slice(tid);
+                if action == 0 {
+                    out.extend_from_slice(&7u64.to_be_bytes());
+                } else {
+                    assert!(n >= 84, "{n}");
+                    heard
+                        .send(u32::from_be_bytes(buf[80..84].try_into().unwrap()))
+                        .unwrap();
+                    round += 1;
+                    // Interval, leechers, seeders, then a new peer each round.
+                    for v in [1800u32, 0, 1] {
+                        out.extend_from_slice(&v.to_be_bytes());
+                    }
+                    out.extend_from_slice(&[198, 51, 100, round, 0x1a, 0xe1]);
+                }
+                tracker.send_to(&out, from).await.unwrap();
+            }
+        });
+        let source = TrackerSource::new([url]).await.unwrap();
+        source.refresh();
+        assert!(events.try_recv().is_err(), "nothing runs yet");
+        let context = SourceCtx {
+            peer_id: Id20::new([4; 20]),
+            port: 6881,
+            stats: None,
+        };
+        let mut peers = source.start(Id20::new([9; 20]), context);
+        let wait = Duration::from_secs(5);
+        let peer = |n: u8| SocketAddr::from(([198, 51, 100, n], 6881));
+        assert_eq!(timeout(wait, peers.next()).await.unwrap(), Some(peer(1)));
+        assert_eq!(events.recv().await, Some(2), "started");
+        source.refresh();
+        source.announcer.lock().unwrap().as_mut().unwrap().asks.wait = Duration::ZERO;
+        source.refresh();
+        assert_eq!(timeout(wait, peers.next()).await.unwrap(), Some(peer(2)));
+        assert_eq!(events.recv().await, Some(0), "a plain announce");
+        source.announcer.lock().unwrap().as_mut().unwrap().asks = Asks::new(Instant::now());
+        source.refresh();
+        assert!(
+            timeout(Duration::from_millis(300), events.recv())
+                .await
+                .is_err(),
+            "asked again too soon"
+        );
     }
 
     #[tokio::test]

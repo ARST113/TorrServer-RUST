@@ -33,7 +33,7 @@ terminal_size = "0.4.4"
 qrcodegen = { version = "1.8.0", optional = true }
 
 [features]
-default = ["persist", "web-ui", "api-docs", "lampa", "dlna"]
+default = ["persist", "web-ui", "api-docs", "lampa", "dlna", "mse"]
 # Torrents added to `serve` survive restarts (DESIGN §11.1).
 persist = ["dep:seedpipe-persist-redb"]
 web-ui = ["seedpipe-httpd/web-ui", "dep:qrcodegen"]
@@ -44,7 +44,7 @@ lampa = ["seedpipe-httpd/lampa"]
 # --proxy, --bind-interface and --bind-address for `serve`: peer and tracker
 # traffic only through a SOCKS5 proxy, an interface or an address (off by default).
 proxy = ["seedpipe-engine/proxy", "dep:seedpipe-wire"]
-# BitTorrent protocol encryption (MSE/PE): --encryption.
+# BitTorrent protocol encryption (MSE/PE), preferred by default: --encryption.
 mse = ["seedpipe-engine/mse"]
 # An IP blocklist for peer connections: --blocklist.
 blocklist = ["seedpipe-engine/blocklist"]

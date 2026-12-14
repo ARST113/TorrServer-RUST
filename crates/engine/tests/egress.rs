@@ -30,6 +30,7 @@ async fn a_proxy_that_is_down_lets_no_peer_traffic_out() {
     let proxy = Egress::Socks5(Socks5Proxy::parse(&url).unwrap());
     let engine = Engine::start(EngineConfig {
         dht: true,
+        public_trackers: false,
         ..config(proxy)
     })
     .await;

@@ -44,7 +44,7 @@ Select a video with the remote and choose an installed player that accepts HTTP 
 
 Before opening the player the app buffers 10 seconds of video; change this under **Settings > Playback > Buffer before play** (0 to 60 seconds; **Off** opens the player at once). This setting applies to playback started with the remote; the web console's own buffer setting applies to links it hands out. Playback links stay valid for 4 hours.
 
-While a video buffers, and on a torrent's detail screen, the app shows live stream statistics: download rate, the rate the video needs, seconds buffered ahead, connected peers, peers sending to you, dials in flight, bytes downloaded and overall health.
+While a video buffers, and on a torrent's detail screen, the app shows live stream statistics: download rate, the rate the video needs, seconds buffered ahead, connected peers and seeders, peers sending to you, known peers and dials in flight, how many connection attempts failed and the most common reason, bytes downloaded and overall health.
 
 ### Resume and episodes
 
@@ -82,7 +82,7 @@ The management token (also of the form `XXXX-XXXX`) is the API credential. The *
 
 **Playback.** **Video player** and **Buffer before play**, as described in [Playing](#playing). They apply at once.
 
-**Streaming engine.** The same engine settings as the web console: **Memory cache for video**, **Grow the cache while downloading**, **Peers per torrent**, **BitTorrent port**, **Stall timeout**, **DHT peer discovery**, **UPnP port mapping** and **NAT-PMP and PCP port mapping**. The TV profile's default cache is 32 MiB. **Grow the cache while downloading** (on by default, the setting `cache_burst_mib`) lets it grow up to 128 MiB while a video downloads at full speed, so slower peers can help; the app allows that only on a TV with at least 2 GiB of RAM that Android does not call low-RAM, only while more than 1 GiB is free above Android's low-memory threshold, and gives the memory back at once when Android asks for some, then waits a minute before growing again. When the BitTorrent port could not be bound, its row reads **Running on** the free port used instead, with the reason below it, or **Not listening** when no port could be bound ([outbound-only mode](guide.md#outbound-only-mode)). Changes apply with **Save and restart**, which restarts the engine in place and interrupts playback for a few seconds; it does nothing when no setting changed (a port that just failed to bind does not count), and asks first while a video plays on the TV or another device. **Reset to defaults** clears the edits back to the defaults, to be saved the same way.
+**Streaming engine.** The same engine settings as the web console: **Memory cache for video**, **Grow the cache while downloading**, **Peers per torrent**, **BitTorrent port**, **Stall timeout**, **DHT peer discovery**, **Public trackers**, **UPnP port mapping** and **NAT-PMP and PCP port mapping**. The TV profile's default cache is 32 MiB. **Grow the cache while downloading** (on by default, the setting `cache_burst_mib`) lets it grow up to 128 MiB while a video downloads at full speed, so slower peers can help; the app allows that only on a TV with at least 2 GiB of RAM that Android does not call low-RAM, only while more than 1 GiB is free above Android's low-memory threshold, and gives the memory back at once when Android asks for some, then waits a minute before growing again. When the BitTorrent port could not be bound, its row reads **Running on** the free port used instead, with the reason below it, or **Not listening** when no port could be bound ([outbound-only mode](guide.md#outbound-only-mode)). Changes apply with **Save and restart**, which restarts the engine in place and interrupts playback for a few seconds; it does nothing when no setting changed (a port that just failed to bind does not count), and asks first while a video plays on the TV or another device. **Reset to defaults** clears the edits back to the defaults, to be saved the same way.
 
 **Phone and service.** Each of the first four switches asks first and restarts the engine, which interrupts playback for a few seconds; unsaved edits to the engine settings stay unsaved.
 
@@ -91,7 +91,7 @@ The management token (also of the form `XXXX-XXXX`) is the API credential. The *
 - **Web apps** (off by default) lets web pages of any origin, such as Lampa on the TV or (with **Control from network**) on another device, call the API and read its answers. They still need the token in a header, which the **Phone** screen then shows with the address to enter. See [Lampa plugin](lampa.md).
 - **DLNA for smart TVs** (off by default); see [DLNA for smart TVs](#dlna-for-smart-tvs).
 - **Network access** sets up HTTPS and the web origins allowed to use it; see [Network access](#network-access). It applies without a restart.
-- **Start with the TV** (off by default); see [Start with the TV](#start-with-the-tv).
+- **Start with the TV** (on by default); see [Start with the TV](#start-with-the-tv).
 - **New sign-in code** replaces the management token and restarts the engine, which signs out every phone and browser; they must scan the new code or type it.
 - **Stop Seedpipe** stops the engine and the phone console and closes the app.
 
@@ -123,7 +123,7 @@ It shows every torrent's titles and file names to every device on the network, s
 
 ## Start with the TV
 
-**Settings > Phone and service > Start with the TV** (off by default) starts Seedpipe when the TV boots, and again after the app is updated, so phones reach the console without opening the app first. It changes nothing until the next boot or app update, and the switch does not restart the engine. Android may still refuse to start it (for example for an app the user force-stopped); opening the app then starts it.
+**Settings > Phone and service > Start with the TV** (on by default) starts Seedpipe when the TV boots, and again after the app is updated, so phones reach the console without opening the app first. It changes nothing until the next boot or app update, and the switch does not restart the engine. Android may still refuse to start it (for example for an app the user force-stopped); opening the app then starts it.
 
 ## Updating and uninstalling
 

@@ -114,6 +114,7 @@ struct Local {
     cache: u64,
     peers: usize,
     dht: bool,
+    public_trackers: bool,
     upnp: bool,
     natpmp: bool,
     lsd: bool,
@@ -180,8 +181,9 @@ fn local_settings(
             .and_then(|v| v.parse().ok())
             .unwrap_or(cfg.peer_target),
         // As serve: the file's no_* keys turn these off; otherwise the
-        // profile decides (UPnP is off on tv).
+        // profile decides.
         dht: !turned_off(serve, "no_dht"),
+        public_trackers: cfg.public_trackers && !turned_off(serve, "no_public_trackers"),
         upnp: cfg.upnp && !turned_off(serve, "no_upnp"),
         natpmp: cfg.natpmp && !turned_off(serve, "no_natpmp"),
         lsd: cfg.lsd && !turned_off(serve, "no_lsd"),
@@ -258,6 +260,11 @@ fn apply_saved(
     }
     for (value, key, on) in [
         (saved.dht, "no_dht", &mut local.dht),
+        (
+            saved.public_trackers,
+            "no_public_trackers",
+            &mut local.public_trackers,
+        ),
         (saved.upnp, "no_upnp", &mut local.upnp),
         (saved.natpmp, "no_natpmp", &mut local.natpmp),
         (
@@ -538,8 +545,9 @@ fn check_discovery(local: &Local, report: &mut Report) {
     let mapped = egress.is_none();
     let proxy = egress.is_some_and(|(key, _)| *key == "proxy");
     let mut detail = format!(
-        "DHT {}, UPnP {}, NAT-PMP/PCP {}, LSD {} ({} profile defaults, then the config and saved settings)",
+        "DHT {}, public trackers {}, UPnP {}, NAT-PMP/PCP {}, LSD {} ({} profile defaults, then the config and saved settings)",
         on(local.dht && !proxy),
+        on(local.dht && local.public_trackers),
         on(local.upnp && mapped),
         on(local.natpmp && mapped),
         on(local.lsd && mapped),
@@ -893,6 +901,7 @@ mod tests {
             cache: 1 << 20,
             peers: 10,
             dht: true,
+            public_trackers: true,
             upnp: true,
             natpmp: true,
             lsd: true,
@@ -921,6 +930,7 @@ mod tests {
             cache: 1 << 20,
             peers: 10,
             dht: true,
+            public_trackers: true,
             upnp: true,
             natpmp: true,
             lsd: true,
@@ -975,13 +985,15 @@ mod tests {
         let tv = local_settings(&none, Some(Profile::Tv), &mut report);
         assert_eq!(
             (tv.dht, tv.upnp, tv.natpmp, tv.lsd),
-            (true, false, true, true),
-            "tv leaves UPnP off and keeps NAT-PMP and LSD"
+            (true, true, true, true),
+            "tv maps its port and uses LSD as the desktop does"
         );
         check_discovery(&tv, &mut report);
         let text = report.text();
         assert!(
-            text.contains("DHT on, UPnP off, NAT-PMP/PCP on, LSD on (tv profile"),
+            text.contains(
+                "DHT on, public trackers on, UPnP on, NAT-PMP/PCP on, LSD on (tv profile"
+            ),
             "{text}"
         );
         let serve: Map<String, Value> = serde_json::from_str(
@@ -1028,8 +1040,8 @@ mod tests {
         check_discovery(&local, &mut report);
         let text = report.text();
         assert!(
-            text.contains("DHT off, UPnP off, NAT-PMP/PCP off, LSD off"),
-            "a proxy keeps them all off: {text}"
+            text.contains("DHT off, public trackers on, UPnP off, NAT-PMP/PCP off, LSD off"),
+            "a proxy carries trackers only: {text}"
         );
         assert!(
             text.contains("a SOCKS5 proxy") && !text.contains("10.0.0.1"),

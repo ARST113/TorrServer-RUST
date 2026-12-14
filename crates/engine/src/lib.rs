@@ -43,6 +43,7 @@ mod persist;
 mod portmap;
 mod prebuffer;
 pub mod probe;
+mod public_trackers;
 mod rate;
 mod reader;
 mod settings;
@@ -161,6 +162,10 @@ pub struct EngineConfig {
     /// falls back to a free one ([`Engine::listen_error`] says why). `None`, or
     /// no port at all: outbound TCP only.
     pub listen: Option<SocketAddr>,
+    /// Ask a built-in list of public trackers for peers too, for every torrent
+    /// that is not private. Only with `dht` on: a host that keeps its torrents
+    /// off the DHT does not want them on public trackers either.
+    pub public_trackers: bool,
     /// Map the peer port on the router (UPnP IGD), so peers behind NAT can reach us.
     pub upnp: bool,
     /// Map the peer port with NAT-PMP or PCP: one small UDP exchange with the
@@ -212,7 +217,8 @@ pub struct EngineConfig {
     /// needs peers or a peer first connects. No peer connection uses a listed
     /// address. Needs the `blocklist` feature; without it this is ignored.
     pub blocklist: Option<std::path::PathBuf>,
-    /// Protocol encryption (MSE/PE) for peer connections. Anything but `Off`
+    /// Protocol encryption (MSE/PE) for peer connections: `Prefer` by default in
+    /// builds with the `mse` feature, else `Off`. Anything but `Off`
     /// needs the `mse` feature; without it `Prefer` stays plaintext and
     /// `Require` refuses every peer connection.
     pub encryption: Encryption,
@@ -230,9 +236,8 @@ impl EngineConfig {
     }
 
     /// Bounded memory and concurrency for Android TV and other small hosts.
-    /// UPnP is off: it searches the LAN every minute and renews over HTTP every
-    /// 30 s, for TCP only, while NAT-PMP/PCP maps both protocols with one small
-    /// datagram each per hour.
+    /// Port mapping is as on the desktop: in a small swarm the peers that can
+    /// only dial us decide the speed, and many home routers speak UPnP alone.
     pub fn tv() -> Self {
         Self {
             cache_bytes: 32 << 20,
@@ -241,7 +246,6 @@ impl EngineConfig {
             replace_dials: 3,
             sched: SchedConfig::tv(),
             hash_threads: Some(1),
-            upnp: false,
             cache_burst_bytes: 128 << 20,
             ..Self::default()
         }
@@ -308,6 +312,7 @@ impl Default for EngineConfig {
             sched: SchedConfig::default(),
             hash_threads: None,
             dht: true,
+            public_trackers: true,
             dht_bootstrap: None,
             metadata_timeout: Duration::from_secs(60),
             listen: Some(SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, 0))),
@@ -327,7 +332,11 @@ impl Default for EngineConfig {
             download_limit: 0,
             upload_limit: 0,
             blocklist: None,
-            encryption: Encryption::Off,
+            encryption: if Encryption::SUPPORTED {
+                Encryption::Prefer
+            } else {
+                Encryption::Off
+            },
         }
     }
 }
@@ -1075,7 +1084,7 @@ impl Engine {
     }
 
     /// Discovery sources for `info_hash`: the caller's, manual peers, trackers and,
-    /// unless the torrent is private (BEP 27), the DHT and LSD. Any of the last
+    /// unless the torrent is private (BEP 27), public trackers, the DHT and LSD. Any of the last
     /// three starts port mapping.
     async fn sources(
         &self,
@@ -1083,20 +1092,48 @@ impl Engine {
         opts: &AddOptions,
         private: bool,
     ) -> Vec<Arc<dyn PeerSource>> {
+        self.sources_and_public(trackers, opts, private).await.0
+    }
+
+    /// [`sources`](Self::sources), and which of them is the public trackers.
+    async fn sources_and_public(
+        &self,
+        trackers: &[String],
+        opts: &AddOptions,
+        private: bool,
+    ) -> (Vec<Arc<dyn PeerSource>>, Option<Arc<dyn PeerSource>>) {
         let mut sources = opts.sources.clone();
         if !opts.peers.is_empty() {
             sources.push(Arc::new(ManualSource::new(opts.peers.clone())));
         }
         let urls: Vec<url::Url> = trackers.iter().filter_map(|t| t.parse().ok()).collect();
-        let mut swarm = !urls.is_empty();
+        let extra = if !private && self.inner.cfg.dht && self.inner.cfg.public_trackers {
+            public_trackers::besides(&urls)
+        } else {
+            Vec::new()
+        };
+        let mut public = None;
+        let mut swarm = !urls.is_empty() || !extra.is_empty();
         if swarm {
             match self.tracker_clients().await {
-                Some(clients) => sources.push(Arc::new(TrackerSource::with_clients(urls, clients))),
+                Some(clients) => {
+                    if !urls.is_empty() {
+                        sources.push(Arc::new(TrackerSource::with_clients(urls, clients.clone())));
+                    }
+                    // Apart from the torrent's own, so that stopping it waits
+                    // for those alone.
+                    if !extra.is_empty() {
+                        let source: Arc<dyn PeerSource> =
+                            Arc::new(TrackerSource::with_clients(extra, clients).in_background());
+                        sources.push(source.clone());
+                        public = Some(source);
+                    }
+                }
                 None => tracing::warn!("no tracker client; trackers skipped"),
             }
         }
         if private {
-            tracing::debug!("private torrent: trackers only, no DHT or LSD");
+            tracing::debug!("private torrent: its own trackers only, no DHT or LSD");
         } else {
             if let Some(d) = self.dht().await {
                 sources.push(d);
@@ -1110,7 +1147,7 @@ impl Engine {
         if swarm {
             self.start_port_mapping();
         }
-        sources
+        (sources, public)
     }
 
     /// The shared tracker clients, made on first use (`None` if that failed or
@@ -1178,7 +1215,7 @@ impl Engine {
                     .map_err(EngineError::from);
                 }
                 // Privacy is unknown until the info dict arrives.
-                let mut sources = self.sources(trackers, opts, false).await;
+                let (mut sources, public) = self.sources_and_public(trackers, opts, false).await;
                 if let Some(progress) = progress {
                     sources = adds::Counted::wrap(sources, progress);
                 }
@@ -1201,10 +1238,12 @@ impl Engine {
                 .map_err(|e| EngineError::Metadata(e.to_string()))?;
                 // The peers that just answered, for the torrent to dial first.
                 let reached = lookup.take_reached();
-                Ok((
-                    Meta::from_info(*info_hash, &info, trackers.clone())?,
-                    reached,
-                ))
+                let meta = Meta::from_info(*info_hash, &info, trackers.clone())?;
+                // Now known to be private: take it off the public trackers.
+                if let Some(public) = public.filter(|_| meta.private) {
+                    public.stop().await;
+                }
+                Ok((meta, reached))
             }
         }
     }
@@ -1493,6 +1532,7 @@ impl Engine {
         let connector = tokio::spawn(connect(
             Connector {
                 info_hash: ih,
+                private: meta.private,
                 transfer,
                 peer_id: self.inner.cfg.peer_id,
                 port: self.inner.port,
@@ -1762,6 +1802,8 @@ pub struct TorrentStatus {
     pub name: String,
     pub peers: usize,
     pub connected_seeders: usize,
+    /// Peer addresses discovery has named so far, connected or not.
+    pub known_peers: usize,
     pub asleep: bool,
     pub peer_target: usize,
     pub bytes_received: u64,
@@ -1831,6 +1873,7 @@ impl TorrentHandle {
             name: meta.name.clone(),
             peers: c.peers.load(Ordering::Relaxed),
             connected_seeders: c.connected_seeders.load(Ordering::Relaxed),
+            known_peers: c.known_peers.load(Ordering::Relaxed),
             asleep: c.asleep.load(Ordering::Acquire),
             peer_target: self.inner.peer_target,
             bytes_received: c.bytes_received.load(Ordering::Relaxed),
@@ -2142,6 +2185,8 @@ impl TransferStats for TorrentTransfer {
 
 struct Connector {
     info_hash: Id20,
+    /// BEP 27: its tracker is asked at its own interval only.
+    private: bool,
     transfer: Arc<TorrentTransfer>,
     peer_id: Id20,
     port: u16,
@@ -2391,6 +2436,12 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
                 };
             }
             () = c.poke.notified(), if active.is_some() => {
+                // Each source limits how often it asks again.
+                if !c.private {
+                    for s in &c.sources {
+                        s.refresh();
+                    }
+                }
                 let now = std::time::Instant::now();
                 if last_poke.is_none_or(|t| now.duration_since(t) >= POKE_EVERY) {
                     last_poke = Some(now);
@@ -2453,7 +2504,7 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
                     Ok(()) if !closed_before_done => {
                         // Only a connection that lasts resets the redial backoff.
                         dial_ok += 1;
-                        totals.dial(DialResult::Ok);
+                        c.counters.dial(DialResult::Ok);
                         if known.contains(addr) {
                             totals.known_peer_dials.inc(0);
                         }
@@ -2463,7 +2514,7 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
                         let why = result.err().unwrap_or(CLOSED_EARLY);
                         *fail_why.entry(why).or_default() += 1;
                         dial_fail += 1;
-                        totals.dial(dial_result(why));
+                        c.counters.dial(dial_result(why));
                         book.record_failure(addr, now);
                         // Unreachable now: no longer ahead of fresh peers once its
                         // backoff ends (a known peer or one that answered the metadata
@@ -2497,6 +2548,7 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
                 }
             }
         }
+        c.counters.known_peers.store(book.len(), Ordering::Relaxed);
         let Some(phase) = active.as_ref().filter(|p| !p.is_cancelled()) else {
             continue;
         };
@@ -3083,6 +3135,22 @@ mod private_tests {
             lock(&eng.inner.dht).is_none(),
             "the DHT was not even started"
         );
+        assert!(eng.config().public_trackers, "on, yet not asked");
+    }
+
+    /// With the DHT off a torrent without trackers gets no public ones either.
+    #[tokio::test]
+    async fn public_trackers_follow_the_dht() {
+        let eng = Engine::start(EngineConfig {
+            dht: false,
+            lsd: false,
+            listen: None,
+            hash_threads: Some(1),
+            ..EngineConfig::default()
+        })
+        .await;
+        let sources = eng.sources(&[], &AddOptions::default(), false).await;
+        assert!(sources.is_empty());
     }
 
     /// BEP 27 again, for LSD: a reachable listener with LSD on still gives a

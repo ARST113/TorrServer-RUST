@@ -2877,7 +2877,7 @@ public final class LibraryActivity extends Activity {
         final LinearLayout view = column();
         private final HashMap<String, TextView> values = new HashMap<>();
         private static final String[] NAMES = {"Download", "Video needs", "Buffered ahead", "Peers",
-                "Sending to you", "Finding peers", "Downloaded", "Health"};
+                "Seeders", "Sending to you", "Finding peers", "Failed connections", "Downloaded", "Health"};
 
         Stats() {
             view.setBackground(round(SURFACE, 12));
@@ -2914,7 +2914,9 @@ public final class LibraryActivity extends Activity {
             set("Download", rate(transfer.optLong("download_bytes_per_sec")));
             set("Peers", I18n.f("%d of %d", peers.optInt("connected"), peers.optInt("target")));
             set("Sending to you", String.valueOf(peers.optInt("unchoked")));
-            set("Finding peers", peers.optInt("dials_in_flight") > 0 ? I18n.f("%d dialing", peers.optInt("dials_in_flight")) : I18n.t("idle"));
+            set("Seeders", String.valueOf(peers.optInt("seeders")));
+            set("Finding peers", finding(peers.optInt("known"), peers.optInt("dials_in_flight")));
+            set("Failed connections", failedDials(status.optJSONObject("dial_results")));
             set("Downloaded", size(transfer.optLong("downloaded_bytes")));
             if (stream == null) {
                 set("Video needs", "–");
@@ -2940,9 +2942,45 @@ public final class LibraryActivity extends Activity {
                     : SeedpipeApi.TOO_SLOW.equals(health) || "marginal".equals(health) ? WARNING_SOFT : TEXT);
         }
 
+        private String finding(int known, int dialing) {
+            if (known == 0) return dialing > 0 ? I18n.f("%d dialing", dialing) : I18n.t("idle");
+            return dialing > 0 ? I18n.f("%d known, %d dialing", known, dialing) : I18n.f("%d known", known);
+        }
+
         private void set(String name, String text) {
             values.get(name).setText(text);
         }
+    }
+
+    /** "38 of 41 · no answer": how many connection attempts failed, and how most of them did. */
+    static String failedDials(JSONObject results) {
+        if (results == null) return "–";
+        int total = 0, failed = 0;
+        int[] counts = new int[4];
+        for (var names = results.keys(); names.hasNext(); ) {
+            String name = names.next();
+            int n = results.optInt(name);
+            total += n;
+            if (name.equals("ok")) continue;
+            failed += n;
+            counts[switch (name) {
+                case "timeout" -> 0;
+                case "refused" -> 1;
+                case "reset", "handshake_failed", "closed_early" -> 2;
+                default -> 3;
+            }] += n;
+        }
+        if (total == 0) return "–";
+        String share = I18n.f("%d of %d", failed, total);
+        if (failed == 0) return share;
+        int most = 0;
+        for (int i = 1; i < counts.length; i++) if (counts[i] > counts[most]) most = i;
+        return share + " · " + I18n.t(switch (most) {
+            case 0 -> "no answer";
+            case 1 -> "refused";
+            case 2 -> "hung up";
+            default -> "unreachable";
+        });
     }
 
     private static final long DETAIL_STATS_MS = 2000;

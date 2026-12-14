@@ -40,6 +40,8 @@ pub(super) struct EngineInput {
     #[serde(default)]
     dht: Option<String>,
     #[serde(default)]
+    public_trackers: Option<String>,
+    #[serde(default)]
     upnp: Option<String>,
     #[serde(default)]
     natpmp: Option<String>,
@@ -66,6 +68,7 @@ impl EngineInput {
             download_limit_kib: text(saved.download_limit_kib.map(|v| v.to_string())),
             upload_limit_kib: text(saved.upload_limit_kib.map(|v| v.to_string())),
             dht: on(saved.dht.unwrap_or(defaults.dht)),
+            public_trackers: on(saved.public_trackers.unwrap_or(defaults.public_trackers)),
             upnp: on(saved.upnp.unwrap_or(defaults.upnp)),
             natpmp: on(saved.natpmp.unwrap_or(defaults.natpmp)),
             update_check: on(saved.update_check.unwrap_or(defaults.update_check)),
@@ -114,6 +117,11 @@ impl EngineInput {
                 number(&self.stall_timeout_secs, "Stall timeout")?,
             ),
             dht: keep(locked.dht, previous.dht, Some(self.dht.is_some())),
+            public_trackers: keep(
+                locked.public_trackers,
+                previous.public_trackers,
+                Some(self.public_trackers.is_some()),
+            ),
             upnp: keep(locked.upnp, previous.upnp, Some(self.upnp.is_some())),
             natpmp: keep(locked.natpmp, previous.natpmp, Some(self.natpmp.is_some())),
             update_check: keep(
@@ -210,6 +218,7 @@ struct Running {
     peers: usize,
     bt_port: u16,
     dht: bool,
+    public_trackers: bool,
     upnp: bool,
     natpmp: bool,
     update_check: bool,
@@ -230,6 +239,7 @@ impl Running {
             peers: config.peer_target,
             bt_port: engine.peer_port(),
             dht: config.dht,
+            public_trackers: config.public_trackers,
             upnp: config.upnp,
             natpmp: config.natpmp,
             update_check: config.update_check,
@@ -546,6 +556,24 @@ fn form(
         false,
     ));
     fields.push_str(&toggle(
+        "public_trackers",
+        "_enginePublicTrackers",
+        "Public trackers",
+        input.public_trackers.is_some(),
+        format!(
+            "Also ask a built-in list of public trackers for peers. Not while DHT is off, nor for private torrents once their file list is known.{}{}",
+            lock_note(locked.public_trackers, "--no-public-trackers"),
+            values(
+                locked.public_trackers,
+                on_off(defaults.public_trackers),
+                on_off(running.public_trackers)
+            ),
+        ),
+        locked.public_trackers,
+        next.public_trackers != running.public_trackers,
+        false,
+    ));
+    fields.push_str(&toggle(
         "upnp",
         "_engineUpnp",
         "UPnP port mapping",
@@ -565,7 +593,7 @@ fn form(
         "NAT-PMP and PCP port mapping",
         input.natpmp.is_some(),
         format!(
-            "Ask the router to forward the BitTorrent port over NAT-PMP or PCP: one small message per hour, so it is on even where UPnP is off.{}{}",
+            "Ask the router to forward the BitTorrent port over NAT-PMP or PCP: one small message per hour.{}{}",
             lock_note(locked.natpmp, "--no-natpmp"),
             values(locked.natpmp, on_off(defaults.natpmp), on_off(running.natpmp)),
         ),
@@ -686,6 +714,7 @@ mod tests {
             download_limit_kib: "512".into(),
             upload_limit_kib: "64".into(),
             dht: Some("on".into()),
+            public_trackers: None,
             upnp: None,
             natpmp: Some("on".into()),
             update_check: None,
@@ -703,6 +732,7 @@ mod tests {
         assert_eq!(parsed.peers, None, "locked: never saved");
         assert_eq!(parsed.bt_port, None);
         assert_eq!(parsed.dht, Some(true));
+        assert_eq!(parsed.public_trackers, Some(false));
         assert_eq!(parsed.upnp, Some(false));
         assert_eq!(parsed.natpmp, Some(true));
     }

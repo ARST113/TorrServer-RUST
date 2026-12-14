@@ -130,7 +130,7 @@ seedpipe is young: the first release was in December 2026, and it has one develo
 
 To play MKV files in a desktop browser, install `seedpipe-hls` instead of `seedpipe` (same commands, other package name); see [Desktop browser playback with HLS](docs/install.md#desktop-browser-playback-with-hls). To run seedpipe in the background, `seedpipe service install -- --web-ui` sets up a systemd user unit or a launchd agent.
 
-[Install](docs/install.md) covers all of these in full, with building from source and the optional build features (SOCKS5 proxy, protocol encryption, an IP blocklist, mDNS).
+[Install](docs/install.md) covers all of these in full, with building from source and the optional build features (SOCKS5 proxy, an IP blocklist, mDNS).
 
 ## Run the daemon
 
@@ -287,7 +287,7 @@ Bug reports, measurements from new devices and pull requests are welcome. Questi
 
 ## Legal
 
-seedpipe is a general-purpose BitTorrent client and HTTP streaming server. It ships with no content, indexes, trackers or search, and the project does not host or link to any media. You are responsible for complying with copyright and other laws where you use it: only download and share content you have the right to. While streaming, seedpipe uploads pieces to other peers, as BitTorrent always does, which shows your IP address to the swarm. Lampa, TorrServer, VLC and other product names are trademarks of their owners; seedpipe is not affiliated with or endorsed by them.
+seedpipe is a general-purpose BitTorrent client and HTTP streaming server. It ships with no content, indexes or search, runs no tracker (it asks a built-in list of public ones for peers), and the project does not host or link to any media. You are responsible for complying with copyright and other laws where you use it: only download and share content you have the right to. While streaming, seedpipe uploads pieces to other peers, as BitTorrent always does, which shows your IP address to the swarm. Lampa, TorrServer, VLC and other product names are trademarks of their owners; seedpipe is not affiliated with or endorsed by them.
 
 ## Privacy
 

@@ -138,6 +138,8 @@ struct TorrentSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     persisted: Option<bool>,
     peers: usize,
+    /// Peer addresses discovery has named so far, connected or not.
+    known_peers: usize,
     pieces_resident: u32,
     pieces_total: u32,
     streams: usize,
@@ -204,6 +206,7 @@ fn summary(engine: &Engine, entry: &Entry) -> TorrentSummary {
         loaded: entry.is_loaded(),
         persisted: engine.persisted(&status.info_hash),
         peers: status.peers,
+        known_peers: status.known_peers,
         pieces_resident: status.pieces_resident,
         pieces_total: status.pieces_total,
         streams: status.streams.len(),

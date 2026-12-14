@@ -199,6 +199,9 @@ impl Server {
                 if let Some(check) = EngineSettings::saved_update_check(store.as_ref()) {
                     config.update_check = check;
                 }
+                if let Some(public) = EngineSettings::saved_public_trackers(store.as_ref()) {
+                    config.public_trackers = public;
+                }
                 let update = seedpipe_httpd::update::UpdateCheck::new(config.update_check);
                 match seedpipe_httpd::update::client(&config) {
                     Ok(client) => drop(update.spawn(client)),

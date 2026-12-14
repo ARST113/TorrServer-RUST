@@ -74,8 +74,13 @@ public final class SeedpipeService extends Service {
     static final String WEB_APPS = "web_apps";
     /** Settings > DLNA for smart TVs: TVs on the network list and play the library (off by default). */
     static final String DLNA = "dlna";
-    /** Settings > Start with the TV: {@link BootReceiver} starts the service (off by default). */
+    /** Settings > Start with the TV: {@link BootReceiver} starts the service (on by default). */
     static final String START_ON_BOOT = "start_on_boot";
+
+    /** Whether the service starts with the TV, from the "engine" preferences. */
+    static boolean startsOnBoot(SharedPreferences engine) {
+        return engine.getBoolean(START_ON_BOOT, true);
+    }
 
     /**
      * Starts the engine on {@code preferredPort} if free, else on the first free port of

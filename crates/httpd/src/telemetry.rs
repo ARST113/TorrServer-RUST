@@ -129,7 +129,8 @@ pub(crate) async fn daemon(
         },
         "network": {
             "bt_port": engine.peer_port(), "bt_port_error": engine.listen_error(),
-            "dht": config.dht, "upnp": config.upnp, "natpmp": config.natpmp, "lsd": config.lsd,
+            "dht": config.dht, "public_trackers": config.dht && config.public_trackers,
+            "upnp": config.upnp, "natpmp": config.natpmp, "lsd": config.lsd,
             "egress": engine.egress(),
         },
         "persistence": {
@@ -267,6 +268,11 @@ pub(crate) async fn torrent(State(engine): State<Engine>, Path(ih): Path<String>
             })
         })
         .collect();
+    let dial_results: serde_json::Map<String, Value> = stats
+        .dial_results
+        .iter()
+        .map(|(result, n)| ((*result).to_owned(), json!(n)))
+        .collect();
     snapshot(json!({
         "sampled_at_unix_ms": now_ms(),
         "info_hash": torrent.info_hash().as_string(),
@@ -279,7 +285,9 @@ pub(crate) async fn torrent(State(engine): State<Engine>, Path(ih): Path<String>
             "inbound": stats.inbound, "outbound": stats.connected - stats.inbound,
             "target": stats.peer_target, "dials_in_flight": stats.dials_in_flight,
             "dropped_slow": stats.dropped_slow,
+            "known": stats.known_peers, "seeders": stats.seeders,
         },
+        "dial_results": dial_results,
         "transfer": {
             "download_bytes_per_sec": stats.download_bytes_per_sec,
             "upload_bytes_per_sec": stats.upload_bytes_per_sec,

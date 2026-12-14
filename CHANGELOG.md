@@ -14,8 +14,30 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Added
+
+- **Public trackers for torrents that are not private.** Besides the
+  trackers a link names, seedpipe now asks a built-in list of 24 public ones,
+  as TorrServer does, so a link with dead trackers or none finds more peers.
+  Turn it off with `--no-public-trackers` or **Public trackers** in Settings;
+  it is also off while DHT is off.
+- **Why a torrent has few peers.** The TV app's statistics, `seedpipe status
+  INFO_HASH` and the API show how many peers are known, how many connected ones
+  are seeders, and how the connection attempts ended (no answer, refused, hung
+  up). The console shows the known peers too, and Lampa's loading screen shows
+  them as the total.
+
 ### Changed
 
+- **Peer connections are encrypted where the peer supports it** (MSE/PE,
+  `--encryption prefer`), in the release builds and the TV app. About 7% of the
+  peers we reached in public swarms take only encrypted connections, and some
+  networks slow down plain BitTorrent. Peers without it still connect in
+  plaintext; `--encryption off` brings the old behaviour back.
+- **Android TV: UPnP port mapping is on by default**, as on desktop, so more
+  peers can connect to the TV. A saved setting stays as it is.
+- **Android TV: Start with the TV is on by default.** If you never changed the
+  switch, Seedpipe now starts when the TV turns on; turned off, it stays off.
 - **DLNA for smart TVs is in every release build.** `serve --dlna` (or
   `"dlna": true` in the config file) now works in the release archives,
   Homebrew, Scoop and the Docker image (there with host networking), not only
@@ -25,6 +47,12 @@ date when cutting the release.
 
 ### Fixed
 
+- **A stalled stream asks the trackers for more peers.** Until now it only
+  redialled the peers it knew until the trackers' next interval, often half an
+  hour away. A new stall now asks again, a minute after the first announce at
+  the earliest, then less and less often; a private torrent's tracker is still
+  asked only at its own interval.
+- **Slow HTTP trackers are heard.** They had 2 seconds to answer; now 10.
 - **Windows: incoming peers with an automatic port.** When Windows reserved the
   UDP side of the port picked, as it does for Hyper-V, WSL and Docker, seedpipe
   gave up and only made outgoing connections. It now picks another port.

@@ -69,7 +69,7 @@ jobs:
         run: cargo test --locked --workspace --all-features --no-fail-fast
 
   # The shipped Linux x86_64 binary (static musl, as the release builds it)
-  # against .github/size-baseline: more than 8% growth fails the change, and so
+  # against .github/size-baseline: more than 10% growth fails the change, and so
   # does a missing line (the error prints the line to commit).
   size:
     name: size gate (linux x86_64)

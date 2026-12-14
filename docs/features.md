@@ -42,12 +42,13 @@ Everything seedpipe does, by area. The [README](../README.md) has the short list
 **Networking**
 
 - TCP and uTP, IPv4 and IPv6 dual-stack, the Fast extension (BEP 6) and magnet metadata exchange (BEP 9/10).
-- DHT with a persisted routing table, HTTP and UDP trackers, PEX, Local Service Discovery.
+- DHT with a persisted routing table, HTTP and UDP trackers (a torrent's own and, unless it is private, a built-in list of public ones), PEX, Local Service Discovery.
 - UPnP and NAT-PMP/PCP port mapping, and an outbound-only mode when no port can be opened.
 - Download and upload rate limits applied live.
 - Smart-ban for peers that send corrupt data.
 - Private torrents (BEP 27) stay off the DHT, PEX and LSD.
-- Opt-in build features: protocol encryption (MSE/PE), SOCKS5 proxy, interface binding for VPNs, an IP blocklist, and mDNS.
+- Protocol encryption (MSE/PE), preferred by default with a plaintext fallback.
+- Opt-in build features: SOCKS5 proxy, interface binding for VPNs, an IP blocklist, and mDNS.
 
 **Observability**
 

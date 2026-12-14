@@ -42,7 +42,7 @@ final class SettingsScreen {
      * Engine settings that are only read when the engine starts. Not {@link #UPDATE_CHECK}, which
      * applies at once from About; a save without it keeps the saved value.
      */
-    static final String[] SETTING_KEYS = {"cache_mib", CACHE_BURST, "peers", "bt_port", "stall_timeout_secs", "dht", "upnp", "natpmp"};
+    static final String[] SETTING_KEYS = {"cache_mib", CACHE_BURST, "peers", "bt_port", "stall_timeout_secs", "dht", "public_trackers", "upnp", "natpmp"};
     /** Settings > About > Check automatically: the engine's daily check for a newer release. */
     private static final String UPDATE_CHECK = "update_check";
     private final LibraryActivity app;
@@ -157,7 +157,7 @@ final class SettingsScreen {
                         () -> LibraryActivity.api().networkAccess(),
                         state -> new NetworkAccessDialog(app, state).show()));
         page.addView(https, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        boolean onBoot = engine.getBoolean(SeedpipeService.START_ON_BOOT, false);
+        boolean onBoot = SeedpipeService.startsOnBoot(engine);
         View boot = actionRow(I18n.t("Start with the TV"),
                 I18n.t("Start Seedpipe when the TV turns on, so phones reach it without opening the app first."),
                 I18n.t(onBoot ? "On" : "Off"), () -> {
@@ -525,6 +525,7 @@ final class SettingsScreen {
             case "bt_port" -> "BitTorrent port";
             case "stall_timeout_secs" -> "Stall timeout";
             case "dht" -> "DHT peer discovery";
+            case "public_trackers" -> "Public trackers";
             case "natpmp" -> "NAT-PMP and PCP port mapping";
             default -> "UPnP port mapping";
         });
@@ -538,6 +539,7 @@ final class SettingsScreen {
             case "bt_port" -> "The port other peers connect to. Automatic picks a free port and keeps it while it stays free.";
             case "stall_timeout_secs" -> "A stream stops after waiting this long for data.";
             case "dht" -> "Find peers without trackers.";
+            case "public_trackers" -> "Also ask a built-in list of public trackers for peers. Not while DHT is off, nor for private torrents once their file list is known.";
             case "natpmp" -> "Forward the BitTorrent port with one small router message an hour.";
             default -> "Ask the router to forward the BitTorrent port so more peers can reach this TV.";
         });
@@ -609,7 +611,7 @@ final class SettingsScreen {
             }
             return port != 0 && port != running.optInt(key) ? I18n.f("Running on %d", running.optInt(key)) + RESTART_NOTE : null;
         }
-        if (key.equals("dht") || key.equals("upnp") || key.equals("natpmp")) {
+        if (key.equals("dht") || key.equals("public_trackers") || key.equals("upnp") || key.equals("natpmp")) {
             boolean now = running.optBoolean(key);
             return next.optBoolean(key) != now ? I18n.t(now ? "Running on" : "Running off") + RESTART_NOTE : null;
         }
@@ -631,7 +633,7 @@ final class SettingsScreen {
 
     private void edit(String key) {
         switch (key) {
-            case "dht", "upnp", "natpmp" -> {
+            case "dht", "public_trackers", "upnp", "natpmp" -> {
                 put(key, !(draft.has(key) ? draft : defaults).optBoolean(key));
                 render(key);
             }

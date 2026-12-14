@@ -227,6 +227,7 @@ impl SettingsService {
             peers: Some(0),
             bt_port: Some(0),
             dht: Some(false),
+            public_trackers: Some(false),
             upnp: Some(false),
             natpmp: Some(false),
             stall_timeout_secs: Some(0),
@@ -299,7 +300,7 @@ async fn replace(
         return problem(
             StatusCode::BAD_REQUEST,
             "invalid-settings",
-            "send a JSON object with only cache_mib, cache_burst_mib, peers, bt_port, dht, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib and update_check".into(),
+            "send a JSON object with only cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib and update_check".into(),
         );
     };
     match state.settings.save(settings).await {

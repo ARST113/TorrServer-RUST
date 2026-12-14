@@ -33,9 +33,15 @@ impl Encryption {
     pub const SUPPORTED: bool = cfg!(feature = "mse");
 }
 
-/// How long an MSE exchange may take, on top of the transport's connect.
+/// How long an outbound MSE exchange may take, on top of the transport's
+/// connect. It is two round trips; a plaintext-only peer mostly hangs up at
+/// once, and one that stays silent holds its dial slot only this long before
+/// the plaintext redial.
 #[cfg(feature = "mse")]
-const EXCHANGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+const INITIATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+/// How long an inbound one may take.
+#[cfg(feature = "mse")]
+const RESPOND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
 impl Dialer {
     /// Connect to `addr` for the torrent `info_hash`, encrypted as
@@ -63,7 +69,7 @@ impl Dialer {
         if self.encryption != Encryption::Off {
             let io = self.connect_with(addr, patience).await?;
             let exchange =
-                tokio::time::timeout(EXCHANGE_TIMEOUT, crate::mse::initiate(io, &info_hash));
+                tokio::time::timeout(INITIATE_TIMEOUT, crate::mse::initiate(io, &info_hash));
             let error = match exchange.await {
                 Ok(Ok(stream)) => return Ok((Box::new(stream), true)),
                 Ok(Err(error)) => error,
@@ -129,7 +135,7 @@ pub async fn accept_encrypted(
             let (stream, named) = crate::mse::respond(io, first, skey, allow_plaintext).await?;
             Ok((Box::new(stream) as BoxConn, Some(named)))
         };
-        return tokio::time::timeout(EXCHANGE_TIMEOUT, exchange)
+        return tokio::time::timeout(RESPOND_TIMEOUT, exchange)
             .await
             .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "MSE exchange timed out"))?;
     }

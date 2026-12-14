@@ -36,11 +36,11 @@ Where it is kept:
 BitTorrent is a public, peer-to-peer protocol. When seedpipe downloads or streams a torrent, it also uploads pieces of it to other peers. As a result:
 
 - **Peers** in the swarm see your IP address and port, which torrent you are fetching and sharing, and your client name and version (`seedpipe` followed by the version number, and a peer ID that starts with `-SE` and the version digits, such as `-SE0100-` for 0.1.0).
-- **Trackers** named in the torrent receive its info hash, your IP address and port, and how much you have transferred. HTTP trackers also see a User-Agent of `seedpipe/` and the version.
+- **Trackers** named in the torrent, and a built-in list of public ones unless the torrent is known to be private (a magnet link does not say until its metadata has arrived), receive its info hash, your IP address and port, and how much you have transferred. HTTP trackers also see a User-Agent of `seedpipe/` and the version.
 - **The DHT**, a public network of other BitTorrent clients, learns the info hashes you look up and your address.
 - **Peer exchange (PEX)** passes your address on to other peers, for public torrents only.
 
-If you do not want your IP address visible to the swarm, use a VPN. Builds with the `proxy` feature can send peer and tracker traffic, and the update check, through a SOCKS5 proxy (`--proxy`) or a chosen interface or address. Builds with the `mse` feature can encrypt peer connections (`--encryption`), which hides the content of the traffic from your network provider but not your address or the torrents from the peers. The TV app is built without either feature.
+If you do not want your IP address visible to the swarm, use a VPN. Builds with the `proxy` feature can send peer and tracker traffic, and the update check, through a SOCKS5 proxy (`--proxy`) or a chosen interface or address. Peer connections are encrypted where the peer supports it (`--encryption`; builds with the `mse` feature, which the releases and the TV app have), which hides the content of the traffic from your network provider but not your address or the torrents from the peers. The TV app is built without the `proxy` feature.
 
 ## Third parties contacted, and when
 
@@ -48,7 +48,8 @@ If you do not want your IP address visible to the swarm, use a VPN. Builds with 
 |---|---|---|---|
 | DHT bootstrap routers `dht.transmissionbt.com` and `dht.libtorrent.org` | At startup, with DHT on (the default) | Your IP address | `--no-dht`, or **DHT peer discovery** in the console's engine settings |
 | Trackers listed in a torrent | While the torrent is active | See above | Use torrents without trackers |
-| Your router, by UPnP | At startup and while running, on desktop by default (off in the TV app) | A request to forward the BitTorrent port from the internet | `--no-upnp`, or **UPnP port mapping** in the console |
+| A [built-in list](docs/guide.md#public-trackers) of 24 public trackers | While a torrent that is not private is active, and while a magnet link's metadata is fetched, with DHT on (the default) | The same as a torrent's own trackers | `--no-public-trackers`, or **Public trackers** in the console or the TV app's settings |
+| Your router, by UPnP | At startup and while running, by default everywhere | A request to forward the BitTorrent port from the internet | `--no-upnp`, or **UPnP port mapping** in the console |
 | Your router, by NAT-PMP and PCP | At startup and about once an hour, by default everywhere | The same request | `--no-natpmp`, or **NAT-PMP and PCP port mapping** in the console |
 | Your local network, by Local Service Discovery (LSD) | While a torrent is active, by default | Multicast announcements with the info hash of each active torrent, visible to every device on the same network, including public Wi-Fi | `--no-lsd` (the TV app has no switch) |
 | Your local network, by DLNA (SSDP) | Only with `serve --dlna`, or in the TV app with **DLNA for smart TVs** | Multicast announcements of the name `seedpipe on <hostname>` (`seedpipe on <device name or model>` in the TV app), the address and HTTP port, a fixed device ID (UUID), and the operating system family and seedpipe version (for example `linux/1.0 UPnP/1.0 seedpipe/0.1.0`; `android/…` in the TV app, `macos/…` on a Mac); then, to any device on the network that asks, the library's titles and file names, **Continue watching** (the files in progress, most recent first, which is viewing history), and its media | Off unless you turn it on |
@@ -91,7 +92,7 @@ Permissions, and why the app asks for them:
 | `CHANGE_WIFI_MULTICAST_STATE` | To hear Local Service Discovery announcements from other clients on Wi-Fi, and, with **DLNA for smart TVs** on (off by default), TVs searching for media servers. That switch shows the library and **Continue watching** to every device on the network; see [Local network access](#local-network-access). |
 | `ACCESS_LOCAL_NETWORK` | On Android 17 and later (Android shows it as **Nearby devices**), to let the phone console, the API, DLNA and other devices on your network reach the app, and to hear Local Service Discovery and reach peers on your network. The app asks at launch; refused, playback on the TV and peers on the internet still work. Older Android versions grant this with `INTERNET`. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | To keep the streaming engine running while a player shows the video, and for the phone console, until you choose **Settings > Phone and service > Stop Seedpipe**. |
-| `RECEIVE_BOOT_COMPLETED` | To start when the TV boots, only if you turn on **Start with the TV** (off by default). |
+| `RECEIVE_BOOT_COMPLETED` | To start when the TV boots, unless you turn off **Start with the TV** (on by default). |
 | `WRITE_EPG_DATA` | To put up to 10 **Continue watching** items in the home screen's Watch Next row. |
 | `REQUEST_INSTALL_PACKAGES` | To install an update you chose with **Update**. Android also asks you to allow it once, and to confirm each install. |
 | `POST_NOTIFICATIONS` | To show a notification, once per version, when a newer release is out. On Android 13 and later the app asks for it once, only when there is first an update to tell of; you can refuse it and still get the offer in the app. |

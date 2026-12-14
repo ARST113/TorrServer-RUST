@@ -557,6 +557,11 @@ fn render(engine: &Engine, profile: Option<&'static str>, out: &mut Writer) {
         u8::from(config.dht),
     );
     out.gauge(
+        "seedpipe_config_public_trackers_enabled",
+        "Setting: 1 when torrents that are not private also ask public trackers.",
+        u8::from(config.dht && config.public_trackers),
+    );
+    out.gauge(
         "seedpipe_config_upnp_enabled",
         "Setting: 1 when the peer port is mapped by UPnP.",
         u8::from(config.upnp),

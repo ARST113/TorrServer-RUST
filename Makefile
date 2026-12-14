@@ -78,7 +78,7 @@ TV_PLATFORM ?=
 IMAGE ?= seedpipe:dev
 IMAGE_ARCH ?= $(if $(filter arm64 aarch64,$(shell uname -m)),arm64,amd64)
 
-.PHONY: help doctor build release run serve stream need-magnet test clippy check ci hls-worker \
+.PHONY: help doctor build release run serve stream need-magnet test clippy check ci hls-worker hls-test \
   android android-lib android-cli image licenses size tv-test tv-apk tv-connect tv-install \
   tv-start tv-stop tv-logs tv clean
 
@@ -120,6 +120,9 @@ release: ## Release build of the seedpipe binary
 hls-worker: ## Build the optional desktop GStreamer companion
 	mkdir -p "$(TARGET_DIR)"
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -O2 packaging/hls/worker.c $$(pkg-config --cflags --libs gstreamer-1.0) $(LDFLAGS) -o "$(TARGET_DIR)/seedpipe-hls-worker"
+
+hls-test: hls-worker ## Convert small test films with the GStreamer companion
+	python3 packaging/hls/test/worker.py "$(TARGET_DIR)/seedpipe-hls-worker"
 
 run: release ## Run the release binary: make run ARGS='doctor'
 	$(BIN) $(ARGS)

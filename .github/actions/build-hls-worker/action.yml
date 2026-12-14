@@ -14,6 +14,7 @@ runs:
           gstreamer1.0-plugins-bad gstreamer1.0-libav
         make hls-worker TARGET_DIR=target/hls-release CFLAGS='-Wall -Wextra -Werror'
         target/hls-release/seedpipe-hls-worker --check
+        python3 packaging/hls/test/worker.py target/hls-release/seedpipe-hls-worker
 
     - name: Build and check the universal macOS worker
       if: runner.os == 'macOS'
@@ -44,6 +45,7 @@ runs:
           packaging/hls/worker.c "${flags[@]}" "-Wl,-rpath,$sdk/lib" -o "$worker"
         for arch in arm64 x86_64; do lipo "$worker" -verify_arch "$arch"; done
         "$worker" --check
+        python3 packaging/hls/test/worker.py "$worker"
 
     - name: Build and check the Windows worker
       if: runner.os == 'Windows'
@@ -82,3 +84,4 @@ runs:
         New-Item -ItemType Directory -Force target/hls-release | Out-Null
         Copy-Item target/hls-build/Release/seedpipe-hls-worker.exe target/hls-release/
         & './target/hls-release/seedpipe-hls-worker.exe' --check
+        python packaging/hls/test/worker.py target/hls-release/seedpipe-hls-worker.exe

@@ -4,6 +4,15 @@
 #include <stdio.h>
 #include <string.h>
 
+// A silent frame, AAC or float stereo: both last 1024 samples.
+#define FRAME_SAMPLES 1024
+#define RAW_FRAME_BYTES (FRAME_SAMPLES * 2 * 4)
+#if G_BYTE_ORDER == G_LITTLE_ENDIAN
+#define RAW_FORMAT "F32LE"
+#else
+#define RAW_FORMAT "F32BE"
+#endif
+
 typedef struct {
     GstElement *pipeline;
     GstElement *sink;
@@ -17,6 +26,23 @@ typedef struct {
     guint32 seek_seqnum;
     gboolean target_segment;
     GstClockTime first_video;
+    gboolean will_seek;
+    // For send_silence(), in the demuxer's thread.
+    GstPad *audio_input;
+    GstClockTime audio_frame;
+    GstClockTime audio_end;
+    GstClockTime filled_to;
+    GstClockTime video_time;
+    GstClockTime segment_start;
+    // The latest frame to leave the video queue, from the start of its
+    // segment. Guarded by the lock.
+    GstClockTime video_taken;
+    GstClockTime taken_start;
+    // For fill_gap(), in the thread of the audio queue.
+    GstClockTime silent_to;
+    GstClockTime sound_end;
+    guint8 silent_aac[32];
+    gsize silent_aac_size;
 } Conversion;
 
 static gboolean has_element(const gchar *name) {
@@ -40,6 +66,30 @@ static gboolean check_runtime(void) {
         }
     }
     return TRUE;
+}
+
+static gboolean awaits_seek(Conversion *conversion) {
+    g_mutex_lock(&conversion->lock);
+    const gboolean waiting = conversion->will_seek && conversion->seek_seqnum == GST_SEQNUM_INVALID;
+    g_mutex_unlock(&conversion->lock);
+    return waiting;
+}
+
+// Stop the demuxer at its first packet until the initial seek, whose flush
+// discards that packet. splitmuxsink (inside hlssink2) does not survive a
+// flushing seek once it has data: the flush resets each stream but not the GOP
+// collection they share, so the next video buffer can abort
+// ("!ctx->is_reference") or wait forever. This way it only sees the target.
+static GstPadProbeReturn hold_until_seek(GstPad *pad, GstPadProbeInfo *info, gpointer user_data) {
+    (void)pad;
+    (void)info;
+    Conversion *conversion = user_data;
+    if (!awaits_seek(conversion))
+        return GST_PAD_PROBE_REMOVE;
+    // The tracks are linked and the demuxer is past the headers: ready to seek.
+    gst_element_post_message(conversion->pipeline,
+        gst_message_new_application(GST_OBJECT(conversion->pipeline), gst_structure_new_empty("ready")));
+    return GST_PAD_PROBE_OK;
 }
 
 static GstPadProbeReturn observe_video(GstPad *pad, GstPadProbeInfo *info, gpointer user_data) {
@@ -95,12 +145,235 @@ static gboolean default_track(GstPad *pad) {
     return (flags & GST_STREAM_FLAG_SELECT) != 0;
 }
 
+static void put_bits(Conversion *conversion, gsize *position, guint32 value, guint count) {
+    for (; count > 0; --count, ++*position)
+        if (value >> (count - 1) & 1)
+            conversion->silent_aac[*position / 8] |= 0x80 >> (*position % 8);
+}
+
+// The sample rate and the elements (single, pair, LFE) of an AAC track. FALSE if
+// the ADTS headers of MPEG-TS cannot describe it, as with 2.1 or most 7.1.
+static gboolean aac_config(const GstStructure *format, guint *rate, const gchar **elements) {
+    static const gchar *const layouts[] = {NULL, "S", "P", "SP", "SPS", "SPP", "SPPL", "SPPPL"};
+    static const guint rates[] = {96000, 88200, 64000, 48000, 44100, 32000, 24000,
+                                  22050, 16000, 12000, 11025, 8000, 7350};
+    const GValue *value = gst_structure_get_value(format, "codec_data");
+    guint8 config[2];
+    if (!value || gst_buffer_extract(gst_value_get_buffer(value), 0, config, 2) != 2) return FALSE;
+    const guint index = (config[0] & 7) << 1 | config[1] >> 7;
+    const guint channels = config[1] >> 3 & 15;
+    if (index >= G_N_ELEMENTS(rates) || channels == 0 || channels >= G_N_ELEMENTS(layouts)) return FALSE;
+    *rate = rates[index];
+    *elements = layouts[channels];
+    return TRUE;
+}
+
+// Write one silent raw AAC frame (ISO 14496-3, raw_data_block).
+static void prepare_silent_aac(Conversion *conversion, const gchar *elements) {
+    gsize position = 0;
+    guint tags[3] = {0};
+    for (const gchar *element = elements; *element; ++element) {
+        const gboolean pair = *element == 'P';
+        const guint id = pair ? 1 : *element == 'L' ? 3 : 0;
+        put_bits(conversion, &position, id, 3);
+        put_bits(conversion, &position, tags[id == 3 ? 2 : id]++, 4);
+        // A long window without any coded band. A pair shares it.
+        if (pair) {
+            put_bits(conversion, &position, 1, 1);
+            put_bits(conversion, &position, 0, 11 + 2);
+        }
+        for (guint channel = 0; channel < (pair ? 2 : 1); ++channel)
+            put_bits(conversion, &position, 0, 8 + (pair ? 0 : 11) + 3);
+    }
+    put_bits(conversion, &position, 7, 3);
+    conversion->silent_aac_size = (position + 7) / 8;
+}
+
+// Follow what the demuxer has sent of the video and the chosen audio track.
+static GstPadProbeReturn follow_video(GstPad *pad, GstPadProbeInfo *info, gpointer user_data) {
+    (void)pad;
+    Conversion *conversion = user_data;
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) {
+        GstEvent *event = GST_PAD_PROBE_INFO_EVENT(info);
+        if (GST_EVENT_TYPE(event) == GST_EVENT_SEGMENT) {
+            const GstSegment *segment;
+            gst_event_parse_segment(event, &segment);
+            conversion->segment_start = segment->start;
+            conversion->video_time = GST_CLOCK_TIME_NONE;
+        }
+        // The demuxer sends these when the audio runs on. h265timestamper would
+        // not shift their time, and the last segment would get a wild length.
+        if (GST_EVENT_TYPE(event) == GST_EVENT_GAP) return GST_PAD_PROBE_DROP;
+        return GST_PAD_PROBE_OK;
+    }
+    GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (!GST_BUFFER_PTS_IS_VALID(buffer)) return GST_PAD_PROBE_OK;
+    // A seek enters the cluster that holds its keyframe. The muxer discards
+    // what comes before that frame, so it must not count as the start. The
+    // index may round the time of the frame itself.
+    if (GST_BUFFER_PTS(buffer) + 2 * GST_MSECOND < conversion->segment_start)
+        return GST_PAD_PROBE_DROP;
+    if (!GST_CLOCK_TIME_IS_VALID(conversion->video_time) || GST_BUFFER_PTS(buffer) > conversion->video_time)
+        conversion->video_time = GST_BUFFER_PTS(buffer);
+    return GST_PAD_PROBE_OK;
+}
+
+static GstPadProbeReturn follow_taken_video(GstPad *pad, GstPadProbeInfo *info, gpointer user_data) {
+    (void)pad;
+    Conversion *conversion = user_data;
+    g_mutex_lock(&conversion->lock);
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) {
+        GstEvent *event = GST_PAD_PROBE_INFO_EVENT(info);
+        if (GST_EVENT_TYPE(event) == GST_EVENT_SEGMENT) {
+            const GstSegment *segment;
+            gst_event_parse_segment(event, &segment);
+            conversion->taken_start = segment->start;
+            conversion->video_taken = 0;
+        }
+    } else {
+        // Relative to the segment, as h265timestamper shifts both by 1000 hours.
+        const GstClockTime time = GST_BUFFER_PTS(GST_PAD_PROBE_INFO_BUFFER(info));
+        if (GST_CLOCK_TIME_IS_VALID(time) && time > conversion->taken_start + conversion->video_taken)
+            conversion->video_taken = time - conversion->taken_start;
+    }
+    g_mutex_unlock(&conversion->lock);
+    return GST_PAD_PROBE_OK;
+}
+
+// Have fill_gap() put silence from the end of the audio so far up to `target`.
+static void send_silence(Conversion *conversion, GstClockTime target) {
+    if (!GST_CLOCK_TIME_IS_VALID(target) || !GST_CLOCK_TIME_IS_VALID(conversion->audio_end) ||
+        target <= conversion->audio_end)
+        return;
+    const guint64 frames = (target - conversion->audio_end) / conversion->audio_frame;
+    if (!frames) return;
+    const GstClockTime length = frames * conversion->audio_frame;
+    gst_pad_send_event(conversion->audio_input, gst_event_new_gap(conversion->audio_end, length));
+    conversion->audio_end += length;
+    conversion->filled_to = conversion->audio_end;
+}
+
+static GstPadProbeReturn follow_audio(GstPad *pad, GstPadProbeInfo *info, gpointer user_data) {
+    (void)pad;
+    Conversion *conversion = user_data;
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) {
+        GstEvent *event = GST_PAD_PROBE_INFO_EVENT(info);
+        if (GST_EVENT_TYPE(event) == GST_EVENT_SEGMENT) {
+            const GstSegment *segment;
+            gst_event_parse_segment(event, &segment);
+            conversion->audio_end = segment->start;
+            conversion->filled_to = 0;
+        }
+        // The demuxer notes a gap too, but only after 3 s. See fill_audio().
+        if (GST_EVENT_TYPE(event) == GST_EVENT_GAP) return GST_PAD_PROBE_DROP;
+        if (GST_EVENT_TYPE(event) == GST_EVENT_EOS) send_silence(conversion, conversion->video_time);
+        return GST_PAD_PROBE_OK;
+    }
+    GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (!GST_BUFFER_PTS_IS_VALID(buffer) || awaits_seek(conversion)) return GST_PAD_PROBE_OK;
+    // Too late: silence has taken its place.
+    if (GST_BUFFER_PTS(buffer) + conversion->audio_frame / 2 < conversion->filled_to)
+        return GST_PAD_PROBE_DROP;
+    if (GST_CLOCK_TIME_IS_VALID(conversion->audio_end) &&
+        GST_BUFFER_PTS(buffer) > conversion->audio_end + 200 * GST_MSECOND)
+        send_silence(conversion, GST_BUFFER_PTS(buffer));
+    conversion->audio_end = GST_BUFFER_PTS(buffer) +
+        (GST_BUFFER_DURATION_IS_VALID(buffer) ? GST_BUFFER_DURATION(buffer) : conversion->audio_frame);
+    return GST_PAD_PROBE_OK;
+}
+
+// The video queue is full, so the demuxer is about to wait for the sink. The
+// sink completes a GOP only once the audio has reached its end. If the audio
+// is missing for longer than the queue holds (it starts late, has a hole or
+// ends early), neither would ever move: put silence up to just after the
+// video that the sink has taken. The file may only interleave its audio late,
+// so first let the queue grow to twice its size.
+static void fill_audio(GstElement *queue, gpointer user_data) {
+    const GstClockTime margin = 500 * GST_MSECOND;
+    const guint64 longest = 2 * GST_SECOND;
+    Conversion *conversion = user_data;
+    if (!conversion->audio_input || !GST_CLOCK_TIME_IS_VALID(conversion->audio_end)) return;
+    g_mutex_lock(&conversion->lock);
+    const GstClockTime target = conversion->segment_start + conversion->video_taken + margin;
+    g_mutex_unlock(&conversion->lock);
+    if (target <= conversion->audio_end) return;
+    guint64 queued = 0, limit = 0;
+    guint buffers = 0, most_buffers = 0, bytes = 0, most_bytes = 0;
+    g_object_get(queue, "current-level-time", &queued, "max-size-time", &limit,
+                 "current-level-buffers", &buffers, "max-size-buffers", &most_buffers,
+                 "current-level-bytes", &bytes, "max-size-bytes", &most_bytes, NULL);
+    // The sink may have taken a frame since the signal. Then it is not waiting,
+    // and silence would replace sound that is about to come.
+    if (queued < limit && buffers < most_buffers && bytes < most_bytes) return;
+    if (queued >= limit && limit < longest)
+        g_object_set(queue, "max-size-time", longest, NULL);
+    else
+        send_silence(conversion, target);
+}
+
+// The audio queue is full, so the demuxer is about to wait for the sink. If the
+// audio is far ahead (the video starts late or ends early), the sink in turn
+// waits for video that the demuxer has not reached: keep 4 MiB of audio
+// (50 s at 640 kbit/s) and drop the rest.
+static void extend_audio(GstElement *queue, gpointer user_data) {
+    Conversion *conversion = user_data;
+    const GstClockTime video = GST_CLOCK_TIME_IS_VALID(conversion->video_time) ?
+        conversion->video_time : conversion->segment_start;
+    if (GST_CLOCK_TIME_IS_VALID(conversion->audio_end) && conversion->audio_end > video + 500 * GST_MSECOND)
+        g_object_set(queue, "max-size-time", (guint64)0, "max-size-buffers", 0u,
+                     "max-size-bytes", 4u << 20, "leaky", 1, NULL);
+}
+
+// Replace a gap from send_silence() with silent frames, so that neither the
+// muxer nor the browser waits for sound.
+static GstPadProbeReturn fill_gap(GstPad *pad, GstPadProbeInfo *info, gpointer user_data) {
+    Conversion *conversion = user_data;
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER) {
+        // The resampler keeps its last samples until more audio or the end of
+        // the file, when silence has long passed them.
+        GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+        if (!GST_BUFFER_PTS_IS_VALID(buffer)) return GST_PAD_PROBE_OK;
+        if (GST_BUFFER_PTS(buffer) + conversion->audio_frame / 2 < conversion->silent_to)
+            return GST_PAD_PROBE_DROP;
+        conversion->sound_end = GST_BUFFER_PTS(buffer) +
+            (GST_BUFFER_DURATION_IS_VALID(buffer) ? GST_BUFFER_DURATION(buffer) : conversion->audio_frame);
+        return GST_PAD_PROBE_OK;
+    }
+    GstEvent *event = GST_PAD_PROBE_INFO_EVENT(info);
+    if (GST_EVENT_TYPE(event) == GST_EVENT_SEGMENT) conversion->silent_to = conversion->sound_end = 0;
+    if (GST_EVENT_TYPE(event) != GST_EVENT_GAP) return GST_PAD_PROBE_OK;
+    GstClockTime start, length;
+    gst_event_parse_gap(event, &start, &length);
+    if (!GST_CLOCK_TIME_IS_VALID(length)) return GST_PAD_PROBE_OK;
+    // Decoding may have moved the end of the sound by a few milliseconds.
+    if (conversion->sound_end > start && conversion->sound_end < start + 100 * GST_MSECOND)
+        start = conversion->sound_end;
+    for (guint64 i = 0; i < length / conversion->audio_frame; ++i) {
+        const gsize size = conversion->silent_aac_size ? conversion->silent_aac_size : RAW_FRAME_BYTES;
+        GstBuffer *buffer = gst_buffer_new_allocate(NULL, size, NULL);
+        if (conversion->silent_aac_size)
+            gst_buffer_fill(buffer, 0, conversion->silent_aac, size);
+        else
+            gst_buffer_memset(buffer, 0, 0, size);
+        GST_BUFFER_PTS(buffer) = start + i * conversion->audio_frame;
+        GST_BUFFER_DURATION(buffer) = conversion->audio_frame;
+        if (gst_pad_push(pad, buffer) != GST_FLOW_OK) break;
+    }
+    conversion->silent_to = start + length;
+    return GST_PAD_PROBE_DROP;
+}
+
 static gchar *audio_description(const GstStructure *format) {
     gint mpeg_version = 0;
-    const gboolean aac = gst_structure_has_name(format, "audio/mpeg") &&
+    guint rate;
+    const gchar *elements;
+    gboolean aac = gst_structure_has_name(format, "audio/mpeg") &&
         gst_structure_get_int(format, "mpegversion", &mpeg_version) && mpeg_version == 4;
     const gchar *decode = NULL;
-    if (gst_structure_has_name(format, "audio/x-ac3"))
+    if (aac && !aac_config(format, &rate, &elements) && has_element("avdec_aac")) {
+        aac = FALSE;
+        decode = "aacparse ! avdec_aac";
+    } else if (gst_structure_has_name(format, "audio/x-ac3"))
         decode = "ac3parse ! avdec_ac3";
     else if (gst_structure_has_name(format, "audio/x-eac3"))
         decode = "ac3parse ! avdec_eac3";
@@ -109,9 +382,11 @@ static gchar *audio_description(const GstStructure *format) {
         decode = "dcaparse ! avdec_dca";
     if (!aac && !decode) return NULL;
     return aac ?
-        g_strdup("queue ! aacparse ! identity name=audio_pace ts-offset=-4000000000") :
-        g_strdup_printf("queue ! %s ! audioconvert ! audioresample ! "
-                        "audio/x-raw,channels=2,rate=48000 ! avenc_aac ! aacparse ! "
+        g_strdup("queue name=audio_queue ! identity name=audio_fill ! aacparse ! "
+                 "identity name=audio_pace ts-offset=-4000000000") :
+        g_strdup_printf("queue name=audio_queue ! %s ! audioconvert ! audioresample ! "
+                        "audio/x-raw,format=" RAW_FORMAT ",layout=interleaved,channels=2,rate=48000 ! "
+                        "identity name=audio_fill ! audioconvert ! avenc_aac ! aacparse ! "
                         "identity name=audio_pace ts-offset=-4000000000", decode);
 }
 
@@ -128,6 +403,26 @@ static void add_audio(Conversion *conversion, GstPad *pad, guint64 number, gchar
     gst_bin_add(GST_BIN(conversion->pipeline), branch);
     conversion->audio = branch;
     conversion->audio_track = number;
+    GstCaps *caps = gst_pad_get_current_caps(pad);
+    const GstStructure *format = gst_caps_get_structure(caps, 0);
+    guint rate = 48000;
+    const gchar *elements;
+    if (gst_structure_has_name(format, "audio/mpeg") && aac_config(format, &rate, &elements))
+        prepare_silent_aac(conversion, elements);
+    conversion->audio_frame = gst_util_uint64_scale_int(GST_SECOND, FRAME_SAMPLES, rate);
+    gst_caps_unref(caps);
+    conversion->audio_input = gst_element_get_static_pad(branch, "sink");
+    GstElement *queue = gst_bin_get_by_name(GST_BIN(branch), "audio_queue");
+    g_signal_connect(queue, "overrun", G_CALLBACK(extend_audio), conversion);
+    gst_object_unref(queue);
+    GstElement *fill = gst_bin_get_by_name(GST_BIN(branch), "audio_fill");
+    GstPad *filled = gst_element_get_static_pad(fill, "src");
+    gst_pad_add_probe(filled, GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
+                      fill_gap, conversion, NULL);
+    gst_object_unref(filled);
+    gst_object_unref(fill);
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
+                      follow_audio, conversion, NULL);
     if (!gst_element_link_pads(branch, "src", conversion->sink, "audio") ||
         !link_branch(branch, pad) || !gst_element_sync_state_with_parent(branch))
         unsupported(conversion, "could not link audio");
@@ -205,6 +500,8 @@ static void connect_track(GstPad *pad, const GstStructure *format, Conversion *c
         }
         if (!linked || !link_branch(parser, pad) || !gst_element_sync_state_with_parent(parser))
             unsupported(conversion, "could not link video parser");
+        gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
+                          follow_video, conversion, NULL);
         return;
     }
     if (g_str_has_prefix(name, "subtitle_")) {
@@ -231,10 +528,14 @@ static void connect_track(GstPad *pad, const GstStructure *format, Conversion *c
 
 static void add_stream(GstElement *demux, GstPad *pad, gpointer user_data) {
     (void)demux;
+    Conversion *conversion = user_data;
+    if (conversion->will_seek)
+        gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_BUFFER,
+                          hold_until_seek, conversion, NULL);
     GstCaps *caps = gst_pad_get_current_caps(pad);
     if (!caps) return;
     if (!gst_caps_is_empty(caps))
-        connect_track(pad, gst_caps_get_structure(caps, 0), user_data);
+        connect_track(pad, gst_caps_get_structure(caps, 0), conversion);
     gst_caps_unref(caps);
 }
 
@@ -262,6 +563,19 @@ static gint exit_for_error(GstMessage *message) {
     gint result = error->domain == GST_STREAM_ERROR && error->code == GST_STREAM_ERROR_FORMAT ? 3 : 1;
     g_printerr("%s\n", error->message);
     g_error_free(error);
+    return result;
+}
+
+// Wait for a message of type `wanted`. Returns 0 once it comes, or the exit
+// code after an error or `timeout`.
+static gint wait_for(GstBus *bus, GstMessageType wanted, GstClockTime timeout) {
+    GstMessage *message = gst_bus_timed_pop_filtered(bus, timeout, wanted | GST_MESSAGE_ERROR);
+    if (!message) {
+        g_printerr("could not preroll the source\n");
+        return 1;
+    }
+    gint result = GST_MESSAGE_TYPE(message) == GST_MESSAGE_ERROR ? exit_for_error(message) : 0;
+    gst_message_unref(message);
     return result;
 }
 
@@ -304,8 +618,10 @@ static guint update_rate(GstClock *clock, guint previous) {
 static gint convert(const gchar *uri, gint64 start_ms, guint64 audio) {
     Conversion conversion = {0};
     conversion.requested_audio = audio;
+    conversion.will_seek = start_ms > 0;
     g_mutex_init(&conversion.lock);
     conversion.first_video = GST_CLOCK_TIME_NONE;
+    conversion.audio_end = conversion.video_time = GST_CLOCK_TIME_NONE;
     conversion.pipeline = gst_pipeline_new(NULL);
     GstElement *source = gst_element_factory_make("souphttpsrc", NULL);
     GstElement *demux = gst_element_factory_make("matroskademux", NULL);
@@ -315,7 +631,14 @@ static gint convert(const gchar *uri, gint64 start_ms, guint64 audio) {
                  "target-duration", 2u, "playlist-length", 15u, "max-files", 18u,
                  "send-keyframe-requests", FALSE, NULL);
     conversion.video = gst_parse_bin_from_description(
-        "queue ! capsfilter name=video_type ! identity name=video_pace ts-offset=-4000000000", TRUE, NULL);
+        "queue name=video_queue ! capsfilter name=video_type ! identity name=video_pace ts-offset=-4000000000", TRUE, NULL);
+    GstElement *queue = gst_bin_get_by_name(GST_BIN(conversion.video), "video_queue");
+    g_signal_connect(queue, "overrun", G_CALLBACK(fill_audio), &conversion);
+    GstPad *taken = gst_element_get_static_pad(queue, "src");
+    gst_pad_add_probe(taken, GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
+                      follow_taken_video, &conversion, NULL);
+    gst_object_unref(taken);
+    gst_object_unref(queue);
     gst_bin_add_many(GST_BIN(conversion.pipeline), source, demux, conversion.video, conversion.sink, NULL);
     g_signal_connect(demux, "pad-added", G_CALLBACK(add_stream), &conversion);
     g_signal_connect(demux, "no-more-pads", G_CALLBACK(check_tracks), &conversion);
@@ -327,11 +650,9 @@ static gint convert(const gchar *uri, gint64 start_ms, guint64 audio) {
         !gst_element_link_pads(conversion.video, "src", conversion.sink, "video"))
         goto done;
     gst_element_set_state(conversion.pipeline, GST_STATE_PAUSED);
-    GstStateChangeReturn preroll = gst_element_get_state(conversion.pipeline, NULL, NULL, 35 * GST_SECOND);
-    if (preroll != GST_STATE_CHANGE_SUCCESS) {
-        g_printerr("could not preroll the source (%d)\n", preroll);
+    result = wait_for(bus, start_ms > 0 ? GST_MESSAGE_APPLICATION : GST_MESSAGE_ASYNC_DONE, 35 * GST_SECOND);
+    if (result != 0)
         goto done;
-    }
     gint64 duration = -1;
     gst_element_query_duration(conversion.pipeline, GST_FORMAT_TIME, &duration);
     if (start_ms > 0) {
@@ -345,10 +666,16 @@ static gint convert(const gchar *uri, gint64 start_ms, guint64 audio) {
         conversion.target_segment = FALSE;
         conversion.first_video = GST_CLOCK_TIME_NONE;
         g_mutex_unlock(&conversion.lock);
-        if (!gst_element_send_event(conversion.pipeline, seek)) {
+        // Not to the pipeline, which would pass it up from a sink that has
+        // nothing yet.
+        if (!gst_element_send_event(demux, seek)) {
             result = 4;
             goto done;
         }
+        // The target may still have to download; the daemon limits that wait.
+        result = wait_for(bus, GST_MESSAGE_ASYNC_DONE, GST_CLOCK_TIME_NONE);
+        if (result != 0)
+            goto done;
     }
     // A clock-synchronized identity acts as a live element at preroll.
     // Instead turn pacing on only after demux and the initial seek are ready.
@@ -388,6 +715,7 @@ done:
     gst_object_unref(bus);
     gst_object_unref(clock);
     gst_object_unref(conversion.pipeline);
+    if (conversion.audio_input) gst_object_unref(conversion.audio_input);
     if (conversion.fallback_audio) gst_object_unref(conversion.fallback_audio);
     g_mutex_clear(&conversion.lock);
     return result;

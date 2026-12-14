@@ -16,6 +16,7 @@
 *.keystore binary
 *.apk binary
 *.torrent binary
+*.mkv binary
 # Fuzz seeds are raw inputs (HTTP ranges with CR LF, container headers).
 fuzz/seeds/** binary
 fuzz/seeds/*.py text eol=lf

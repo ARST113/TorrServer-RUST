@@ -59,6 +59,14 @@ date when cutting the release.
 - **Peers stay connected after joining a Wi-Fi network without IPv6.** macOS
   could briefly report a link-local IPv6 address there, which seedpipe took for
   a network change and dropped every peer, several times in a row.
+- **Seeking during desktop HLS playback.** A seek, a resume or a change of
+  audio track could fail or never start playing, most often in small films
+  with a low frame rate.
+- **Desktop HLS playback of films whose sound does not match the picture.**
+  Films whose audio starts late, has a hole or ends early never started or
+  stopped part-way, as did films whose audio runs on after the video, and
+  those with 2.1 or 7.1 AAC sound. Missing sound is now played as silence,
+  and 2.1 and 7.1 AAC as stereo.
 
 ## [1.0.1] - 2026-12-13
 

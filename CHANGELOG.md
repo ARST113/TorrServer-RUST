@@ -14,6 +14,21 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Changed
+
+- **DLNA for smart TVs is in every release build.** `serve --dlna` (or
+  `"dlna": true` in the config file) now works in the release archives,
+  Homebrew, Scoop and the Docker image (there with host networking), not only
+  in the TV app and builds from source. It stays off until you turn it on: it
+  has no password and shows the library and **Continue watching** to every
+  device on the network.
+
+### Fixed
+
+- **Windows: incoming peers with an automatic port.** When Windows reserved the
+  UDP side of the port picked, as it does for Hyper-V, WSL and Docker, seedpipe
+  gave up and only made outgoing connections. It now picks another port.
+
 ## [1.0.1] - 2026-12-13
 
 ### Fixed

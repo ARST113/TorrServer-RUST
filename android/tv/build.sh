@@ -139,7 +139,8 @@ for abi in "${abis[@]}"; do
     arm64-v8a) target=aarch64-linux-android ;;
     *) echo "Unsupported ABI: $abi" >&2; exit 2 ;;
   esac
-  bash .github/scripts/build-android.sh "$target" --lib --features persist,web-ui,lampa,dlna
+  # The default features, as in every other release build.
+  bash .github/scripts/build-android.sh "$target" --lib
   library="lib/$abi/libseedpipe.so"
   mkdir -p "$work/lib/$abi"
   cp "$target_dir/$target/release/libseedpipe.so" "$work/$library"

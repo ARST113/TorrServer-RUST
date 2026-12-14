@@ -130,7 +130,7 @@ seedpipe is young: the first release was in December 2026, and it has one develo
 
 To play MKV files in a desktop browser, install `seedpipe-hls` instead of `seedpipe` (same commands, other package name); see [Desktop browser playback with HLS](docs/install.md#desktop-browser-playback-with-hls). To run seedpipe in the background, `seedpipe service install -- --web-ui` sets up a systemd user unit or a launchd agent.
 
-[Install](docs/install.md) covers all of these in full, with building from source and the optional build features (SOCKS5 proxy, protocol encryption, an IP blocklist, mDNS, DLNA on desktop).
+[Install](docs/install.md) covers all of these in full, with building from source and the optional build features (SOCKS5 proxy, protocol encryption, an IP blocklist, mDNS).
 
 ## Run the daemon
 
@@ -187,7 +187,7 @@ plain HTTP.
 - seedpipe has its own REST API and does not speak TorrServer's, so apps that call TorrServer directly do not work with it. Lampa works with seedpipe through the [Lampa plugin](docs/lampa.md) that seedpipe serves itself.
 - The HTTP port is 7373 on desktop and in the TV app (the TV app moves to the first free port from 7374 to 7380 if 7373 is taken; its **Phone** screen shows the address), not TorrServer's 8090.
 - The cache is RAM only, by design: there is no disk cache, FUSE or WebDAV, and no built-in search (Lampa's parsers, Jackett or Prowlarr find torrents).
-- DLNA is there but off by default: the **DLNA for smart TVs** switch in the TV app, or `serve --dlna` in a build with the `dlna` feature.
+- DLNA is there but off by default: the **DLNA for smart TVs** switch in the TV app, or `serve --dlna` on the command line.
 - [seedpipe vs TorrServer](docs/vs-torrserver.md) has the benchmark and a feature-by-feature table.
 
 ## How it works
@@ -244,7 +244,7 @@ Lists page with stable cursors, `.torrent` URLs from indexers such as Jackett an
 |---|---|
 | `stream` | Serve one torrent over HTTP for a player, then stop |
 | `play` | Add if needed, pick the file, resume and start the player |
-| `serve` | Run the daemon: library, REST API, playback, metrics, the web console and (in `dlna` builds) DLNA |
+| `serve` | Run the daemon: library, REST API, playback, metrics, the web console and, with `--dlna`, DLNA for smart TVs |
 | `add`, `edit`, `rm`, `ls` | Manage the library |
 | `files`, `resume`, `info` | List files with resume marks, Continue watching, a torrent's contents |
 | `playback` | Print a signed playback link or playlist |

@@ -202,7 +202,7 @@ seedpipe is pure Rust plus two C crypto libraries (ring and aws-lc), so it build
 
 ## Build features
 
-The command-line release binaries, Homebrew and the Docker image are built with the default features; the TV APK is built with `persist`, `web-ui`, `lampa` and `dlna`. The others need a build from source.
+Every release build has the default features: the archives for all platforms, Homebrew, Scoop, the Docker image and the engine in the TV APK. The others need a build from source.
 
 | Cargo feature | Default | Adds |
 |---|---|---|
@@ -210,11 +210,17 @@ The command-line release binaries, Homebrew and the Docker image are built with 
 | `web-ui` | on | The web console at `/ui`, and phone pairing by QR code |
 | `api-docs` | on | The interactive API reference at `/api/docs` |
 | `lampa` | on | The Lampa plugin at `/seedpipe.js` |
+| `dlna` | on | `serve --dlna`: a read-only DLNA media server for smart TVs, Kodi and VLC on the LAN (off until you pass it) |
 | `proxy` | off | `--proxy socks5://…`, `--bind-interface`, `--bind-address` |
 | `mse` | off | BitTorrent protocol encryption, `--encryption` |
 | `blocklist` | off | An IP blocklist for peers, `--blocklist` |
 | `mdns` | off | `serve --mdns` advertises the daemon as `HOST.local` (Unix only) |
-| `dlna` | off | `serve --dlna`: a read-only DLNA media server for smart TVs, Kodi and VLC on the LAN |
+
+A few things depend on the platform rather than on the build:
+
+- **Desktop HLS** (`--web-hls`) is not on Android. The prebuilt worker comes in the `-hls` packages only (macOS, Linux x86_64 and aarch64, Windows); elsewhere, [build it yourself](../packaging/hls/README.md).
+- **`seedpipe service`** supports Linux (systemd) and macOS (launchd).
+- **Keeping the computer awake** while streaming works on macOS and Windows.
 
 ```bash
 cargo build --locked --release -p seedpipe --features proxy,mse,blocklist

@@ -173,8 +173,8 @@ image: licenses ## OCI image from a static musl build (IMAGE, IMAGE_ARCH)
 # --- Android ---------------------------------------------------------------
 
 android-lib: ## Android .so for aarch64 and armv7 (what the APK packs)
-	bash .github/scripts/build-android.sh aarch64-linux-android --lib --features persist,web-ui,lampa,dlna
-	bash .github/scripts/build-android.sh armv7-linux-androideabi --lib --features persist,web-ui,lampa,dlna
+	bash .github/scripts/build-android.sh aarch64-linux-android --lib
+	bash .github/scripts/build-android.sh armv7-linux-androideabi --lib
 
 android-cli: ## Android command-line executable for aarch64
 	bash .github/scripts/build-android.sh aarch64-linux-android

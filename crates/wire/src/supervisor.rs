@@ -14,7 +14,10 @@ use tokio::{
 
 use librqbit_dualstack_sockets::BindDevice;
 
-use crate::{BoxConn, ConnectFuture, Transport, UtpTransport, net::PeerTcpListener};
+use crate::{
+    BoxConn, ConnectFuture, Transport, UtpTransport,
+    net::{PeerTcpListener, bind_udp},
+};
 
 const RETRY_MIN: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(5);
@@ -43,38 +46,25 @@ pub struct SocketSupervisor {
 impl SocketSupervisor {
     /// Bind TCP and uTP on the same port. On `[::]` both take IPv6 and IPv4
     /// peers (see [`PeerTcpListener`]). With port 0, retry when the IPv6 or UDP
-    /// side of the port picked is already taken.
+    /// side of the port picked is taken or refused.
     pub async fn bind(addr: SocketAddr) -> io::Result<Self> {
         Self::bind_on(addr, None).await
     }
 
     /// As [`bind`](Self::bind), accepting only through `device` (rebinds too).
     pub async fn bind_on(addr: SocketAddr, device: Option<BindDevice>) -> io::Result<Self> {
-        let mut attempt = 0;
-        let (tcp, addr, utp) = loop {
-            attempt += 1;
-            let retry = |error: &io::Error| {
-                addr.port() == 0
-                    && attempt < EPHEMERAL_BIND_ATTEMPTS
-                    && error.kind() == io::ErrorKind::AddrInUse
-            };
-            let tcp = match PeerTcpListener::bind(addr, device.as_ref()) {
-                Ok(tcp) => tcp,
-                Err(error) if retry(&error) => {
-                    tracing::debug!(%addr, %error, "IPv6 port taken, retrying another port");
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
-            let bound = tcp.local_addr();
-            match UtpTransport::bind_on(bound, device.as_ref()).await {
-                Ok(utp) => break (tcp, bound, utp),
-                Err(error) if retry(&error) => {
-                    tracing::debug!(%bound, %error, "UDP port taken, retrying another port");
-                }
-                Err(error) => return Err(error),
-            }
-        };
+        let device_ref = device.as_ref();
+        let (tcp, addr, utp) = bind_pair(
+            addr,
+            |addr| {
+                let tcp = PeerTcpListener::bind(addr, device_ref)?;
+                let bound = tcp.local_addr();
+                Ok((tcp, bound))
+            },
+            |addr| UtpTransport::bind_on(addr, device_ref),
+            || Ok(bind_udp(addr, device_ref)?.bind_addr().port()),
+        )
+        .await?;
         tracing::debug!(%addr, ipv6 = tcp.accepts_ipv6(), "listening for peers");
         let utp = Arc::new(utp);
         let (listeners, current) = watch::channel(Some(Arc::downgrade(&utp)));
@@ -106,6 +96,53 @@ impl SocketSupervisor {
 
     pub async fn accept(&mut self) -> Option<InboundConnection> {
         self.inbound.recv().await
+    }
+}
+
+/// Bind `tcp`, then `utp` on the port it got. A fixed port gets one attempt.
+/// With port 0, another port is tried while the one picked is in use, or
+/// refused: Windows reserves port ranges for TCP and UDP apart (Hyper-V, WSL
+/// and Docker do), and binding inside one fails with `PermissionDenied`. The
+/// system may pick the next TCP port from the same UDP range, so after a
+/// refusal `udp_port` names one that UDP can have.
+async fn bind_pair<T, U, F: Future<Output = io::Result<U>>>(
+    addr: SocketAddr,
+    tcp: impl Fn(SocketAddr) -> io::Result<(T, SocketAddr)>,
+    utp: impl Fn(SocketAddr) -> F,
+    udp_port: impl Fn() -> io::Result<u16>,
+) -> io::Result<(T, SocketAddr, U)> {
+    use io::ErrorKind::{AddrInUse, PermissionDenied};
+    let mut wanted = addr;
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let retry = |error: &io::Error| {
+            addr.port() == 0
+                && attempt < EPHEMERAL_BIND_ATTEMPTS
+                && matches!(error.kind(), AddrInUse | PermissionDenied)
+        };
+        let (listener, bound) = match tcp(wanted) {
+            Ok(listener) => listener,
+            Err(error) if retry(&error) => {
+                tracing::debug!(%wanted, %error, "TCP port unavailable, retrying another port");
+                wanted = addr;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        match utp(bound).await {
+            Ok(utp) => return Ok((listener, bound, utp)),
+            Err(error) if retry(&error) => {
+                tracing::debug!(%bound, %error, "UDP port unavailable, retrying another port");
+                wanted = addr;
+                if error.kind() == PermissionDenied
+                    && let Ok(port) = udp_port()
+                {
+                    wanted.set_port(port);
+                }
+            }
+            Err(error) => return Err(error),
+        }
     }
 }
 
@@ -259,10 +296,52 @@ pub(crate) fn transient(error: &io::Error) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
+
+    /// Windows may hand out TCP ports inside a range it reserves for UDP, one
+    /// after another: the port UDP can have is used instead.
+    #[tokio::test]
+    async fn an_automatic_port_avoids_a_reserved_udp_range() {
+        let next = AtomicUsize::new(50_000);
+        let tcp = |mut addr: SocketAddr| {
+            if addr.port() == 0 {
+                addr.set_port(next.fetch_add(1, Ordering::Relaxed) as u16);
+            }
+            Ok(((), addr))
+        };
+        let utp = |addr: SocketAddr| async move {
+            match addr.port() {
+                50_000..50_100 => Err(io::ErrorKind::PermissionDenied.into()),
+                _ => Ok(()),
+            }
+        };
+        let any = ([0, 0, 0, 0], 0).into();
+        let (_, bound, _) = bind_pair(any, tcp, utp, || Ok(60_000)).await.unwrap();
+        assert_eq!(bound.port(), 60_000);
+        assert_eq!(next.load(Ordering::Relaxed), 50_001, "one refused port");
+    }
+
+    /// A fixed port is tried once, and a system that refuses every port is not
+    /// asked for ever.
+    #[tokio::test]
+    async fn refused_ports_end_in_the_error() {
+        for (port, attempts) in [(6881, 1), (0, EPHEMERAL_BIND_ATTEMPTS)] {
+            let tried = AtomicUsize::new(0);
+            let tcp = |addr| {
+                tried.fetch_add(1, Ordering::Relaxed);
+                Ok(((), addr))
+            };
+            let utp = |_| async { Err::<(), _>(io::ErrorKind::PermissionDenied.into()) };
+            let addr = ([0, 0, 0, 0], port).into();
+            let error = bind_pair(addr, tcp, utp, || Ok(60_000)).await.unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+            assert_eq!(tried.load(Ordering::Relaxed), attempts);
+        }
+    }
 
     struct FailingListener(AtomicUsize);
 

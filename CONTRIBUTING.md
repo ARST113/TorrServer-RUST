@@ -39,9 +39,9 @@ builds the OCI image for this machine's architecture (it needs Docker, zig
 and cargo-zigbuild; see [docs/guide.md](docs/guide.md#docker)). Put your TV's
 adb address in `.local.mk` (`TV_ADDR = 192.168.1.50:5555`).
 
-The default build has the `persist`, `web-ui`, `api-docs` and `lampa`
-features; `proxy`, `mse`, `blocklist`, `dlna` and `mdns` are opt-in
-(`cargo build --release -p seedpipe --features dlna`), and `--all-features`
+The default build has the `persist`, `web-ui`, `api-docs`, `lampa` and `dlna`
+features; `proxy`, `mse`, `blocklist` and `mdns` are opt-in
+(`cargo build --release -p seedpipe --features mdns`), and `--all-features`
 in the clippy and test commands covers them.
 
 ```bash

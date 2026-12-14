@@ -21,9 +21,9 @@ services:
       # (default 80). `seedpipe serve --help` lists the other variables.
       # SEEDPIPE_CACHE: 128MiB
       # SEEDPIPE_PEERS: "60"
-    # The image is built without the `dlna` feature, so it has no --dlna; a
-    # DLNA build in a container also needs `network_mode: host` (Linux only)
-    # for discovery. See docs/guide.md, "DLNA for smart TVs".
+    # For smart TVs over DLNA, add "--dlna" to the command and replace `ports`
+    # with `network_mode: host` (Linux only), which its multicast discovery
+    # needs. See docs/guide.md, "DLNA for smart TVs".
     ports:
       - "7373:7373"       # HTTP: API, playback links, web console, /metrics
       - "6881:6881"       # BitTorrent peers (TCP)

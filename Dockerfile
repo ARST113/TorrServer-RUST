@@ -9,7 +9,8 @@
 #   data/  (an empty directory)
 #   LICENSE  NOTICE  (from the repository)  THIRD-PARTY-LICENSES.txt
 # for linux/amd64, linux/arm64 and linux/arm/v7 (see docs/release.md). The
-# binaries are default-feature release builds: no --dlna.
+# binaries are default-feature release builds. `serve --dlna` also needs
+# `docker run --network host` (Linux only) for its multicast discovery.
 #
 # Management from outside the container is network control, so the daemon
 # refuses to start without a token:

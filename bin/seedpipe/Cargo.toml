@@ -33,7 +33,7 @@ terminal_size = "0.4.4"
 qrcodegen = { version = "1.8.0", optional = true }
 
 [features]
-default = ["persist", "web-ui", "api-docs", "lampa"]
+default = ["persist", "web-ui", "api-docs", "lampa", "dlna"]
 # Torrents added to `serve` survive restarts (DESIGN §11.1).
 persist = ["dep:seedpipe-persist-redb"]
 web-ui = ["seedpipe-httpd/web-ui", "dep:qrcodegen"]
@@ -48,7 +48,8 @@ proxy = ["seedpipe-engine/proxy", "dep:seedpipe-wire"]
 mse = ["seedpipe-engine/mse"]
 # An IP blocklist for peer connections: --blocklist.
 blocklist = ["seedpipe-engine/blocklist"]
-# `serve --dlna`: a read-only DLNA / UPnP AV media server for smart TVs.
+# `serve --dlna`: a read-only DLNA / UPnP AV media server for smart TVs. In the
+# default build, but nothing is served or announced without the flag.
 dlna = ["seedpipe-httpd/dlna", "rustix/system"]
 # `serve --mdns`: a minimal multicast DNS responder (Unix only; DESIGN §11).
 mdns = ["rustix/net", "rustix/system"]

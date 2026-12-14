@@ -898,7 +898,7 @@ fn peers_that_failed_wait_behind_untried_ones() {
 #[tokio::test]
 async fn resolve_keeps_the_addresses_that_answered() {
     use seedpipe_discovery::{MetadataProgress, resolve_metadata_with_progress};
-    use seedpipe_wire::{Dialer, TcpTransport};
+    use seedpipe_wire::{Dialer, Encryption, TcpTransport};
     // Accepts and hangs up: reachable, but no metadata.
     let listener = tokio::net::TcpListener::bind(peer(0)).await.unwrap();
     let answering = listener.local_addr().unwrap();
@@ -909,24 +909,31 @@ async fn resolve_keeps_the_addresses_that_answered() {
     });
     let sources: Vec<Arc<dyn PeerSource>> =
         vec![Arc::new(ManualSource::new(vec![peer(1), answering]))];
-    let dialer = Dialer::desktop(Arc::new(TcpTransport), None);
-    let progress = MetadataProgress::default();
-    let result = resolve_metadata_with_progress(
-        Id20::new([5; 20]),
-        SourceCtx {
-            peer_id: Id20::new([6; 20]),
-            port: 6881,
-            stats: None,
-        },
-        &sources,
-        &dialer,
-        Duration::from_secs(10),
-        &progress,
-    )
-    .await;
-    assert!(result.is_err());
-    assert_eq!(progress.take_reached(), vec![answering]);
-    assert!(progress.take_reached().is_empty(), "taken once");
+    // A peer that refuses the encryption we require did not answer.
+    for (encryption, kept) in [
+        (Encryption::Off, vec![answering]),
+        (Encryption::Require, vec![]),
+    ] {
+        let dialer = Dialer::desktop(Arc::new(TcpTransport), None).with_encryption(encryption);
+        let progress = MetadataProgress::default();
+        let result = resolve_metadata_with_progress(
+            Id20::new([5; 20]),
+            SourceCtx {
+                peer_id: Id20::new([6; 20]),
+                port: 6881,
+                stats: None,
+            },
+            &sources,
+            &dialer,
+            Duration::from_secs(10),
+            &progress,
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(progress.connected() as usize, kept.len());
+        assert_eq!(progress.take_reached(), kept);
+        assert!(progress.take_reached().is_empty(), "taken once");
+    }
 }
 
 #[tokio::test]

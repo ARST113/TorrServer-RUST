@@ -77,8 +77,8 @@ use seedpipe_sched::SchedConfig;
 use seedpipe_store::{PoolConfig, SlabPool, TorrentShared};
 use seedpipe_types::{Clock, FileIdx, ReaderId, Tick};
 use seedpipe_wire::{
-    Capabilities, Dialer, Handshake, Patience, PeerConnection, Role, SocketSupervisor,
-    TcpTransport, Transport, TransportKind,
+    Capabilities, DialError, DialStep, Dialer, Handshake, Patience, PeerConnection,
+    SocketSupervisor, TcpTransport, Transport, TransportKind, WireError,
 };
 pub use seedpipe_wire::{Encryption, Id20};
 use tokio::{
@@ -2641,47 +2641,21 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
                 Patience::Full
             };
             let dialer = c.dialer.clone();
-            let info_hash = c.info_hash;
             let engine_totals = c.counters.engine.clone();
             let tx = c.tx.clone();
             let phase = phase.clone();
             let done_tx = done_tx.clone();
             tokio::spawn(async move {
-                let attempt = async {
-                    let (conn, encrypted) = dialer
-                        .connect_peer_with(addr, info_hash, patience)
-                        .await
-                        .map_err(|e| match e.kind() {
-                            std::io::ErrorKind::TimedOut if patience == Patience::Probe => {
-                                "probe timeout"
-                            }
-                            std::io::ErrorKind::TimedOut => "connect timeout",
-                            std::io::ErrorKind::ConnectionRefused => "refused",
-                            std::io::ErrorKind::ConnectionReset => "reset",
-                            std::io::ErrorKind::HostUnreachable
-                            | std::io::ErrorKind::NetworkUnreachable => "unreachable",
-                            _ => "connect other",
-                        })?;
-                    if encrypted {
-                        engine_totals.encrypted_peers.inc(crate::metrics::OUTBOUND);
-                    }
-                    PeerConnection::open(conn, &local, Role::Outbound)
-                        .await
-                        .map_err(|e| match e {
-                            seedpipe_wire::WireError::HandshakeTimeout => "handshake timeout",
-                            seedpipe_wire::WireError::InfoHashMismatch => "info hash",
-                            seedpipe_wire::WireError::SelfConnection => "self",
-                            seedpipe_wire::WireError::Io(e)
-                                if e.kind() == std::io::ErrorKind::UnexpectedEof =>
-                            {
-                                "handshake eof"
-                            }
-                            seedpipe_wire::WireError::Io(_) => "handshake io",
-                            _ => "handshake other",
-                        })
-                };
                 let connect = async {
-                    let conn = attempt.await?;
+                    let step = |step| {
+                        if step == DialStep::Encrypted {
+                            engine_totals.encrypted_peers.inc(crate::metrics::OUTBOUND);
+                        }
+                    };
+                    let conn = dialer
+                        .open_peer(addr, &local, patience, &step)
+                        .await
+                        .map_err(|e| dial_error(&e, patience))?;
                     tx.send(ActorMsg::NewPeer {
                         conn,
                         addr,
@@ -2703,6 +2677,29 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
 /// Why a dial counts as failed although it connected: the torrent closed the
 /// connection (full, asleep, shutting down) before the dial reported done.
 const CLOSED_EARLY: &str = "closed early";
+
+/// The failure reason [`connect`] logs and counts for a dial.
+fn dial_error(error: &DialError, patience: Patience) -> &'static str {
+    use std::io::ErrorKind;
+    match error {
+        DialError::Connect(e) => match e.kind() {
+            ErrorKind::TimedOut if patience == Patience::Probe => "probe timeout",
+            ErrorKind::TimedOut => "connect timeout",
+            ErrorKind::ConnectionRefused => "refused",
+            ErrorKind::ConnectionReset => "reset",
+            ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable => "unreachable",
+            _ => "connect other",
+        },
+        DialError::Handshake(e) => match e {
+            WireError::HandshakeTimeout => "handshake timeout",
+            WireError::InfoHashMismatch => "info hash",
+            WireError::SelfConnection => "self",
+            WireError::Io(e) if e.kind() == ErrorKind::UnexpectedEof => "handshake eof",
+            WireError::Io(_) => "handshake io",
+            _ => "handshake other",
+        },
+    }
+}
 
 /// The metric outcome of a dial failure reason from [`connect`].
 fn dial_result(why: &str) -> DialResult {

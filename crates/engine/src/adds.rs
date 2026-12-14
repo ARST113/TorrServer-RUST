@@ -99,7 +99,7 @@ pub struct AddJob {
     pub peers_found: u32,
     /// Peers the metadata lookup connected to (PEX-learned ones included).
     pub peers_connected: u32,
-    /// The latest peer the lookup could not reach, and why.
+    /// The latest peer the lookup could not connect to or handshake with, and why.
     pub last_error: Option<String>,
     /// Why it failed; `None` while it runs.
     pub error: Option<String>,

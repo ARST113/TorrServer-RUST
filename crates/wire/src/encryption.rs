@@ -13,7 +13,7 @@ use std::{io, net::SocketAddr};
 
 use librqbit_core::Id20;
 
-use crate::{BoxConn, Dialer};
+use crate::{BoxConn, Dialer, Handshake, Patience, PeerConnection, Role, WireError};
 
 /// How peer connections use MSE/PE.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,54 +43,79 @@ const INITIATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
 #[cfg(feature = "mse")]
 const RESPOND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
-impl Dialer {
-    /// Connect to `addr` for the torrent `info_hash`, encrypted as
-    /// [`Dialer::with_encryption`] says. The flag is true when the connection
-    /// is encrypted.
-    pub async fn connect_peer(
-        &self,
-        addr: SocketAddr,
-        info_hash: Id20,
-    ) -> io::Result<(BoxConn, bool)> {
-        self.connect_peer_with(addr, info_hash, crate::Patience::Full)
-            .await
-    }
+/// Why [`Dialer::open_peer`] failed.
+#[derive(Debug, thiserror::Error)]
+pub enum DialError {
+    /// No usable connection: nothing answered, or encryption was refused.
+    #[error(transparent)]
+    Connect(io::Error),
+    /// The peer connected, but not the BitTorrent handshake.
+    #[error(transparent)]
+    Handshake(WireError),
+}
 
-    /// [`Dialer::connect_peer`], waiting for the first connection as `patience`
-    /// says. A plaintext redial after a refused MSE exchange waits in full: the
-    /// address has just answered.
-    pub async fn connect_peer_with(
+/// How far a dial got, as [`Dialer::open_peer`] reports it. A dial that redials
+/// reports a step again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DialStep {
+    /// The address accepted a connection.
+    Connected,
+    /// The MSE exchange is done.
+    Encrypted,
+}
+
+impl Dialer {
+    /// Connect to `addr` and handshake as `local`, encrypted as
+    /// [`Dialer::with_encryption`] says, waiting for the first connection as
+    /// `patience` says. `step` hears how far the dial got.
+    ///
+    /// Our handshake travels inside the MSE exchange (see [`crate::mse`]). A
+    /// plaintext redial after a refused exchange waits in full: the address has
+    /// just answered.
+    pub async fn open_peer(
         &self,
         addr: SocketAddr,
-        info_hash: Id20,
-        patience: crate::Patience,
-    ) -> io::Result<(BoxConn, bool)> {
+        local: &Handshake,
+        patience: Patience,
+        step: &(dyn Fn(DialStep) + Sync),
+    ) -> Result<PeerConnection<BoxConn>, DialError> {
         #[cfg(feature = "mse")]
         if self.encryption != Encryption::Off {
-            let io = self.connect_with(addr, patience).await?;
-            let exchange =
-                tokio::time::timeout(INITIATE_TIMEOUT, crate::mse::initiate(io, &info_hash));
-            let error = match exchange.await {
-                Ok(Ok(stream)) => return Ok((Box::new(stream), true)),
+            let io = self.connect_with(addr, patience).await;
+            let io = io.map_err(DialError::Connect)?;
+            step(DialStep::Connected);
+            let payload = local.encode();
+            let exchange = crate::mse::initiate(io, &local.info_hash, &payload);
+            let error = match tokio::time::timeout(INITIATE_TIMEOUT, exchange).await {
+                Ok(Ok(stream)) => {
+                    step(DialStep::Encrypted);
+                    return PeerConnection::open_sent(Box::new(stream) as BoxConn, local)
+                        .await
+                        .map_err(DialError::Handshake);
+                }
                 Ok(Err(error)) => error,
                 Err(_) => io::Error::new(io::ErrorKind::TimedOut, "MSE exchange timed out"),
             };
             if self.encryption == Encryption::Require {
-                return Err(error);
+                return Err(DialError::Connect(error));
             }
             tracing::trace!(%addr, %error, "MSE refused; redialling in plaintext");
         }
-        let _ = info_hash;
         if self.encryption == Encryption::Require && !Encryption::SUPPORTED {
-            return Err(unsupported());
+            return Err(DialError::Connect(unsupported()));
         }
         #[cfg(feature = "mse")]
         let patience = if self.encryption == Encryption::Off {
             patience
         } else {
-            crate::Patience::Full
+            Patience::Full
         };
-        Ok((self.connect_with(addr, patience).await?, false))
+        let io = self.connect_with(addr, patience).await;
+        let io = io.map_err(DialError::Connect)?;
+        step(DialStep::Connected);
+        PeerConnection::open(io, local, Role::Outbound)
+            .await
+            .map_err(DialError::Handshake)
     }
 }
 

@@ -85,12 +85,31 @@ pub enum Role {
 
 /// The entire exchange has one deadline. Owning `io` makes a failed exchange terminal.
 pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
-    mut io: S,
+    io: S,
     local: &Handshake,
     role: Role,
 ) -> Result<(S, Handshake), WireError> {
+    exchange(io, local, Some(role)).await
+}
+
+/// The outbound [`handshake`] when ours went out already, as the initial payload
+/// of an MSE exchange.
+#[cfg(feature = "mse")]
+pub(crate) async fn handshake_sent<S: AsyncRead + AsyncWrite + Unpin>(
+    io: S,
+    local: &Handshake,
+) -> Result<(S, Handshake), WireError> {
+    exchange(io, local, None).await
+}
+
+/// `send` says when ours goes out: first (outbound), last (inbound) or not at all.
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
+    mut io: S,
+    local: &Handshake,
+    send: Option<Role>,
+) -> Result<(S, Handshake), WireError> {
     let remote = timeout(HANDSHAKE_TIMEOUT, async {
-        if role == Role::Outbound {
+        if send == Some(Role::Outbound) {
             io.write_all(&local.encode()).await?;
             io.flush().await?;
         }
@@ -103,7 +122,7 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
         if remote.peer_id == local.peer_id {
             return Err(WireError::SelfConnection);
         }
-        if role == Role::Inbound {
+        if send == Some(Role::Inbound) {
             io.write_all(&local.encode()).await?;
             io.flush().await?;
         }

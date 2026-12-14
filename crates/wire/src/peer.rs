@@ -112,19 +112,15 @@ pub struct PeerConnection<S> {
 impl<S: AsyncRead + AsyncWrite + Unpin> PeerConnection<S> {
     pub async fn open(io: S, local: &Handshake, role: Role) -> Result<Self, WireError> {
         let (io, remote) = handshake(io, local, role).await?;
-        Ok(Self {
-            input: FrameReader::new(io),
-            remote,
-            inbound: Inbound {
-                negotiated: local.capabilities.negotiate(remote.capabilities),
-                extensions: PeerExtendedMessageIds::default(),
-                metadata_size: None,
-                reqq: None,
-                port: None,
-                unsolicited_pieces: 0,
-            },
-            write_failed: false,
-        })
+        Ok(Self::new(io, local, remote))
+    }
+
+    /// [`PeerConnection::open`] on an outbound connection that has carried our
+    /// handshake already.
+    #[cfg(feature = "mse")]
+    pub(crate) async fn open_sent(io: S, local: &Handshake) -> Result<Self, WireError> {
+        let (io, remote) = crate::handshake::handshake_sent(io, local).await?;
+        Ok(Self::new(io, local, remote))
     }
 
     /// Accept an inbound connection for whichever torrent `lookup` knows (by the
@@ -134,7 +130,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> PeerConnection<S> {
         lookup: impl FnOnce(crate::Id20) -> Option<Handshake>,
     ) -> Result<Self, WireError> {
         let (io, remote, local) = crate::handshake::handshake_inbound(io, lookup).await?;
-        Ok(Self {
+        Ok(Self::new(io, &local, remote))
+    }
+
+    fn new(io: S, local: &Handshake, remote: Handshake) -> Self {
+        Self {
             input: FrameReader::new(io),
             remote,
             inbound: Inbound {
@@ -146,7 +146,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> PeerConnection<S> {
                 unsolicited_pieces: 0,
             },
             write_failed: false,
-        })
+        }
     }
 
     pub fn remote(&self) -> Handshake {

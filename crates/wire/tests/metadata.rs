@@ -356,3 +356,26 @@ fn queued_requests_do_not_evict_the_solo_suspect() {
         }
     }
 }
+
+/// With every session busy, the source is still polled: its dials only run then.
+#[tokio::test(start_paused = true)]
+async fn the_source_runs_on_while_every_session_is_busy() {
+    use futures::StreamExt;
+    let taken = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = taken.clone();
+    let mut silent = Vec::new();
+    let peers = futures::stream::iter(0..6).map(move |_| {
+        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (ours, theirs) = tokio::io::duplex(1024);
+        silent.push(theirs);
+        Box::new(ours) as seedpipe_wire::BoxConn
+    });
+    let local = Handshake::new(
+        Id20::new([1; 20]),
+        Id20::new([2; 20]),
+        Capabilities::default(),
+    );
+    let fetch = seedpipe_wire::fetch_metadata_from(local, peers, Duration::from_secs(1));
+    assert!(fetch.await.is_err());
+    assert_eq!(taken.load(std::sync::atomic::Ordering::Relaxed), 6);
+}

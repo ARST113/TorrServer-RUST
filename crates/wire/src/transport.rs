@@ -121,7 +121,7 @@ pub struct Dialer {
     tcp: Arc<dyn Transport>,
     utp: Option<Arc<dyn Transport>>,
     pending: Semaphore,
-    /// Applied by [`Dialer::connect_peer`].
+    /// Applied by [`Dialer::open_peer`].
     pub(crate) encryption: crate::Encryption,
 }
 
@@ -144,7 +144,7 @@ impl Dialer {
         }
     }
 
-    /// Encrypt peer connections made with [`Dialer::connect_peer`] as
+    /// Encrypt peer connections made with [`Dialer::open_peer`] as
     /// `encryption` says (needs the `mse` feature).
     pub fn with_encryption(mut self, encryption: crate::Encryption) -> Self {
         self.encryption = encryption;

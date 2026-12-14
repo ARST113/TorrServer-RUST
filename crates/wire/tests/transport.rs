@@ -162,7 +162,13 @@ async fn required_encryption_never_falls_back_to_plaintext() {
             drop(stream);
         }
     });
-    assert!(dialer.connect_peer(addr, Id20::new([3; 20])).await.is_err());
+    let local = Handshake::new(
+        Id20::new([3; 20]),
+        Id20::new([1; 20]),
+        Capabilities::default(),
+    );
+    let opened = dialer.open_peer(addr, &local, seedpipe_wire::Patience::Full, &|_| {});
+    assert!(opened.await.is_err());
     plain_peer.abort();
 
     let (mut theirs, ours) = tokio::io::duplex(256);
@@ -236,5 +242,50 @@ async fn a_refused_tcp_waits_only_for_utp_s_single_syn() {
     assert!(
         (Duration::from_millis(1500)..Duration::from_millis(1510)).contains(&probe),
         "{probe:?}"
+    );
+}
+
+/// The outbound BitTorrent handshake travels inside the MSE exchange: the peer
+/// has all of it before it sends anything that depends on it.
+#[cfg(feature = "mse")]
+#[tokio::test]
+async fn an_encrypted_dial_sends_its_handshake_inside_the_exchange() {
+    use seedpipe_wire::{DialStep, Encryption, Patience, PeerConnection, mse};
+    let listener = tokio::net::TcpListener::bind(loopback()).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let info = Id20::new([5; 20]);
+    let local = Handshake::new(info, Id20::new([1; 20]), Capabilities::default());
+    let remote = Handshake::new(info, Id20::new([2; 20]), Capabilities::default());
+    let peer = tokio::spawn(async move {
+        let (mut io, _) = listener.accept().await.unwrap();
+        let mut first = vec![0; 20];
+        io.read_exact(&mut first).await.unwrap();
+        let (mut io, _) = mse::respond(io, first, |_| Some(info), false)
+            .await
+            .unwrap();
+        // Already here: the dialing task has not run since, so nothing it sends
+        // after the exchange could be.
+        let mut got = [0; 68];
+        let read = futures::FutureExt::now_or_never(io.read(&mut got));
+        assert_eq!(read.expect("in the initial payload").unwrap(), got.len());
+        assert_eq!(got, local.encode());
+        io.write_all(&remote.encode()).await.unwrap();
+        io.flush().await.unwrap();
+        // Our handshake is not sent a second time.
+        assert_eq!(io.read(&mut got).await.unwrap(), 0);
+    });
+    let steps = std::sync::Mutex::new(Vec::new());
+    let dialer = Dialer::desktop(Arc::new(TcpTransport), None).with_encryption(Encryption::Require);
+    let step = |step| steps.lock().unwrap().push(step);
+    let opened: PeerConnection<_> = dialer
+        .open_peer(addr, &local, Patience::Full, &step)
+        .await
+        .unwrap();
+    assert_eq!(opened.remote(), remote);
+    drop(opened);
+    peer.await.unwrap();
+    assert_eq!(
+        steps.into_inner().unwrap(),
+        [DialStep::Connected, DialStep::Encrypted]
     );
 }

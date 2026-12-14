@@ -128,7 +128,7 @@ async fn dial_in(eng: &Engine, ih: Id20, encrypt: bool) -> bool {
         .await
         .unwrap();
     let io: BoxConn = if encrypt {
-        match mse::initiate(sock, &ih).await {
+        match mse::initiate(sock, &ih, b"").await {
             Ok(stream) => Box::new(stream),
             Err(_) => return false,
         }

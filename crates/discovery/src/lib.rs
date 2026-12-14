@@ -10,14 +10,11 @@ mod tls;
 
 use std::{
     collections::HashSet,
-    io,
     net::{IpAddr, SocketAddr},
-    pin::Pin,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
-    task::{Context, Poll},
     time::Duration,
 };
 
@@ -27,12 +24,10 @@ use futures::{
     stream::{self, BoxStream},
 };
 use seedpipe_wire::{
-    BoxConn, Capabilities, Dialer, Handshake, Id20, MetadataError, fetch_metadata_with_pex,
+    Capabilities, DialError, DialStep, Dialer, Encryption, Handshake, Id20, MetadataError,
+    Patience, fetch_metadata_with_pex,
 };
-use tokio::{
-    io::{AsyncRead, AsyncWrite, ReadBuf},
-    sync::{Notify, broadcast, mpsc},
-};
+use tokio::sync::{Notify, broadcast, mpsc};
 
 #[cfg(feature = "blocklist")]
 pub use blocklist::{Blocklist, ParseReport};
@@ -331,52 +326,6 @@ impl Drop for InflightGuard {
     }
 }
 
-/// A connection that keeps discovery open while its session runs.
-struct Tracked {
-    io: BoxConn,
-    _guard: InflightGuard,
-}
-
-impl AsyncRead for Tracked {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.io).poll_read(cx, buf)
-    }
-}
-
-impl AsyncWrite for Tracked {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.io).poll_write(cx, buf)
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.io).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.io).poll_shutdown(cx)
-    }
-
-    fn poll_write_vectored(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        bufs: &[io::IoSlice<'_>],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.io).poll_write_vectored(cx, bufs)
-    }
-
-    fn is_write_vectored(&self) -> bool {
-        self.io.is_write_vectored()
-    }
-}
-
 const PEX_QUEUE: usize = 256;
 
 /// What a metadata lookup has done so far, for callers that report on a
@@ -398,7 +347,7 @@ impl MetadataProgress {
         self.connected.load(Ordering::Relaxed)
     }
 
-    /// The latest peer that could not be reached, and why.
+    /// The latest peer that could not be connected to or failed its handshake, and why.
     pub fn last_error(&self) -> Option<String> {
         self.last_error
             .lock()
@@ -426,7 +375,7 @@ impl MetadataProgress {
         }
     }
 
-    fn dial_failed(&self, addr: SocketAddr, error: &io::Error) {
+    fn dial_failed(&self, addr: SocketAddr, error: &DialError) {
         *self
             .last_error
             .lock()
@@ -496,16 +445,27 @@ pub async fn resolve_metadata_with_progress(
                 tracing::debug!(target: "seedpipe::metadata_timing", stage = "first_peer_address");
             }
             async move {
-                let io = match dialer.connect_peer(addr, info_hash).await {
-                    Ok((io, _)) => io,
-                    Err(error) => {
-                        progress.dial_failed(addr, &error);
-                        return None;
+                // The handshake is part of the dial, so a peer that never
+                // finishes it does not hold one of the few metadata sessions.
+                let answered = AtomicBool::new(false);
+                // With encryption required, a peer that refuses it is no use.
+                let refusable = dialer.encryption() == Encryption::Require;
+                let step = |step| {
+                    if refusable && step == DialStep::Connected {
+                        return;
+                    }
+                    if !answered.swap(true, Ordering::Relaxed) {
+                        progress.connected.fetch_add(1, Ordering::Relaxed);
+                        progress.reached(addr);
                     }
                 };
-                progress.connected.fetch_add(1, Ordering::Relaxed);
-                progress.reached(addr);
-                Some((addr, Box::new(Tracked { io, _guard: guard }) as BoxConn))
+                let connection = dialer
+                    .open_peer(addr, &handshake, Patience::Full, &step)
+                    .await
+                    .inspect_err(|error| progress.dial_failed(addr, error))
+                    .ok()?;
+                // The guard keeps discovery open while the session runs.
+                Some((addr, (connection, guard)))
             }
         })
         .buffer_unordered(DIAL_CONCURRENCY)
@@ -518,7 +478,7 @@ pub async fn resolve_metadata_with_progress(
             connection
         });
     let reporter = inflight.clone();
-    fetch_metadata_with_pex(handshake, connections, timeout, move |addr| {
+    fetch_metadata_with_pex(info_hash, connections, timeout, move |addr| {
         if !local_ok && is_local(addr.ip()) {
             return;
         }

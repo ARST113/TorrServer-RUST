@@ -1882,7 +1882,7 @@ components:
         elapsed_ms: {$ref: '#/components/schemas/Count', description: Since the add started; for a failed add, how long it ran.}
         peers_found: {$ref: '#/components/schemas/Count', description: 'Peer addresses discovery offered so far (trackers, DHT; not PEX), repeats included. 0 for long means no source knows the swarm.'}
         peers_connected: {$ref: '#/components/schemas/Count', description: 'Peers the metadata lookup connected to, PEX-learned ones included. Addresses offered but never connected point at stale trackers or a firewall.'}
-        last_error: {type: string, description: 'The latest peer the lookup could not reach, and why (address: reason). Absent until a dial fails.'}
+        last_error: {type: string, description: 'The latest peer the lookup could not connect to or handshake with, and why (address: reason). Absent until a dial fails.'}
         error: {type: string, description: 'Present when failed: why (for example metadata: timed out, or no peers).'}
     TorrentFile:
       type: object

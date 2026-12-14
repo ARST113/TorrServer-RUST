@@ -56,6 +56,9 @@ date when cutting the release.
 - **Windows: incoming peers with an automatic port.** When Windows reserved the
   UDP side of the port picked, as it does for Hyper-V, WSL and Docker, seedpipe
   gave up and only made outgoing connections. It now picks another port.
+- **Peers stay connected after joining a Wi-Fi network without IPv6.** macOS
+  could briefly report a link-local IPv6 address there, which seedpipe took for
+  a network change and dropped every peer, several times in a row.
 
 ## [1.0.1] - 2026-12-13
 

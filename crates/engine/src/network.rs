@@ -142,13 +142,13 @@ pub(crate) async fn monitor(engine: Weak<EngineInner>, cancel: CancellationToken
                 }
             } => false,
         };
-        let routes = tokio::join!(
+        let routes = public_routes(tokio::join!(
             route(SocketAddr::from(([1, 1, 1, 1], 53))),
             route(SocketAddr::from((
                 [0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111],
                 53
             ))),
-        );
+        ));
         let Some(inner) = engine.upgrade() else {
             return;
         };
@@ -197,6 +197,16 @@ fn sample_peer_loss(engine: &Engine, peer_counts: &mut HashMap<Id20, (usize, usi
     }
     *peer_counts = current;
     bulk_loss
+}
+
+/// The sampled routes to public hosts, with a link-local IPv6 source taken as no
+/// route: it reaches no public host, and macOS picks one now and then while a
+/// network without IPv6 comes up, which must not cost us the IPv4 peers.
+fn public_routes((v4, v6): Routes) -> Routes {
+    (
+        v4,
+        v6.filter(|ip| !matches!(ip, IpAddr::V6(ip) if ip.is_unicast_link_local())),
+    )
 }
 
 pub(crate) async fn route(target: SocketAddr) -> Option<IpAddr> {
@@ -267,6 +277,21 @@ mod tests {
         vpn.insert(ip("10.8.0.2"));
         assert!(watch.observe(Some(vpn)));
         assert!(watch.observe(Some(lan)), "and back");
+    }
+
+    #[test]
+    fn a_link_local_ipv6_source_is_no_route() {
+        let ip = |s: &str| Some(s.parse::<IpAddr>().unwrap_or_else(|_| panic!("{s}")));
+        let (lan, global) = (ip("192.168.1.20"), ip("2001:db8::20"));
+        assert_eq!(
+            public_routes((lan, ip("fe80::1"))),
+            public_routes((lan, None)),
+            "its coming and going is no change"
+        );
+        assert_eq!(public_routes((None, ip("fe80::1"))), (None, None));
+        // Real changes still show.
+        assert_eq!(public_routes((lan, global)), (lan, global));
+        assert_eq!(public_routes((None, global)), (None, global));
     }
 
     #[test]

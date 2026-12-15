@@ -322,6 +322,9 @@ previous release exists. The test torrent announces to a fixed loopback tracker 
 so a fixture finds its tracker again. When a release changes what it stores,
 add its own fixture next to the old ones, and keep the old ones: each later
 release must still open all of them.
+`tests/fixtures/upgrade/1.1.0/seedpipe.redb` is the first such fixture: 1.1.0
+saves with each known peer how it answered (a byte per peer after the
+addresses, which older builds skip).
 
 ```bash
 SEEDPIPE_GATE_WRITE_FIXTURE=1 cargo test -p seedpipe --test release_gate -- --ignored write_upgrade_fixture

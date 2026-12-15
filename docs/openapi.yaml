@@ -124,6 +124,14 @@ paths:
       operationId: addTorrent
       summary: Register a torrent
       description: The request body may be at most 16 MiB.
+      parameters:
+        - name: wait_seconds
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 120, default: 20}
+          description: >-
+            How long to wait for a new magnet's metadata before answering 503;
+            the wait ends as soon as it arrives. A JSON body may give
+            wait_seconds instead, but not both.
       requestBody:
         required: true
         content:
@@ -165,7 +173,9 @@ paths:
             invalid-torrent: not a magnet, info hash, http(s) link or valid
             torrent file (or both a link and a file); invalid-category: an unknown category;
             invalid-torrent-details: a title or URL that is too long, not
-            HTTP(S), or the wrong type.
+            HTTP(S), or the wrong type; invalid-wait: wait_seconds is not a
+            whole number from 0 to 120, or is given in both the query and the
+            body.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -189,8 +199,8 @@ paths:
               schema: {$ref: '#/components/schemas/Problem'}
         '503':
           description: >-
-            torrent-unavailable: metadata is still resolving after 20 s, or the
-            engine is briefly busy. Resolution continues in the background (up
+            torrent-unavailable: metadata is still resolving after wait_seconds
+            (20 s by default), or the engine is briefly busy. Resolution continues in the background (up
             to the metadata timeout, 60 s by default); retry with the same link
             to join it, follow its job at Location, or cancel it there.
           headers:
@@ -753,8 +763,9 @@ paths:
       operationId: play
       summary: From a link to a playable URL in one call
       description: >-
-        Registers the link unless it already is (waiting up to 20 s for a
-        magnet's metadata, like POST /api/v1/torrents), picks the file (the
+        Registers the link unless it already is (waiting up to wait_seconds,
+        65 s by default, 5 s past the metadata timeout, for a magnet's
+        metadata; the wait ends as soon as it arrives), picks the file (the
         largest media file unless file is given), starts warming it from
         start_bytes (default: the file's resume offset when it has an
         in-progress mark, else 0) and returns signed URLs for the file and
@@ -780,7 +791,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Play'}
         '400':
-          description: 'invalid-play-request: not a JSON object of these fields, negative prebuffer_seconds, or start_bytes past the file; invalid-torrent: not a magnet, info hash or http(s) link; invalid-playback-ttl.'
+          description: 'invalid-play-request: not a JSON object of these fields, negative prebuffer_seconds, wait_seconds above 120, or start_bytes past the file; invalid-torrent: not a magnet, info hash or http(s) link; invalid-playback-ttl.'
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -811,8 +822,9 @@ paths:
               schema: {$ref: '#/components/schemas/Problem'}
         '503':
           description: >-
-            torrent-unavailable: the magnet is still resolving after 20 s (its
-            add job is at Location; retry to join it) or the torrent is busy.
+            torrent-unavailable: the magnet is still resolving after
+            wait_seconds (its add job is at Location; retry to join it) or the
+            torrent is busy.
           headers:
             Retry-After:
               required: true
@@ -1726,6 +1738,7 @@ components:
           required: [link]
           properties:
             link: {type: string, description: 'BitTorrent v1 magnet, hexadecimal info hash, or http(s) URL of a .torrent file, which the server fetches (16 MiB, 20 s, 5 redirects; a redirect to a magnet is followed; only public addresses, on every hop, unless the daemon runs with serve --fetch-private).'}
+            wait_seconds: {type: [integer, 'null'], minimum: 0, maximum: 120, default: 20, description: 'How long to wait for a new magnet''s metadata before answering 503; as the query parameter, which it may not repeat. null means the default.'}
     AddTorrentForm:
       description: A link or an uploaded .torrent file (exactly one), with optional display information.
       allOf:
@@ -1763,6 +1776,7 @@ components:
         start_bytes: {$ref: '#/components/schemas/Count', description: 'File-relative offset to warm from. Default: the resume offset of an in-progress mark, else 0.'}
         prebuffer_seconds: {type: number, minimum: 0, default: 10, description: Seconds of media to warm; 0 starts no session. Values above 600 are capped.}
         ttl_seconds: {type: integer, minimum: 1, maximum: 43200, default: 14400, description: Lifetime of the signed URLs.}
+        wait_seconds: {type: [integer, 'null'], minimum: 0, maximum: 120, default: 65, description: 'How long to wait for a new magnet''s metadata before answering 503 (null means the default); the wait ends as soon as it arrives. The default is 5 s past the metadata timeout, so a play that waits it out gets 504 metadata-timeout.'}
     Play:
       type: object
       required: [info_hash, created, file_index, file_name, size_bytes, url, playlist, expires_in_seconds, start_bytes]

@@ -26,6 +26,15 @@ date when cutting the release.
   are seeders, and how the connection attempts ended (no answer, refused, hung
   up). The console shows the known peers too, and Lampa's loading screen shows
   them as the total.
+- **Wait longer for a magnet's metadata in one call.** `POST /api/v1/play`
+  now waits up to 65 s for a new magnet's metadata (past the engine's 60 s
+  lookup, so a magnet nobody serves ends in `504`) instead of answering `503`
+  after 20 s, and both it and `POST /api/v1/torrents` take `wait_seconds`
+  (0 to 120) to wait longer or shorter; they answer as soon as the metadata
+  arrives, so clients that do not retry well get a stream on slow networks.
+  The Lampa plugin waits up to 90 s for a play to answer. Behind nginx,
+  raise `proxy_read_timeout` above its 60 s default, or nginx ends a slow
+  play with its own `504` page.
 
 ### Changed
 

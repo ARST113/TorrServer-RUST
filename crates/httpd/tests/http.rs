@@ -13,6 +13,10 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
+/// Long enough for a play's default 60 s metadata wait to end on a shorter
+/// engine timeout.
+const READ_TIMEOUT: Duration = Duration::from_secs(40);
+
 struct Resp {
     status: u16,
     headers: Vec<(String, String)>,
@@ -56,7 +60,7 @@ async fn request_with_body(
     let mut buf = Vec::new();
     let mut chunk = vec![0u8; 64 * 1024];
     let head_end = loop {
-        let n = tokio::time::timeout(Duration::from_secs(20), s.read(&mut chunk))
+        let n = tokio::time::timeout(READ_TIMEOUT, s.read(&mut chunk))
             .await
             .expect("response timed out")
             .unwrap_or(0);
@@ -89,7 +93,7 @@ async fn request_with_body(
     let mut truncated = false;
     if !head_only {
         while want.is_none_or(|w| body.len() < w) {
-            let n = tokio::time::timeout(Duration::from_secs(20), s.read(&mut chunk))
+            let n = tokio::time::timeout(READ_TIMEOUT, s.read(&mut chunk))
                 .await
                 .expect("body timed out")
                 .unwrap_or(0);
@@ -387,6 +391,212 @@ async fn magnet_adds_tell_timeouts_from_other_failures() {
         (400, "urn:seedpipe:problem:invalid-torrent".into())
     );
     assert!(engine.list().is_empty());
+    engine.shutdown().await;
+}
+
+/// An HTTP tracker that names `peers`; with none it accepts and never answers.
+async fn tracker(peers: Vec<SocketAddr>) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((mut socket, _)) = listener.accept().await {
+            if peers.is_empty() {
+                held.push(socket);
+                continue;
+            }
+            let mut body = format!("d8:intervali1800e5:peers{}:", peers.len() * 6).into_bytes();
+            for peer in &peers {
+                let SocketAddr::V4(v4) = peer else { continue };
+                body.extend_from_slice(&v4.ip().octets());
+                body.extend_from_slice(&v4.port().to_be_bytes());
+            }
+            body.push(b'e');
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    let Ok(byte) = socket.read_u8().await else {
+                        return;
+                    };
+                    request.push(byte);
+                }
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = socket.write_all(head.as_bytes()).await;
+                let _ = socket.write_all(&body).await;
+            });
+        }
+    });
+    addr
+}
+
+/// A server whose engine finds peers only through trackers and gives up on
+/// metadata after `metadata_timeout`.
+async fn tracked_server(metadata_timeout: Duration) -> (Engine, SocketAddr) {
+    let engine = Engine::start(EngineConfig {
+        dht: false,
+        upnp: false,
+        // A peer port, so trackers are asked at all.
+        listen: Some("127.0.0.1:0".parse().unwrap()),
+        metadata_timeout,
+        ..EngineConfig::default()
+    })
+    .await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(seedpipe_httpd::serve(
+        engine.clone(),
+        listener,
+        std::future::pending(),
+    ));
+    (engine, addr)
+}
+
+fn tracked_magnet(byte: u8, tracker: SocketAddr) -> String {
+    format!(
+        "magnet:?xt=urn:btih:{}&tr=http%3A%2F%2F{tracker}%2Fannounce",
+        format!("{byte:02x}").repeat(20)
+    )
+}
+
+/// POST `body` as JSON; the status, the problem type (if any) and how long it took.
+async fn post_json(addr: SocketAddr, path: &str, body: String) -> (u16, String, Duration) {
+    let started = std::time::Instant::now();
+    let r = request_with_body(
+        addr,
+        "POST",
+        path,
+        &[("Content-Type", "application/json")],
+        body.as_bytes(),
+    )
+    .await;
+    let problem: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+    let kind = problem["type"].as_str().unwrap_or_default();
+    let kind = kind.strip_prefix("urn:seedpipe:problem:").unwrap_or(kind);
+    (r.status, kind.to_owned(), started.elapsed())
+}
+
+/// `wait_seconds` sets how long a play or an add waits for a magnet's metadata
+/// (0 to 120); unasked, a play outwaits the engine's lookup and an add waits 20 s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn metadata_waits_follow_wait_seconds() {
+    // The engine gives up after 22 s: past an add's 20 s, inside a play's 27 s.
+    let (engine, addr) = tracked_server(Duration::from_secs(22)).await;
+    let silent = tracker(Vec::new()).await;
+    let link = |byte| tracked_magnet(byte, silent);
+    let refused = [
+        (
+            "/api/v1/play",
+            format!(r#"{{"link":"{}","wait_seconds":121}}"#, link(1)),
+        ),
+        (
+            "/api/v1/play",
+            format!(r#"{{"link":"{}","wait_seconds":-1}}"#, link(1)),
+        ),
+        (
+            "/api/v1/torrents?wait_seconds=121",
+            format!(r#"{{"link":"{}"}}"#, link(1)),
+        ),
+        (
+            "/api/v1/torrents?wait_seconds=soon",
+            format!(r#"{{"link":"{}"}}"#, link(1)),
+        ),
+        (
+            "/api/v1/torrents",
+            format!(r#"{{"link":"{}","wait_seconds":"5"}}"#, link(1)),
+        ),
+        (
+            "/api/v1/torrents?wait_seconds=5",
+            format!(r#"{{"link":"{}","wait_seconds":5}}"#, link(1)),
+        ),
+    ];
+    for (path, body) in refused {
+        let (status, kind, _) = post_json(addr, path, body.clone()).await;
+        assert_eq!(status, 400, "{path} {body}");
+        let want = if path.contains("play") {
+            "invalid-play-request"
+        } else {
+            "invalid-wait"
+        };
+        assert_eq!(kind, want, "{path} {body}");
+    }
+    assert!(engine.list().is_empty() && !engine.is_resolving(&"01".repeat(20).parse().unwrap()));
+    // A null wait_seconds is the default on both endpoints.
+    let (play_default, add_default, play_short, add_query, add_body, add_now) = tokio::join!(
+        post_json(
+            addr,
+            "/api/v1/play",
+            format!(r#"{{"link":"{}","wait_seconds":null}}"#, link(2))
+        ),
+        post_json(
+            addr,
+            "/api/v1/torrents",
+            format!(r#"{{"link":"{}","wait_seconds":null}}"#, link(3))
+        ),
+        post_json(
+            addr,
+            "/api/v1/play",
+            format!(r#"{{"link":"{}","wait_seconds":1}}"#, link(4))
+        ),
+        post_json(
+            addr,
+            "/api/v1/torrents?wait_seconds=1",
+            format!(r#"{{"link":"{}"}}"#, link(5))
+        ),
+        post_json(
+            addr,
+            "/api/v1/torrents",
+            format!(r#"{{"link":"{}","wait_seconds":1}}"#, link(6))
+        ),
+        post_json(
+            addr,
+            "/api/v1/torrents?wait_seconds=0",
+            format!(r#"{{"link":"{}"}}"#, link(7))
+        ),
+    );
+    // A play outwaits the engine's lookup and reports how it ended.
+    assert_eq!(
+        (play_default.0, play_default.1.as_str()),
+        (504, "metadata-timeout")
+    );
+    assert!(
+        play_default.2 >= Duration::from_secs(21),
+        "{:?}",
+        play_default.2
+    );
+    assert_eq!(
+        (add_default.0, add_default.1.as_str()),
+        (503, "torrent-unavailable")
+    );
+    assert!(
+        (Duration::from_secs(19)..Duration::from_secs(22)).contains(&add_default.2),
+        "{:?}",
+        add_default.2
+    );
+    for (short, limit) in [(play_short, 5), (add_query, 5), (add_body, 5), (add_now, 3)] {
+        assert_eq!((short.0, short.1.as_str()), (503, "torrent-unavailable"));
+        assert!(short.2 < Duration::from_secs(limit), "{:?}", short.2);
+    }
+    engine.shutdown().await;
+}
+
+/// A long wait ends as soon as the metadata arrives.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_long_metadata_wait_ends_when_the_metadata_arrives() {
+    let fx = Fixture::new(64 * 1024, &[1024 * 1024], 93);
+    let peer = seeder(&fx, Faults::default()).await;
+    let (engine, addr) = tracked_server(Duration::from_secs(60)).await;
+    let tracker = tracker(vec![peer]).await;
+    let magnet = format!(
+        "magnet:?xt=urn:btih:{}&tr=http%3A%2F%2F{tracker}%2Fannounce",
+        fx.info_hash.as_string()
+    );
+    let body = format!(r#"{{"link":"{magnet}","wait_seconds":120,"prebuffer_seconds":0}}"#);
+    let (status, kind, took) = post_json(addr, "/api/v1/play", body).await;
+    assert_eq!(status, 201, "{kind}");
+    assert!(took < Duration::from_secs(15), "{took:?}");
     engine.shutdown().await;
 }
 

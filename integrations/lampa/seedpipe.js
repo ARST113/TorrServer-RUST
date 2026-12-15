@@ -835,7 +835,7 @@
             Lampa.Loading.stop();
             release();
             notify(problem);
-        }, 60000);
+        }, 90000);
     }
 
     function buffer(ctx, item, play, done, release) {

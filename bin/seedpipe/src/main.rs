@@ -615,7 +615,8 @@ enum Cmd {
             default_value_t = 80
         )]
         peers_target: usize,
-        /// Maximum concurrent outbound peer connection attempts.
+        /// Concurrent outbound peer connection attempts per torrent; up to twice as
+        /// many while it has few peers and earlier attempts get no answer.
         #[arg(long, value_name = "COUNT", default_value_t = 32)]
         dial_concurrency: usize,
         /// Keep cached pieces and peers for this long once no player is reading

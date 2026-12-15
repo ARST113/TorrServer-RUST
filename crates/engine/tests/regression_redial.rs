@@ -184,3 +184,41 @@ async fn dial_concurrency_above_peer_target_is_safe() {
     kill.store(true, Ordering::Release);
     eng.shutdown().await;
 }
+
+/// Dials nobody answers do not keep a torrent without peers from trying other
+/// addresses, within a bound.
+#[tokio::test]
+async fn late_dials_make_room_for_others() {
+    let fx = Fixture::new(64 * 1024, &[1024 * 1024], 31);
+    let mut silent = Vec::new();
+    for _ in 0..8 {
+        silent.push(TcpListener::bind("127.0.0.1:0").await.unwrap());
+    }
+    let eng = Engine::start(EngineConfig {
+        cache_bytes: 16 << 20,
+        hash_threads: Some(1),
+        dht: false,
+        dial_concurrency: 2,
+        // One connection per dial, which waits 8 s for the handshake.
+        encryption: seedpipe_engine::Encryption::Off,
+        listen: None,
+        ..EngineConfig::default()
+    })
+    .await;
+    let opts = AddOptions {
+        peers: silent.iter().map(|l| l.local_addr().unwrap()).collect(),
+        ..AddOptions::default()
+    };
+    let _t = eng.add(fx.meta(), opts).unwrap();
+    let accept = silent.iter().map(|l| async {
+        // Held for a while: a hang-up would end the dial and free its slot.
+        let accepted = tokio::time::timeout(Duration::from_secs(3), l.accept()).await;
+        if accepted.is_ok() {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+        accepted.is_ok()
+    });
+    let dialled = futures::future::join_all(accept).await;
+    eng.shutdown().await;
+    assert_eq!(dialled.iter().filter(|&&d| d).count(), 4);
+}

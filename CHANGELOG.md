@@ -38,6 +38,10 @@ date when cutting the release.
   peers can connect to the TV. A saved setting stays as it is.
 - **Android TV: Start with the TV is on by default.** If you never changed the
   switch, Seedpipe now starts when the TV turns on; turned off, it stays off.
+- **Dead addresses hold up new connections less.** While a torrent has few
+  peers, a connection attempt nobody has answered for half a second no longer
+  keeps the next address waiting, up to twice the usual number of attempts at
+  once. In our tests peers connected about twice as fast in the first second.
 - **DLNA for smart TVs is in every release build.** `serve --dlna` (or
   `"dlna": true` in the config file) now works in the release archives,
   Homebrew, Scoop and the Docker image (there with host networking), not only

@@ -140,7 +140,8 @@ pub struct EngineConfig {
     pub burst_allowance: u64,
     /// Connected peers per torrent.
     pub peer_target: usize,
-    /// Concurrent dials per torrent.
+    /// Concurrent dials per torrent. Up to twice as many while it has few peers
+    /// and the earlier ones do not answer.
     pub dial_concurrency: usize,
     /// Fresh connections dialled (or accepted) past the peer target at once to
     /// replace useless or slow peers (desktop 4, TV 3).
@@ -647,10 +648,10 @@ impl Engine {
             }
             (None, _) => (None, None),
         };
-        // Allow four torrents to dial at their configured concurrency, with room
-        // for both transports in each race. The connectors still enforce their
-        // individual peer and dial limits.
-        let attempts = cfg.dial_concurrency.saturating_mul(8).max(32);
+        // Allow four torrents to dial at twice their configured concurrency (what
+        // one with few peers may reach), with room for both transports in each
+        // race. The connectors still enforce their individual peer and dial limits.
+        let attempts = cfg.dial_concurrency.saturating_mul(16).max(32);
         if cfg.encryption == Encryption::Require && !Encryption::SUPPORTED {
             tracing::error!(
                 "encryption is required but this build has no protocol encryption (the mse feature); refusing every peer connection"
@@ -2227,6 +2228,37 @@ struct Connector {
 /// within `metadata_timeout`.
 const METADATA_TIMED_OUT: &str = "timed out";
 
+/// A dial this old no longer holds one of the dial slots while the torrent has few
+/// peers ([`dial_room`]): most addresses never answer, and a near peer is connected
+/// long before.
+const LATE_DIAL: Duration = Duration::from_millis(500);
+
+/// How many dials a torrent with `peers` peers may start now, at `limit` concurrent
+/// ones, while those `started` are in progress. With few peers (less than half the
+/// limit) late ones do not count, up to twice the limit in all. The second value is
+/// when the next dial turns late, if that makes room.
+fn dial_room(
+    limit: usize,
+    peers: usize,
+    started: impl ExactSizeIterator<Item = std::time::Instant>,
+    now: std::time::Instant,
+) -> (usize, Option<std::time::Instant>) {
+    let all = started.len();
+    if peers >= limit.div_ceil(2) {
+        return (limit.saturating_sub(all), None);
+    }
+    let (mut fresh, mut next) = (0, None);
+    for late in started.map(|at| at + LATE_DIAL).filter(|&late| late > now) {
+        fresh += 1;
+        next = Some(next.map_or(late, |next: std::time::Instant| next.min(late)));
+    }
+    let spare = limit.saturating_mul(2).saturating_sub(all);
+    (
+        limit.saturating_sub(fresh).min(spare),
+        next.filter(|_| spare > 0),
+    )
+}
+
 /// Candidate peers remembered per torrent.
 const BOOK_CAPACITY: usize = 2000;
 /// A peer dropped as slow is not dialled again for this long.
@@ -2406,7 +2438,9 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
             }
         });
     }
-    let mut dialing: HashSet<SocketAddr> = HashSet::new();
+    let mut dialing: HashMap<SocketAddr, std::time::Instant> = HashMap::new();
+    // When a dial in progress turns late and so makes room for another.
+    let mut late_at: Option<std::time::Instant> = None;
     // Closed (or refused) before its dial reported done: applied when done arrives.
     let mut closed_early: HashSet<SocketAddr> = HashSet::new();
     let done_capacity = c
@@ -2572,10 +2606,15 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
                 if let Some(since) = live.remove(&addr) {
                     noted.remove(&addr);
                     note_closed(&mut book, &mut known, addr, note, now.duration_since(since), now);
-                } else if dialing.contains(&addr) {
+                } else if dialing.contains_key(&addr) {
                     closed_early.insert(addr);
                 }
             }
+            () = async {
+                if let Some(at) = late_at {
+                    tokio::time::sleep_until(at.into()).await;
+                }
+            }, if late_at.is_some() => {}
             _ = tick.tick(), if active.is_some() => {
                 let now = std::time::Instant::now();
                 for (&addr, &since) in &live {
@@ -2590,6 +2629,7 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
             }
         }
         c.counters.known_peers.store(book.len(), Ordering::Relaxed);
+        late_at = None;
         let Some(phase) = active.as_ref().filter(|p| !p.is_cancelled()) else {
             continue;
         };
@@ -2614,9 +2654,14 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
         }
         // Handed-over peers count before the actor has taken them in.
         let cap = c.counters.peer_cap.load(Ordering::Relaxed);
+        // Tokio's clock, as the wake-up for a late dial sleeps on it.
+        let now = tokio::time::Instant::now().into_std();
+        let started = dialing.values().copied();
+        let (slots, late) = dial_room(c.dials, peers.max(live.len()), started, now);
+        late_at = late;
         let mut room = cap
             .saturating_sub(peers.max(live.len()) + dialing.len())
-            .min(c.dials.saturating_sub(dialing.len()));
+            .min(slots);
         if room == 0 && peers.max(live.len()) >= cap {
             // At the cap: a few dials look for replacements of useless or slow
             // peers. Newcomers already past the cap count against them.
@@ -2652,11 +2697,11 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
                 known.forget(addr);
                 continue;
             }
-            if live.contains_key(&addr) || dialing.contains(&addr) {
+            if live.contains_key(&addr) || dialing.contains_key(&addr) {
                 continue;
             }
             room -= 1;
-            dialing.insert(addr);
+            dialing.insert(addr, now);
             c.counters
                 .dials_in_flight
                 .store(dialing.len(), Ordering::Relaxed);
@@ -2698,6 +2743,8 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
                 let _ = done_tx.send((addr, phase, res)).await;
             });
         }
+        let started = dialing.values().copied();
+        late_at = dial_room(c.dials, peers.max(live.len()), started, now).1;
     }
 }
 
@@ -2946,6 +2993,40 @@ fn settle_tracker_clients(
 #[allow(clippy::unwrap_used)]
 mod private_tests {
     use super::*;
+
+    #[test]
+    fn late_dials_leave_their_slots_only_while_peers_are_few() {
+        let now = std::time::Instant::now() + Duration::from_secs(10);
+        let ago = |ms: u64| now - Duration::from_millis(ms);
+        let room = |limit, peers, started: &[u64]| {
+            let (room, next) = dial_room(limit, peers, started.iter().map(|&ms| ago(ms)), now);
+            (room, next.map(|at| at.duration_since(now).as_millis()))
+        };
+        assert_eq!(room(4, 0, &[]), (4, None));
+        // Fresh dials hold their slots; the oldest of them turns late first.
+        assert_eq!(room(4, 0, &[100, 499, 0, 300]), (0, Some(1)));
+        // A dial exactly 500 ms old is late.
+        assert_eq!(room(4, 1, &[500, 900, 100, 200]), (2, Some(300)));
+        // Twice the limit in all, and then no wake-up.
+        assert_eq!(room(4, 0, &[900, 900, 900, 900, 900, 900]), (2, None));
+        assert_eq!(
+            room(4, 0, &[900, 900, 900, 900, 900, 900, 100]),
+            (1, Some(400))
+        );
+        assert_eq!(
+            room(4, 0, &[900, 900, 900, 900, 100, 100, 100, 100]),
+            (0, None)
+        );
+        // With half the limit in peers, every dial counts.
+        assert_eq!(room(4, 2, &[900, 900, 900]), (1, None));
+        assert_eq!(room(4, 2, &[900, 900, 900, 900, 900]), (0, None));
+        assert_eq!(room(0, 0, &[]), (0, None));
+        assert_eq!(room(1, 0, &[900]), (1, None));
+        assert_eq!(
+            room(usize::MAX, 0, &[900, 100]),
+            (usize::MAX - 2, Some(400))
+        );
+    }
 
     /// A magnet's file selection (`so`) is never expanded: these ranges would
     /// abort the process or panic. Its info hash and trackers are still read.

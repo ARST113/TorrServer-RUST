@@ -9,7 +9,7 @@ mod peer_book;
 mod tls;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, hash_map::Entry},
     net::{IpAddr, SocketAddr},
     sync::{
         Arc, Mutex,
@@ -36,7 +36,7 @@ pub use magnet::parse_magnet;
 #[cfg(feature = "proxy")]
 pub use network::TrackerEgress;
 pub use network::{DhtNode, DhtNodes, DhtSource, TrackerClients, TrackerSource};
-pub use peer_book::PeerBook;
+pub use peer_book::{Origin, PeerBook};
 #[cfg(feature = "proxy")]
 pub use tls::http_client_via;
 pub use tls::{http_client, install_crypto_provider};
@@ -70,6 +70,11 @@ pub trait TransferStats: Send + Sync {
 
 pub trait PeerSource: Send + Sync {
     fn start(&self, info_hash: Id20, context: SourceCtx) -> BoxStream<'static, SocketAddr>;
+
+    /// What kind of source this is, for the order of dials and their stats.
+    fn origin(&self) -> Origin {
+        Origin::Other
+    }
 
     /// Whether loopback and link-local addresses from this source are dialled:
     /// it is configured, or vets them itself (a [`TrackerSource`] keeps them only
@@ -189,6 +194,10 @@ impl PeerSource for WarmSource {
     fn take_connected(&self) -> Vec<Connected> {
         std::mem::take(&mut *lock(&self.connected))
     }
+
+    fn origin(&self) -> Origin {
+        Origin::Lookup
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -239,36 +248,37 @@ impl PeerSource for PexSource {
         })
         .boxed()
     }
+
+    fn origin(&self) -> Origin {
+        Origin::Pex
+    }
 }
 
+/// Every source's candidates, each once, with the source's [`Origin`].
 pub fn discover(
     info_hash: Id20,
     context: SourceCtx,
     sources: &[Arc<dyn PeerSource>],
-) -> BoxStream<'static, SocketAddr> {
-    dedup(
-        start_all(info_hash, context, sources)
-            .map(|addr| (addr, ()))
-            .boxed(),
-    )
-    .map(|(addr, ())| addr)
-    .boxed()
+) -> BoxStream<'static, (SocketAddr, Origin)> {
+    dedup(start_all(info_hash, context, sources))
 }
 
 fn start_all(
     info_hash: Id20,
     context: SourceCtx,
     sources: &[Arc<dyn PeerSource>],
-) -> BoxStream<'static, SocketAddr> {
+) -> BoxStream<'static, (SocketAddr, Origin)> {
     stream::select_all(sources.iter().map(|source| {
         let candidates = contained(source.as_ref(), info_hash, context.clone());
-        if source.local() {
+        let origin = source.origin();
+        let candidates = if source.local() {
             candidates
         } else {
             candidates
                 .filter(|addr| future::ready(!is_local(addr.ip())))
                 .boxed()
-        }
+        };
+        candidates.map(move |addr| (addr, origin)).boxed()
     }))
     .boxed()
 }
@@ -298,15 +308,31 @@ fn contained(
         .boxed()
 }
 
-/// Normalize, filter and deduplicate candidates; dropped duplicates drop their payload.
-fn dedup<T: Send + 'static>(
-    candidates: BoxStream<'static, (SocketAddr, T)>,
-) -> BoxStream<'static, (SocketAddr, T)> {
-    let mut seen = HashSet::new();
+/// Normalize, filter and deduplicate candidates. A repeat comes through only
+/// from a more promising source than before, so the peer book moves the
+/// address to it ([`PeerBook::add_from`]); at most once per dial class.
+fn dedup(
+    candidates: BoxStream<'static, (SocketAddr, Origin)>,
+) -> BoxStream<'static, (SocketAddr, Origin)> {
+    let mut seen = HashMap::new();
     candidates
-        .filter_map(move |(addr, payload)| {
+        .filter_map(move |(addr, origin)| {
             let addr = normalize(addr);
-            future::ready((valid_peer(addr) && seen.insert(addr)).then_some((addr, payload)))
+            let pass = valid_peer(addr)
+                && match seen.entry(addr) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(origin);
+                        true
+                    }
+                    Entry::Occupied(mut entry) => {
+                        let better = origin.class() < entry.get().class();
+                        if better {
+                            entry.insert(origin);
+                        }
+                        better
+                    }
+                };
+            future::ready(pass.then_some((addr, origin)))
         })
         .take(MAX_DISCOVERY_PEERS)
         .boxed()
@@ -606,7 +632,7 @@ pub async fn resolve_metadata_with_progress(
         let entered = inflight.clone();
         let finished = inflight.clone();
         start_all(info_hash, context, sources)
-            .map(move |addr| (addr, entered.enter()))
+            .map(move |(addr, _)| (addr, entered.enter()))
             .chain(
                 stream::once(async move { finished.finish_external() })
                     .filter_map(|()| future::ready(None)),

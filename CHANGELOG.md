@@ -21,6 +21,10 @@ date when cutting the release.
   as TorrServer does, so a link with dead trackers or none finds more peers.
   Turn it off with `--no-public-trackers` or **Public trackers** in Settings;
   it is also off while DHT is off.
+- **Connection attempts by source.** `seedpipe status INFO_HASH` and the
+  API's `dial_sources` show how many connection attempts went to addresses
+  from trackers, LSD, PEX, the DHT and the rest, and how many of them
+  connected.
 - **Why a torrent has few peers.** The TV app's statistics, `seedpipe status
   INFO_HASH` and the API show how many peers are known, how many connected ones
   are seeders, and how the connection attempts ended (no answer, refused, hung
@@ -51,6 +55,23 @@ date when cutting the release.
   peers, a connection attempt nobody has answered for half a second no longer
   keeps the next address waiting, up to twice the usual number of attempts at
   once. In our tests peers connected about twice as fast in the first second.
+- **Small swarms lose fewer peers on weak networks.** When a torrent has no
+  more addresses to try than it can dial at once, seedpipe now waits up to
+  4 seconds for each to answer instead of giving up after 1.5, resends its uTP
+  connection request every second, and tries an address that did not answer
+  again within 4 seconds instead of up to a minute, for its first five tries.
+  Big swarms keep the quick first try, also while most of their addresses
+  wait to be tried again.
+- **Addresses more likely to answer are tried first.** New addresses from
+  trackers and the LAN go first, then ones another peer says it connected to,
+  then other peers' tips, then the DHT, interleaved so DHT peers still get
+  their turn early.
+- **Peers are redialled the way they answered last time.** A peer that took
+  only an unencrypted connection (it hung up on the encrypted one or answered
+  without it) is no longer asked for encryption first on every redial, and
+  one that answered only over uTP gets uTP at once instead of after TCP's
+  head start. Known peers keep this across restarts; a failed
+  attempt forgets it, so a peer that changed is learned again.
 - **DLNA for smart TVs is in every release build.** `serve --dlna` (or
   `"dlna": true` in the config file) now works in the release archives,
   Homebrew, Scoop and the Docker image (there with host networking), not only

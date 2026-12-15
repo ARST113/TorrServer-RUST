@@ -111,6 +111,12 @@ async fn prefer_falls_back_to_plaintext_and_require_does_not() {
     assert_eq!(t.counters().peers.load(Ordering::Relaxed), 0);
     let failed = eng.metrics().peer_dials.iter().map(|(_, n)| n).sum::<u64>();
     assert!(failed >= 1, "the plaintext seeder was dialled and refused");
+    // A manual peer's dials count under the "other" origin, each once.
+    let by_origin: Vec<_> = t.counters().dial_origins().collect();
+    let total: u64 = t.counters().dial_results().map(|(_, n)| n).sum();
+    assert_eq!(by_origin.len(), 1, "{by_origin:?}");
+    assert_eq!(by_origin[0].0, "other");
+    assert_eq!(by_origin[0].1.iter().sum::<u64>(), total);
     eng.shutdown().await;
 }
 
@@ -191,4 +197,59 @@ async fn a_stalled_inbound_peer_is_dropped_within_one_deadline() {
     let held = start.elapsed();
     assert!(held < Duration::from_secs(10), "held the slot for {held:?}");
     eng.shutdown().await;
+}
+
+/// With `Prefer`, a peer that hung up on MSE and took plaintext is redialled
+/// in plaintext alone: the connector remembers how it answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plaintext_only_peer_is_redialled_without_the_mse_attempt() {
+    use std::sync::{Arc, Mutex};
+    use tokio::io::AsyncReadExt;
+    let fx = Fixture::new(FIXTURE.0, &[FIXTURE.1], 14);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    // Whether each connection opened in plaintext.
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let ih = fx.info_hash;
+    tokio::spawn(async move {
+        while let Ok((mut io, _)) = listener.accept().await {
+            let log = log.clone();
+            tokio::spawn(async move {
+                let mut first = vec![0; 20];
+                if io.read_exact(&mut first).await.is_err() {
+                    return;
+                }
+                let plain = first == b"\x13BitTorrent protocol";
+                log.lock().unwrap().push(plain);
+                if !plain {
+                    return;
+                }
+                let io: BoxConn = Box::new(mse::MseStream::replay(io, first));
+                let local = Handshake::new(ih, Id20::new([b'P'; 20]), Capabilities::default());
+                // Handshake, stay a moment, hang up: the engine redials.
+                if PeerConnection::open(io, &local, Role::Inbound)
+                    .await
+                    .is_ok()
+                {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+            });
+        }
+    });
+    let eng = engine(Encryption::Prefer).await;
+    let opts = AddOptions {
+        peers: vec![addr],
+        ..AddOptions::default()
+    };
+    let _t = eng.add(fx.meta(), opts).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    while seen.lock().unwrap().len() < 3 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    eng.shutdown().await;
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen.len() >= 3, "redialled: {seen:?}");
+    assert_eq!(seen[..2], [false, true], "MSE first, then plaintext");
+    assert!(seen[2..].iter().all(|&plain| plain), "{seen:?}");
 }

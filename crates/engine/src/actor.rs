@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+use seedpipe_discovery::Origin;
 use seedpipe_sched::{Command, DropReason, Event, MediaHints, Poke, SchedStats, Scheduler};
 use seedpipe_store::TorrentStore;
 use seedpipe_types::{ByteRange, Clock, FileIdx, PeerSlot, PieceIdx, ReaderId, Tick, ticks};
@@ -150,6 +151,9 @@ pub struct TorrentCounters {
     pub known_peers: AtomicUsize,
     /// How this torrent's outbound dials ended, by [`DialResult`].
     pub(crate) dial_results: [AtomicU64; crate::metrics::DIAL_RESULTS.len()],
+    /// The same dials by where the address came from ([`Origin`] order), and
+    /// how they ended ([`crate::metrics::DIAL_OUTCOMES`]).
+    pub(crate) dial_origins: [[AtomicU64; crate::metrics::DIAL_OUTCOMES.len()]; Origin::ALL.len()],
     /// Scheduler totals for this torrent, and the gauges below: mirrored by the
     /// actor about once a second and when it sleeps (zero while asleep).
     pub(crate) request_timeouts: AtomicU64,
@@ -187,9 +191,11 @@ impl TorrentCounters {
         self.dials_in_flight.load(Ordering::Relaxed)
     }
 
-    /// Count a finished outbound dial, here and in the engine totals.
-    pub(crate) fn dial(&self, result: crate::metrics::DialResult) {
+    /// Count a finished outbound dial to an address `origin` named, here and
+    /// in the engine totals.
+    pub(crate) fn dial(&self, result: crate::metrics::DialResult, origin: Origin) {
         self.dial_results[result as usize].fetch_add(1, Ordering::Relaxed);
+        self.dial_origins[origin as usize][result.outcome()].fetch_add(1, Ordering::Relaxed);
         self.engine.dial(result);
     }
 
@@ -200,6 +206,23 @@ impl TorrentCounters {
             .iter()
             .zip(&self.dial_results)
             .map(|(name, n)| (*name, n.load(Ordering::Relaxed)))
+    }
+
+    /// Outbound dials by where the address came from, for each origin that
+    /// had any: how many ended each way ([`crate::metrics::DIAL_OUTCOMES`]).
+    pub fn dial_origins(
+        &self,
+    ) -> impl Iterator<Item = (&'static str, [u64; crate::metrics::DIAL_OUTCOMES.len()])> + '_ {
+        Origin::ALL
+            .iter()
+            .zip(&self.dial_origins)
+            .map(|(origin, counts)| {
+                (
+                    origin.name(),
+                    counts.each_ref().map(|n| n.load(Ordering::Relaxed)),
+                )
+            })
+            .filter(|(_, counts)| counts.iter().any(|&n| n > 0))
     }
 }
 
@@ -2141,5 +2164,28 @@ mod tests {
         assert!(b.active(t0 + BURST_EVERY));
         assert_eq!(Burst::extra(40), 10);
         assert_eq!(Burst::extra(2), 4);
+    }
+
+    #[test]
+    fn dials_are_counted_by_origin_and_outcome() {
+        use crate::metrics::DialResult;
+        let counters = TorrentCounters::default();
+        counters.dial(DialResult::Ok, Origin::Tracker);
+        counters.dial(DialResult::Timeout, Origin::Dht);
+        counters.dial(DialResult::Reset, Origin::Dht);
+        counters.dial(DialResult::HandshakeFailed, Origin::Dht);
+        counters.dial(DialResult::Refused, Origin::PexReachable);
+        counters.dial(DialResult::Unreachable, Origin::PexReachable);
+        let by_origin: Vec<_> = counters.dial_origins().collect();
+        assert_eq!(
+            by_origin,
+            [
+                ("tracker", [1, 0, 0, 0, 0]),
+                ("pex_reachable", [0, 0, 1, 0, 1]),
+                ("dht", [0, 1, 0, 2, 0]),
+            ]
+        );
+        let total: u64 = counters.dial_results().map(|(_, n)| n).sum();
+        assert_eq!(total, 6, "the totals by result count each dial too");
     }
 }

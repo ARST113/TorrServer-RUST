@@ -222,3 +222,88 @@ async fn late_dials_make_room_for_others() {
     eng.shutdown().await;
     assert_eq!(dialled.iter().filter(|&&d| d).count(), 4);
 }
+
+/// A UDP relay in front of `target` that drops the dialler's first packet (its
+/// uTP SYN, on a lossy link). Returns the relay's address.
+async fn lossy_relay(target: SocketAddr) -> SocketAddr {
+    let relay = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let addr = relay.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut dialler, mut dropped) = (None, false);
+        let mut buf = vec![0; 65536];
+        while let Ok((len, from)) = relay.recv_from(&mut buf).await {
+            if from == target {
+                if let Some(to) = dialler {
+                    let _ = relay.send_to(&buf[..len], to).await;
+                }
+            } else if !dropped {
+                dropped = true;
+            } else {
+                dialler = Some(from);
+                let _ = relay.send_to(&buf[..len], target).await;
+            }
+        }
+    });
+    addr
+}
+
+/// With a single address nothing else waits for the dial slot: the first dial
+/// waits long and resends its uTP SYN, rather than probe 1.5 s, back off and
+/// dial again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_lone_address_is_reached_past_a_lost_syn() {
+    use seedpipe_wire::UtpTransport;
+    let fx = Fixture::new(64 * 1024, &[1024 * 1024], 31);
+    let server = Arc::new(
+        UtpTransport::bind("127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap(),
+    );
+    let ih = fx.info_hash;
+    let listener = server.clone();
+    tokio::spawn(async move {
+        while let Ok((conn, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let local = Handshake::new(ih, Id20::new([9u8; 20]), CAPS);
+                let Ok(mut peer) = PeerConnection::open(conn, &local, Role::Inbound).await else {
+                    return;
+                };
+                while peer.receive().await.is_ok() {}
+            });
+        }
+    });
+    // Only uTP answers there: TCP is refused.
+    let relay = lossy_relay(server.local_addr()).await;
+    let eng = Engine::start(EngineConfig {
+        cache_bytes: 16 << 20,
+        hash_threads: Some(1),
+        dht: false,
+        encryption: seedpipe_engine::Encryption::Off,
+        // Binds the uTP socket the engine dials from.
+        listen: Some("127.0.0.1:0".parse().unwrap()),
+        ..EngineConfig::default()
+    })
+    .await;
+    let start = Instant::now();
+    let torrent = eng
+        .add(
+            fx.meta(),
+            AddOptions {
+                peers: vec![relay],
+                ..AddOptions::default()
+            },
+        )
+        .unwrap();
+    while torrent.counters().peers.load(Ordering::Relaxed) == 0 && start.elapsed().as_secs() < 10 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let took = start.elapsed();
+    eng.shutdown().await;
+    // The long dial's second SYN, a second in, gets through. A 1.5 s probe
+    // sends one SYN only, and its address backs off a second after it gives
+    // up, so without the long dial nothing could connect before 2.5 s.
+    assert!(
+        took < Duration::from_millis(2200),
+        "connected after {took:?}"
+    );
+}

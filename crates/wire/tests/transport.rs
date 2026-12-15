@@ -289,3 +289,213 @@ async fn an_encrypted_dial_sends_its_handshake_inside_the_exchange() {
         [DialStep::Connected, DialStep::Encrypted]
     );
 }
+
+/// A UDP relay in front of `target` that drops the first `drop` packets from
+/// the dialler (its SYNs on a lossy link). Returns the relay's address.
+async fn lossy_relay(target: SocketAddr, mut drop: usize) -> SocketAddr {
+    let relay = tokio::net::UdpSocket::bind(loopback()).await.unwrap();
+    let addr = relay.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut dialler = None;
+        let mut buf = vec![0; 65536];
+        while let Ok((len, from)) = relay.recv_from(&mut buf).await {
+            if from == target {
+                if let Some(to) = dialler {
+                    let _ = relay.send_to(&buf[..len], to).await;
+                }
+            } else if drop > 0 {
+                drop -= 1;
+            } else {
+                dialler = Some(from);
+                let _ = relay.send_to(&buf[..len], target).await;
+            }
+        }
+    });
+    addr
+}
+
+#[tokio::test]
+async fn a_long_dial_resends_a_lost_utp_syn() {
+    use seedpipe_wire::Patience;
+    let server = Arc::new(UtpTransport::bind(loopback()).await.unwrap());
+    let source = Arc::new(UtpTransport::bind(loopback()).await.unwrap());
+    // Nothing listens on TCP there: the race is uTP's alone.
+    let dialer = Dialer::desktop(Arc::new(TcpTransport), Some(source));
+    let listener = server.clone();
+    tokio::spawn(async move { while listener.accept().await.is_ok() {} });
+
+    // One SYN, lost: a full dial gives up.
+    let relay = lossy_relay(server.local_addr(), 1).await;
+    let full = dialer.connect_with(relay, Patience::Full).await;
+    assert_eq!(full.err().unwrap().kind(), std::io::ErrorKind::TimedOut);
+
+    let relay = lossy_relay(server.local_addr(), 1).await;
+    let start = std::time::Instant::now();
+    dialer.connect_with(relay, Patience::Long).await.unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_secs(2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_long_dial_waits_as_long_as_tcp_on_both_transports() {
+    use seedpipe_wire::Patience;
+    use std::time::Duration;
+    let dialer = Dialer::tv(Arc::new(Refusing), Some(Arc::new(Silent)));
+    let long = gives_up_after(&dialer, Patience::Long).await;
+    assert!(
+        (Duration::from_secs(4)..Duration::from_millis(4010)).contains(&long),
+        "{long:?}"
+    );
+}
+
+/// A peer that takes only plaintext: it hangs up on an MSE exchange and
+/// answers a plaintext handshake. Returns its address and the first bytes of
+/// every connection it took.
+#[cfg(feature = "mse")]
+async fn plaintext_only_peer(
+    remote: Handshake,
+) -> (SocketAddr, Arc<std::sync::Mutex<Vec<Vec<u8>>>>) {
+    plaintext_peer(remote, false).await
+}
+
+/// [`plaintext_only_peer`], or with `hang` one that never answers an MSE
+/// exchange and keeps the connection open, as a slow or lossy link would.
+#[cfg(feature = "mse")]
+async fn plaintext_peer(
+    remote: Handshake,
+    hang: bool,
+) -> (SocketAddr, Arc<std::sync::Mutex<Vec<Vec<u8>>>>) {
+    let listener = tokio::net::TcpListener::bind(loopback()).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    tokio::spawn(async move {
+        while let Ok((mut io, _)) = listener.accept().await {
+            let mut first = vec![0; 20];
+            if io.read_exact(&mut first).await.is_err() {
+                continue;
+            }
+            log.lock().unwrap().push(first.clone());
+            if first != b"\x13BitTorrent protocol" {
+                if hang {
+                    tokio::spawn(async move {
+                        let mut sink = [0; 64];
+                        while io.read(&mut sink).await.is_ok_and(|n| n > 0) {}
+                    });
+                }
+                continue;
+            }
+            let mut rest = [0; 48];
+            io.read_exact(&mut rest).await.unwrap();
+            io.write_all(&remote.encode()).await.unwrap();
+            tokio::spawn(async move {
+                let mut sink = [0; 64];
+                while io.read(&mut sink).await.is_ok_and(|n| n > 0) {}
+            });
+        }
+    });
+    (addr, seen)
+}
+
+/// With `Prefer`, a peer that took only plaintext is redialled in plaintext
+/// at once, without the MSE attempt it refused; `Require` still never dials
+/// it in plaintext.
+#[cfg(feature = "mse")]
+#[tokio::test]
+async fn a_plaintext_only_peer_is_redialled_without_the_mse_attempt() {
+    use seedpipe_wire::{Encryption, Patience, Route};
+    let info = Id20::new([6; 20]);
+    let local = Handshake::new(info, Id20::new([1; 20]), Capabilities::default());
+    let remote = Handshake::new(info, Id20::new([2; 20]), Capabilities::default());
+    let (addr, seen) = plaintext_only_peer(remote).await;
+    let plain = |seen: &[Vec<u8>]| {
+        seen.iter()
+            .map(|first| first == b"\x13BitTorrent protocol")
+            .collect::<Vec<_>>()
+    };
+    let dialer = Dialer::desktop(Arc::new(TcpTransport), None).with_encryption(Encryption::Prefer);
+
+    let opened = dialer.open_peer_via(addr, &local, Patience::Full, Route::default(), &|_| {});
+    let (peer, route) = opened.await.unwrap();
+    assert_eq!(peer.remote(), remote);
+    assert_eq!(route, Route::new(true, false));
+    assert_eq!(
+        plain(&seen.lock().unwrap()),
+        [false, true],
+        "MSE, then plaintext"
+    );
+
+    let opened = dialer.open_peer_via(addr, &local, Patience::Full, route, &|_| {});
+    let (_, again) = opened.await.unwrap();
+    assert_eq!(again, route);
+    assert_eq!(
+        plain(&seen.lock().unwrap()),
+        [false, true, true],
+        "straight to plaintext"
+    );
+
+    let required =
+        Dialer::desktop(Arc::new(TcpTransport), None).with_encryption(Encryption::Require);
+    let opened = required.open_peer_via(addr, &local, Patience::Full, route, &|_| {});
+    assert!(opened.await.is_err());
+    assert_eq!(plain(&seen.lock().unwrap()), [false, true, true, false]);
+}
+
+/// With `Prefer`, an MSE exchange that timed out teaches nothing: the
+/// plaintext redial connects, but the next dial tries MSE again.
+#[cfg(feature = "mse")]
+#[tokio::test]
+async fn a_timed_out_exchange_does_not_mark_the_peer_plaintext_only() {
+    use seedpipe_wire::{Encryption, Patience, Route};
+    let info = Id20::new([7; 20]);
+    let local = Handshake::new(info, Id20::new([1; 20]), Capabilities::default());
+    let remote = Handshake::new(info, Id20::new([2; 20]), Capabilities::default());
+    let (addr, seen) = plaintext_peer(remote, true).await;
+    let dialer = Dialer::desktop(Arc::new(TcpTransport), None).with_encryption(Encryption::Prefer);
+    let opened = dialer.open_peer_via(addr, &local, Patience::Full, Route::default(), &|_| {});
+    let (peer, route) = opened.await.unwrap();
+    assert_eq!(peer.remote(), remote);
+    assert_eq!(seen.lock().unwrap().len(), 2, "MSE, then plaintext");
+    assert_eq!(route, Route::default());
+}
+
+/// Answers at once with a peer that completes the handshake as its `Handshake`.
+struct Handshaking(Handshake);
+
+impl seedpipe_wire::Transport for Handshaking {
+    fn connect(&self, _: SocketAddr) -> seedpipe_wire::ConnectFuture<'_> {
+        let remote = self.0;
+        Box::pin(async move {
+            let (ours, theirs) = tokio::io::duplex(1024);
+            tokio::spawn(async move {
+                if let Ok((io, _)) = handshake(theirs, &remote, Role::Inbound).await {
+                    std::future::pending::<()>().await;
+                    drop(io);
+                }
+            });
+            Ok(Box::new(ours) as seedpipe_wire::BoxConn)
+        })
+    }
+}
+
+/// A peer is learned as uTP-only when TCP failed, not when uTP merely won
+/// the race (TCP's SYN lost on the way); once learned, a dial that uTP wins
+/// again keeps it.
+#[tokio::test(start_paused = true)]
+async fn utp_is_learned_only_when_tcp_failed() {
+    use seedpipe_wire::{Patience, Route};
+    let info = Id20::new([8; 20]);
+    let local = Handshake::new(info, Id20::new([1; 20]), Capabilities::default());
+    let remote = Handshake::new(info, Id20::new([2; 20]), Capabilities::default());
+    let addr = SocketAddr::from(([127, 0, 0, 1], 6881));
+    let utp = || Some(Arc::new(Handshaking(remote)) as Arc<dyn seedpipe_wire::Transport>);
+    let lost_syn = Dialer::tv(Arc::new(Silent), utp());
+    let refused = Dialer::tv(Arc::new(Refusing), utp());
+
+    let dial = lost_syn.open_peer_via(addr, &local, Patience::Full, Route::default(), &|_| {});
+    assert_eq!(dial.await.unwrap().1, Route::default(), "TCP still waiting");
+    let dial = refused.open_peer_via(addr, &local, Patience::Full, Route::default(), &|_| {});
+    let route = dial.await.unwrap().1;
+    assert_eq!(route, Route::new(false, true), "TCP refused");
+    let dial = lost_syn.open_peer_via(addr, &local, Patience::Full, route, &|_| {});
+    assert_eq!(dial.await.unwrap().1, route, "uTP first, and it won");
+}

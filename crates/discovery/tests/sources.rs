@@ -8,7 +8,9 @@ use std::{
 };
 
 use futures::StreamExt;
-use seedpipe_discovery::{ManualSource, PeerBook, PeerSource, PexSource, SourceCtx, discover};
+use seedpipe_discovery::{
+    ManualSource, Origin, PeerBook, PeerSource, PexSource, SourceCtx, discover,
+};
 use seedpipe_wire::Id20;
 
 fn peer(port: u16) -> SocketAddr {
@@ -39,8 +41,67 @@ async fn merged_sources_deduplicate_and_filter_invalid_candidates() {
         candidates.next().await.unwrap(),
         candidates.next().await.unwrap(),
     ];
-    seen.sort_unstable();
-    assert_eq!(seen, [peer(5555), public]);
+    seen.sort_unstable_by_key(|&(addr, _)| addr);
+    // Each comes with its source's origin.
+    assert_eq!(seen, [(peer(5555), Origin::Other), (public, Origin::Pex)]);
+}
+
+/// A tracker that names one address once told to.
+struct LateTracker(SocketAddr, Arc<tokio::sync::Notify>);
+
+impl PeerSource for LateTracker {
+    fn start(&self, _: Id20, _: SourceCtx) -> futures::stream::BoxStream<'static, SocketAddr> {
+        let (addr, go) = (self.0, self.1.clone());
+        futures::stream::once(async move {
+            go.notified().await;
+            addr
+        })
+        .boxed()
+    }
+
+    fn origin(&self) -> Origin {
+        Origin::Tracker
+    }
+}
+
+/// An address PEX named first comes again when a tracker names it, so the
+/// book moves it to the tracker's dial class; a later PEX repeat does not.
+#[tokio::test]
+async fn a_repeat_from_a_better_source_comes_through() {
+    let addr = SocketAddr::from(([198, 51, 100, 8], 6881));
+    let other = SocketAddr::from(([198, 51, 100, 9], 6881));
+    let pex = PexSource::new();
+    let go = Arc::new(tokio::sync::Notify::new());
+    let sources: Vec<Arc<dyn PeerSource>> = vec![
+        Arc::new(pex.clone()),
+        Arc::new(LateTracker(addr, go.clone())),
+    ];
+    let info = Id20::new([14; 20]);
+    let ctx = SourceCtx {
+        peer_id: Id20::new([3; 20]),
+        port: 6881,
+        stats: None,
+    };
+    let mut candidates = discover(info, ctx, &sources);
+    let mut book = PeerBook::new(8);
+    pex.submit(info, addr);
+    let (a, origin) = candidates.next().await.unwrap();
+    assert_eq!((a, origin), (addr, Origin::Pex));
+    book.add_from(a, origin);
+    go.notify_one();
+    pex.submit(info, other);
+    let mut got = Vec::new();
+    let wait = Duration::from_secs(1);
+    while let Ok(Some((a, origin))) = tokio::time::timeout(wait, candidates.next()).await {
+        got.push((a, origin));
+        book.add_from(a, origin);
+    }
+    assert_eq!(book.origin(addr), Origin::Tracker, "{got:?}");
+    // A worse source's repeat is still dropped.
+    let third = SocketAddr::from(([198, 51, 100, 10], 6881));
+    pex.submit(info, addr);
+    pex.submit(info, third);
+    assert_eq!(candidates.next().await, Some((third, Origin::Pex)));
 }
 
 /// CORE-24: loopback and link-local candidates are dialled only from configured
@@ -63,7 +124,8 @@ async fn local_candidates_come_only_from_configured_sources() {
             stats: None,
         },
         &sources,
-    );
+    )
+    .map(|(addr, _)| addr);
     for local in [
         "127.0.0.1:80",
         "127.8.0.1:80",
@@ -110,6 +172,55 @@ fn peer_book_backs_off_and_prioritizes_last_good() {
     );
     book.ban(peer(1));
     assert_eq!(book.candidates(now), [peer(2)]);
+}
+
+/// The book keeps how each address last connected, survives what reorders
+/// the address (a demotion, a lost good standing), forgets it when told, and
+/// keeps it under the IPv4 form of a mapped address.
+#[test]
+fn peer_book_remembers_and_forgets_how_a_peer_answered() {
+    use seedpipe_wire::Route;
+    let now = Instant::now();
+    let mut book = PeerBook::new(4);
+    let plain = Route::new(true, false);
+    let utp = Route::new(false, true);
+    assert!(book.add(peer(1)));
+    assert!(book.add(peer(2)));
+    assert_eq!(book.route(peer(1)), Route::default());
+    book.set_route(peer(1), plain);
+    book.set_route(peer(2), utp);
+    book.set_route(peer(3), plain);
+    assert_eq!(book.route(peer(3)), Route::default(), "not in the book");
+    book.demote(peer(1), Duration::from_secs(1), now);
+    book.forget_good(peer(2));
+    book.record_failure(peer(2), now);
+    assert_eq!((book.route(peer(1)), book.route(peer(2))), (plain, utp));
+    let mapped: SocketAddr = "[::ffff:127.0.0.1]:2".parse().unwrap();
+    assert_eq!(book.route(mapped), utp);
+    book.set_route(peer(2), Route::default());
+    assert_eq!(book.route(peer(2)), Route::default());
+    assert_eq!(Route::from_bits(plain.to_bits() | 0x80), plain);
+}
+
+#[test]
+fn peer_book_caps_backoff_when_asked() {
+    let now = Instant::now();
+    let mut book = PeerBook::new(2);
+    assert!(book.add(peer(1)));
+    assert!(book.add(peer(2)));
+    for _ in 0..5 {
+        book.record_failure(peer(1), now);
+        book.record_failure_within(peer(2), now, Duration::from_secs(4));
+    }
+    // 16 s for the fifth failure; capped at 4 s.
+    let later = now + Duration::from_secs(4);
+    assert_eq!(book.candidates(later), [peer(2)]);
+    assert!(book.candidates(later - Duration::from_millis(1)).is_empty());
+    assert_eq!(book.candidates(now + Duration::from_secs(16)).len(), 2);
+    // Its failures still count: an uncapped failure next backs off in full.
+    book.record_failure(peer(2), later);
+    assert_eq!(book.candidates(later + Duration::from_secs(31)), [peer(1)]);
+    assert_eq!(book.candidates(later + Duration::from_secs(32)).len(), 2);
 }
 
 #[tokio::test]
@@ -1057,4 +1168,68 @@ fn claimed_seeds_rank_only_among_untried_peers_and_drop_out_on_failure() {
     book.claim_seed(peer(3));
     let after = now + Duration::from_secs(601);
     assert_eq!(*book.candidates(after).last().unwrap(), peer(3));
+}
+
+#[test]
+fn untried_peers_are_dialled_by_source_interleaved() {
+    let now = Instant::now();
+    let mut book = PeerBook::new(64);
+    let origins = [
+        Origin::Tracker,
+        Origin::PexReachable,
+        Origin::Pex,
+        Origin::Dht,
+    ];
+    for (i, origin) in origins.into_iter().enumerate() {
+        for n in 0..8 {
+            assert!(book.add_from(peer(100 * (i as u16 + 1) + n), origin));
+        }
+    }
+    let order: Vec<Origin> = book
+        .candidates(now)
+        .into_iter()
+        .map(|addr| book.origin(addr))
+        .collect();
+    assert_eq!(order.len(), 32);
+    assert_eq!(order[..2], [Origin::Tracker, Origin::PexReachable]);
+    // Of the first 10 dials: 4 tracker, 3 reachable PEX, 2 PEX and 1 DHT.
+    let count = |o| order[..10].iter().filter(|&&x| x == o).count();
+    assert_eq!(
+        origins.map(count),
+        [4, 3, 2, 1],
+        "classes are interleaved, not strict: {order:?}"
+    );
+    assert_eq!(order[9], Origin::Dht);
+    // A failed tracker peer still waits behind every untried one.
+    book.record_failure(peer(100), now);
+    let later = now + Duration::from_secs(120);
+    assert_eq!(*book.candidates(later).last().unwrap(), peer(100));
+}
+
+#[test]
+fn a_dht_peer_is_not_starved_by_many_tracker_peers() {
+    let now = Instant::now();
+    let mut book = PeerBook::new(512);
+    for n in 0..200 {
+        book.add_from(peer(1000 + n), Origin::Tracker);
+    }
+    book.add_from(peer(7), Origin::Dht);
+    let order = book.candidates(now);
+    let at = order.iter().position(|&a| a == peer(7)).unwrap();
+    assert_eq!(at, 4, "the DHT peer goes after 4 tracker peers");
+}
+
+#[test]
+fn a_peer_named_again_keeps_its_most_promising_origin() {
+    let mut book = PeerBook::new(8);
+    assert!(book.add_from(peer(1), Origin::Dht));
+    assert!(!book.add_from(peer(1), Origin::Pex));
+    assert_eq!(book.origin(peer(1)), Origin::Pex);
+    assert!(!book.add_from(peer(1), Origin::Tracker));
+    assert!(!book.add_from(peer(1), Origin::Dht));
+    assert!(!book.add(peer(1)));
+    assert_eq!(book.origin(peer(1)), Origin::Tracker);
+    assert!(book.add(peer(2)));
+    assert_eq!(book.origin(peer(2)), Origin::Other);
+    assert_eq!(book.origin(peer(3)), Origin::Other);
 }

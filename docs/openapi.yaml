@@ -2225,6 +2225,12 @@ components:
           type: object
           description: 'Finished outbound connection attempts by outcome since the torrent was loaded: ok, timeout, refused, reset, unreachable, handshake_failed, closed_early and other.'
           additionalProperties: {$ref: '#/components/schemas/Count'}
+        dial_sources:
+          type: object
+          description: 'The same attempts by where the address came from (tracker, lsd, pex_reachable, pex, dht, lookup, known, other; only those with any), each by outcome: ok, timeout, refused, hung_up (reset or failed handshake) and other.'
+          additionalProperties:
+            type: object
+            additionalProperties: {$ref: '#/components/schemas/Count'}
         transfer:
           type: object
           required: [download_bytes_per_sec, upload_bytes_per_sec, downloaded_bytes, uploaded_bytes, duplicate_bytes]

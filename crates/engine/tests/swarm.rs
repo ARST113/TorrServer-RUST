@@ -1506,3 +1506,55 @@ async fn it_stalled_frame_does_not_block_the_piece() {
     );
     eng.shutdown().await;
 }
+
+/// Dials are counted by where their address came from: a peer a DHT-like
+/// source named shows under "dht", not under the manual peers' "other".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dials_are_counted_by_the_source_that_named_the_peer() {
+    use seedpipe_discovery::{Origin, PeerSource, SourceCtx};
+    use seedpipe_engine::Id20;
+    use std::net::SocketAddr;
+
+    struct Dht(SocketAddr);
+    impl PeerSource for Dht {
+        fn start(&self, _: Id20, _: SourceCtx) -> futures::stream::BoxStream<'static, SocketAddr> {
+            futures::stream::iter([self.0]).boxed()
+        }
+        fn local(&self) -> bool {
+            true
+        }
+        fn origin(&self) -> Origin {
+            Origin::Dht
+        }
+    }
+
+    let fx = Fixture::new(64 * 1024, &[256 * 1024], 21);
+    let good = seeder(&fx, Faults::default()).await;
+    let eng = Engine::start(EngineConfig {
+        dht: false,
+        listen: None,
+        ..EngineConfig::default()
+    })
+    .await;
+    let t = eng
+        .add(
+            fx.meta(),
+            AddOptions {
+                peers: Vec::new(),
+                sources: vec![std::sync::Arc::new(Dht(good))],
+            },
+        )
+        .unwrap();
+    let got = tokio::time::timeout(
+        Duration::from_secs(15),
+        read_all(t.open(FileIdx(0), 0).unwrap()),
+    )
+    .await
+    .expect("never completed");
+    assert!(got == *fx.data, "bytes differ");
+    let by_origin: Vec<_> = t.counters().dial_origins().collect();
+    assert_eq!(by_origin.len(), 1, "{by_origin:?}");
+    assert_eq!(by_origin[0].0, "dht");
+    assert!(by_origin[0].1[0] >= 1, "the dial connected: {by_origin:?}");
+    eng.shutdown().await;
+}

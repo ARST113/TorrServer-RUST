@@ -291,6 +291,21 @@ fn torrent_text(s: &Value) -> Result<String, String> {
     if !dials.is_empty() {
         let _ = writeln!(out, "  dials so far: {}", dials.join(", "));
     }
+    // Connected of tried, by where the address came from.
+    let sources: Vec<String> = s["dial_sources"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(source, outcomes)| {
+            let counts = outcomes.as_object().into_iter().flatten();
+            let tried: u64 = counts.filter_map(|(_, n)| n.as_u64()).sum();
+            let ok = outcomes["ok"].as_u64().unwrap_or(0);
+            format!("{source} {ok}/{tried}")
+        })
+        .collect();
+    if !sources.is_empty() {
+        let _ = writeln!(out, "  connected by source: {}", sources.join(", "));
+    }
     let streams = s["streams"]
         .as_array()
         .ok_or("invalid torrent status: missing streams")?;
@@ -427,6 +442,25 @@ mod tests {
             let text = daemon_text(&json!({ "update": update }));
             assert!(!text.contains("update"), "{text}");
         }
+    }
+
+    #[test]
+    fn torrent_dial_sources_line() {
+        let s = json!({
+            "name": "x", "info_hash": "ab", "state": "active", "streams": [],
+            "dial_sources": {
+                "tracker": {"ok": 3, "timeout": 5, "refused": 1, "hung_up": 0, "other": 1},
+                "dht": {"ok": 0, "timeout": 4, "refused": 0, "hung_up": 0, "other": 0}
+            }
+        });
+        let text = torrent_text(&s).unwrap_or_default();
+        assert!(
+            text.contains("  connected by source: dht 0/4, tracker 3/10\n"),
+            "{text}"
+        );
+        let older = json!({"name": "x", "info_hash": "ab", "state": "active", "streams": []});
+        let text = torrent_text(&older).unwrap_or_default();
+        assert!(!text.contains("by source"), "{text}");
     }
 
     #[test]

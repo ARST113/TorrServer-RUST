@@ -275,6 +275,58 @@ async fn a_stream_starting_mid_file_still_probes_the_head() {
     eng.shutdown().await;
 }
 
+/// A WebM head lasting `secs` whose SeekHead puts the Cues at file offset `cues`,
+/// followed by Tags `cues_len` bytes later.
+fn webm_with_cues(len: usize, secs: f64, cues: u64, cues_len: u64) -> Vec<u8> {
+    let mut v = vec![0x1A, 0x45, 0xDF, 0xA3, 0x87, 0x42, 0x82, 0x84];
+    v.extend_from_slice(b"webm");
+    v.extend_from_slice(&[0x18, 0x53, 0x80, 0x67, 0xFF]); // Segment, unknown size
+    let data = v.len() as u64;
+    let seek = |id: [u8; 4], at: u64| {
+        let mut s = vec![0x4D, 0xBB, 0x8E, 0x53, 0xAB, 0x84];
+        s.extend_from_slice(&id);
+        s.extend_from_slice(&[0x53, 0xAC, 0x84]);
+        s.extend_from_slice(&((at - data) as u32).to_be_bytes());
+        s
+    };
+    v.extend_from_slice(&[0x11, 0x4D, 0x9B, 0x74, 0xA2]); // SeekHead
+    v.extend(seek([0x1C, 0x53, 0xBB, 0x6B], cues));
+    v.extend(seek([0x12, 0x54, 0xC3, 0x67], cues + cues_len)); // Tags
+    v.extend_from_slice(&[0x15, 0x49, 0xA9, 0x66, 0x8B, 0x44, 0x89, 0x88]); // Info, Duration
+    v.extend_from_slice(&(secs * 1000.0).to_be_bytes());
+    v.extend_from_slice(&[0x1F, 0x43, 0xB6, 0x75, 0xFF]); // Cluster
+    let pad = pattern(len - v.len(), 3);
+    v.extend(pad);
+    v
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_cues_a_seek_head_points_to_are_fetched_at_open() {
+    // A player reads the Cues right after the head; the engine fetches them
+    // before the player asks, although the stream is nowhere near them.
+    // Past what the 64 MiB cache lets a readahead reach.
+    let len = 160 * MIB;
+    let secs = 80.0;
+    let cues = 150 * MIB + 4096;
+    let fx = Fixture::with_data(
+        256 * 1024,
+        &[("movie.webm".to_string(), len)],
+        webm_with_cues(len as usize, secs, cues, 300 * 1024),
+    );
+    let eng = engine(Duration::from_secs(60)).await;
+    let t = add(&eng, &fx).await;
+    t.prebuffer(FileIdx(0), 0, 1.0).unwrap();
+    let first = seedpipe_types::PieceIdx((cues / (256 * 1024)) as u32);
+    let last = seedpipe_types::PieceIdx(((cues + 300 * 1024 - 1) / (256 * 1024)) as u32);
+    wait_for("the Cues", 20, || {
+        (t.has_piece(first) && t.has_piece(last)).then_some(())
+    })
+    .await;
+    // Not the readahead: the piece before the Cues is not fetched.
+    assert!(!t.has_piece(seedpipe_types::PieceIdx(first.0 - 1)));
+    eng.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn peek_does_not_hold_the_lease_and_a_repost_clears_the_handoff() {
     let fx = Fixture::new(256 * 1024, &[24 * MIB, 24 * MIB], 13);

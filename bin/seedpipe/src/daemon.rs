@@ -321,6 +321,10 @@ pub(crate) struct ServeOptions {
     /// Fail a reader after this long without a needed piece (default 30, minimum 11).
     #[arg(long, value_name = "SECONDS", env = "SEEDPIPE_STALL_TIMEOUT", value_parser = clap::value_parser!(u32).range(11..), help_heading = "Torrent engine")]
     stall_timeout: Option<u32>,
+    /// Fail a reader after this long waiting on one piece even while its data still
+    /// arrives (default 300; never less than the stall timeout).
+    #[arg(long, value_name = "SECONDS", env = "SEEDPIPE_STALL_HARD_LIMIT", value_parser = clap::value_parser!(u32).range(11..), help_heading = "Torrent engine")]
+    stall_hard_limit: Option<u32>,
     /// With daemon state, unload a torrent asleep this long with no stream open
     /// back to its saved record; its next use loads it again (default 30, 0 = never).
     #[arg(
@@ -432,6 +436,7 @@ struct FileConfig {
     bind_interface: Option<String>,
     bind_address: Option<std::net::IpAddr>,
     stall_timeout: Option<u32>,
+    stall_hard_limit: Option<u32>,
     idle_unload: Option<u32>,
     /// KiB/s; 0 is none.
     download_limit: Option<u32>,
@@ -495,7 +500,16 @@ pub(crate) fn check_config(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn parse_config(path: &Path, bytes: &[u8]) -> Result<FileConfig, String> {
-    serde_json::from_slice(bytes).map_err(|e| format!("config {}: {e}", path.display()))
+    let file: FileConfig =
+        serde_json::from_slice(bytes).map_err(|e| format!("config {}: {e}", path.display()))?;
+    // The same minimum as `--stall-hard-limit`.
+    if file.stall_hard_limit.is_some_and(|secs| secs < 11) {
+        return Err(format!(
+            "config {}: stall_hard_limit must be at least 11 seconds",
+            path.display()
+        ));
+    }
+    Ok(file)
 }
 
 impl ServeOptions {
@@ -793,6 +807,9 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
         return Err("stall timeout must exceed the 10 s watchdog warning".to_owned());
     }
     cfg.sched.stall_ladder[3] = seedpipe_types::ticks::secs(u64::from(stall_timeout));
+    if let Some(secs) = options.stall_hard_limit.or(file.stall_hard_limit) {
+        cfg.sched.stall_hard_limit = seedpipe_types::ticks::secs(u64::from(secs));
+    }
     if let Some(minutes) = options.idle_unload.or(file.idle_unload) {
         cfg.idle_unload = idle_unload(minutes);
     }
@@ -3167,6 +3184,22 @@ mod tests {
                 .idle_unload
         };
         assert_eq!(flag(&["--idle-unload", "5"]), Some(5));
+        let hard = Cli::try_parse_from(["t", "--stall-hard-limit", "120"]).unwrap();
+        assert_eq!(hard.serve.stall_hard_limit, Some(120));
+        assert!(Cli::try_parse_from(["t", "--stall-hard-limit", "10"]).is_err());
+        let file: FileConfig = serde_json::from_str(r#"{"stall_hard_limit": 120}"#).unwrap();
+        assert_eq!(file.stall_hard_limit, Some(120));
+        let path = Path::new("c.json");
+        assert!(check_config(path, br#"{"stall_hard_limit": 11}"#).is_ok());
+        assert!(
+            check_config(path, br#"{"stall_hard_limit": 10}"#).is_err(),
+            "the file key has the flag's minimum"
+        );
+        assert_eq!(
+            EngineConfig::default().sched.stall_hard_limit,
+            seedpipe_types::ticks::secs(300),
+            "the user guide's default"
+        );
         let file: FileConfig = serde_json::from_str(r#"{"idle_unload": 0}"#).unwrap();
         assert_eq!(file.idle_unload, Some(0));
         assert_eq!(idle_unload(5), Some(Duration::from_secs(300)));

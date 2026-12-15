@@ -324,6 +324,7 @@ fn serve_keys(profile: Profile) -> Vec<Key> {
         key("bind_interface", Some("SEEDPIPE_BIND_INTERFACE"), "none"),
         key("bind_address", Some("SEEDPIPE_BIND_ADDRESS"), "none"),
         key("stall_timeout", Some("SEEDPIPE_STALL_TIMEOUT"), "30"),
+        key("stall_hard_limit", Some("SEEDPIPE_STALL_HARD_LIMIT"), "300"),
         key("idle_unload", Some("SEEDPIPE_IDLE_UNLOAD"), "30"),
         key("keep_warm", Some("SEEDPIPE_KEEP_WARM"), "300"),
         key("no_keep_awake", None, "false"),

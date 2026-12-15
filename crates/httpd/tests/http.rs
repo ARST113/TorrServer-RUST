@@ -967,6 +967,11 @@ async fn stalled_http_body_reaches_watchdog_and_ends_short() {
         metrics.contains("\nseedpipe_stream_failures_total 1\n"),
         "{metrics}"
     );
+    // The seeder holds the piece but never sends it.
+    assert!(
+        metrics.contains("\nseedpipe_stream_stall_failures_total{cause=\"no_progress\"} 1\n"),
+        "{metrics}"
+    );
     for level in 1..=3 {
         let line = format!("\nseedpipe_stream_watchdog_escalations_total{{level=\"{level}\"}} 1\n");
         assert!(metrics.contains(&line), "{metrics}");

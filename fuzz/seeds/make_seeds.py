@@ -58,7 +58,23 @@ mkv_scaled = mkv(
 mp4_head = ftyp + box(b"moov", mvhd_v0(600, 600 * 3723)) + box(b"mdat", bytes(256))
 mp4_tail = ftyp + box(b"mdat", bytes(512)) + box(b"moov", mvhd_v1(90_000, 90_000 * 7200))
 
+# A SeekHead whose entries put the Cues (and Tags after them) past the body.
+seek_head = el(
+    b"\x11\x4d\x9b\x74",
+    el(b"\x4d\xbb", el(b"\x53\xab", b"\x1c\x53\xbb\x6b") + el(b"\x53\xac", struct.pack(">I", 1 << 20)))
+    + el(b"\x4d\xbb", el(b"\x53\xab", b"\x12\x54\xc3\x67") + el(b"\x53\xac", struct.pack(">I", 3 << 19))),
+)
+# A live-muxed Segment of unknown size, so the Cues may lie past the body.
+mkv_cues = (
+    el(b"\x1a\x45\xdf\xa3", el(b"\x42\x82", b"matroska"))
+    + b"\x18\x53\x80\x67\xff"
+    + seek_head
+    + el(b"\x15\x49\xa9\x66", el(b"\x44\x89", struct.pack(">d", 5_400_000.0)))
+    + el(b"\x1f\x43\xb6\x75", bytes(64))
+)
+
 container("mkv_f64", mkv_f64)
+container("mkv_seek_head_cues", mkv_cues, claimed=2 << 20)
 container("mkv_scaled_f32", mkv_scaled)
 container("mkv_partial", mkv_f64, resident=20)
 container("mp4_moov_first", mp4_head)

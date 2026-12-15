@@ -787,55 +787,74 @@ fn sim_hol_tv_burst() {
 
 /// The burst shrinks without passing what is held and without stalling a
 /// player (`scenarios::burst_shrink`): at once when the platform takes the
-/// allowance back, and about 10 s after the last download-bound reader.
+/// allowance back, and about 10 s after the last download-bound reader. With
+/// the paced demand off (`burst_paced_secs` 0) it is back at the base then;
+/// with it the 2 MB/s player beside the download keeps what its readahead
+/// needs (about 20 s of it: 50 MiB), well below the 128 MiB the download had.
 #[test]
 fn sim_burst_shrink() {
     let (seed, _) = scenario_seed();
-    let mut scn = apply_env(scenarios::burst_shrink(seed));
-    scn.limits.check_every = scn.limits.check_every.max(16);
-    let rep = run(&scn);
-    show(&rep);
     let mut c = Checks::new("sim_burst_shrink");
-    common(&mut c, &rep, true);
-    let base = (32 << 20) / seedpipe_types::SLAB_LEN;
-    let cap_at = |t: u64| {
-        rep.timeline
-            .iter()
-            .find(|s| s.at == ticks::secs(t))
-            .map_or(0, |s| s.cap_slabs)
-    };
-    let caps: Vec<u32> = (0..=60).map(cap_at).collect();
-    c.note(format!("cap by second (slabs): {caps:?}"));
-    c.require(
-        rep.budget.cap_below_held == 0,
-        "the cap was lowered below what was held",
-    );
-    c.require(
-        rep.timeline
-            .iter()
-            .all(|s| s.held_slabs <= s.cap_slabs + rep.memory.emergency_slabs),
-        "held above the cap in effect plus the critical piece",
-    );
-    c.require(
-        cap_at(19) > base,
-        format!("no burst by 19 s: {}", cap_at(19)),
-    );
-    c.require(
-        cap_at(23) == base,
-        format!("cap {} slabs 3 s after the allowance went", cap_at(23)),
-    );
-    c.require(
-        cap_at(35) > base,
-        format!("no burst again by 35 s: {}", cap_at(35)),
-    );
-    c.require(
-        cap_at(55) == base,
-        format!("cap {} slabs 15 s after the download closed", cap_at(55)),
-    );
-    c.require(
-        rep.readers.stalls == 0,
-        format!("{} player stall(s)", rep.readers.stalls),
-    );
+    for paced in [false, true] {
+        let mut scn = apply_env(scenarios::burst_shrink(seed));
+        scn.limits.check_every = scn.limits.check_every.max(16);
+        if !paced {
+            scn.sched.burst_paced_secs = 0;
+        }
+        let rep = run(&scn);
+        show(&rep);
+        common(&mut c, &rep, true);
+        let base = (32 << 20) / seedpipe_types::SLAB_LEN;
+        let cap_at = |t: u64| {
+            rep.timeline
+                .iter()
+                .find(|s| s.at == ticks::secs(t))
+                .map_or(0, |s| s.cap_slabs)
+        };
+        let caps: Vec<u32> = (0..=60).map(cap_at).collect();
+        c.note(format!("paced {paced}: cap by second (slabs): {caps:?}"));
+        c.require(
+            rep.budget.cap_below_held == 0,
+            "the cap was lowered below what was held",
+        );
+        c.require(
+            rep.timeline
+                .iter()
+                .all(|s| s.held_slabs <= s.cap_slabs + rep.memory.emergency_slabs),
+            "held above the cap in effect plus the critical piece",
+        );
+        c.require(
+            cap_at(19) > base,
+            format!("no burst by 19 s: {}", cap_at(19)),
+        );
+        c.require(
+            cap_at(23) == base,
+            format!("cap {} slabs 3 s after the allowance went", cap_at(23)),
+        );
+        c.require(
+            cap_at(35) > base,
+            format!("no burst again by 35 s: {}", cap_at(35)),
+        );
+        if paced {
+            let player = (64 << 20) / seedpipe_types::SLAB_LEN;
+            c.require(
+                cap_at(55) > base && cap_at(55) <= player,
+                format!(
+                    "cap {} slabs 15 s after the download closed, not the player's need",
+                    cap_at(55)
+                ),
+            );
+        } else {
+            c.require(
+                cap_at(55) == base,
+                format!("cap {} slabs 15 s after the download closed", cap_at(55)),
+            );
+        }
+        c.require(
+            rep.readers.stalls == 0,
+            format!("{} player stall(s)", rep.readers.stalls),
+        );
+    }
     c.finish();
 }
 
@@ -1394,6 +1413,74 @@ fn sim_chunked_closed_ranges() {
             "chunked player read {} MB with the seek switches, {} MB without",
             on.2 / 1_000_000,
             off.2 / 1_000_000
+        ),
+    );
+    c.finish();
+}
+
+/// A player-paced reader on the TV profile on a swarm that stalls for 15-30 s
+/// at a time (`scenarios::paced_tv_bursty`), seeds 1-6, at a fixed 32 MiB and
+/// bursting toward 128 MiB as the TV app grants it, with and without the
+/// paced demand (`burst_paced_secs`). Without it the burst grows only while
+/// the player refills its buffer after a stall and shrinks 10 s later, so
+/// the next stall finds a short readahead: 6 stalls, 45.6 s (fixed 32 MiB:
+/// 17, 109.9 s); with it 2 stalls, 1.2 s, the mean cap 58 -> 68 MiB. The
+/// stall time with it must stay under half of that without.
+#[test]
+fn sim_paced_tv_bursty() {
+    let (seed, _) = scenario_seed();
+    let mut c = Checks::new("sim_paced_tv_bursty");
+    let names = ["fixed 32 MiB", "burst, paced off", "burst"];
+    let mut tot = [(0u64, 0 as Tick, 0f64, 0f64); 3];
+    for s in seed..seed + 6 {
+        let mut scn = apply_env(scenarios::paced_tv_bursty(s));
+        scn.limits.check_every = 1024;
+        let fixed = run(&scn);
+        let mut off = tv_allowance_ramp(scn.clone().burst(128 * MIB));
+        off.sched.burst_paced_secs = 0;
+        let off = run(&off);
+        let on = run(&tv_allowance_ramp(scn.clone().burst(128 * MIB)));
+        let mut line = format!("seed {s}:");
+        for (i, r) in [&fixed, &off, &on].into_iter().enumerate() {
+            common(&mut c, r, true);
+            let mean_cap = r
+                .timeline
+                .iter()
+                .map(|x| f64::from(x.cap_slabs))
+                .sum::<f64>()
+                / r.timeline.len().max(1) as f64
+                * f64::from(seedpipe_types::SLAB_LEN)
+                / MIB as f64;
+            tot[i].0 += r.readers.stalls;
+            tot[i].1 += r.readers.stall_time;
+            tot[i].2 = tot[i].2.max(peak_cap_mib(r));
+            tot[i].3 += mean_cap / 6.0;
+            line += &format!(
+                " [{}] {} stalls {:.1} s, cap peak {:.0} mean {:.0} MiB;",
+                names[i],
+                r.readers.stalls,
+                ms(r.readers.stall_time) / 1e3,
+                peak_cap_mib(r),
+                mean_cap
+            );
+        }
+        c.note(line);
+    }
+    for (name, t) in names.iter().zip(&tot) {
+        c.note(format!(
+            "{name}: {} stalls {:.1} s, cap peak {:.0} MiB, mean {:.0} MiB",
+            t.0,
+            ms(t.1) / 1e3,
+            t.2,
+            t.3
+        ));
+    }
+    c.target(
+        2 * tot[2].1 <= tot[1].1,
+        format!(
+            "TARGET: stalled {:.1} s with the paced demand, {:.1} s without",
+            ms(tot[2].1) / 1e3,
+            ms(tot[1].1) / 1e3
         ),
     );
     c.finish();

@@ -114,6 +114,7 @@ API встроен в `seedpipe serve`. Схемы управляющих зап
 | `seedpipe_stream_watchdog_escalations_total` | counter | `level`: `1`, `2`, `3` | Шаги сторожевого механизма при остановке потока: запросить те же блоки у большего числа пиров, заново искать пиров, предупредить. |
 | `seedpipe_stall_warnings_total` | counter | | Ожидания потока дольше порога предупреждения (те же события, что уровень 3). |
 | `seedpipe_stream_failures_total` | counter | | Потоки плееров, которые сторожевой механизм завершил по тайм-ауту простоя. |
+| `seedpipe_stream_stall_failures_total` | counter | `cause`: `no_holder`, `no_progress`, `hard_limit` | Те же завершения по причинам: данных не было ни у одного подключённого пира, пир их имел, но ничего не прислал за тайм-аут простоя, или данные понемногу приходили до жёсткого предела. |
 | `seedpipe_downloaded_bytes_total`, `seedpipe_uploaded_bytes_total` | counter | | Полученные (без повторов) и отданные данные частей. |
 | `seedpipe_upload_queued_bytes` | gauge | | Данные в очереди на отдачу пирам, которые удерживают части в кеше (общий лимит на движок). |
 | `seedpipe_duplicate_received_bytes_total` | counter | | Полученные блоки, которые уже доставил другой пир. |
@@ -140,7 +141,7 @@ API встроен в `seedpipe serve`. Схемы управляющих зап
 | `seedpipe_http_connections_refused_total` | counter | `reason`: `full`, `client` | Соединения, на которые сразу отправлен ответ `503` с `Retry-After: 1`, потому что заняты все места или доля этого клиента. |
 | `seedpipe_http_connections_dropped_total` | counter | | Соединения сверх лимита, закрытые без ответа, потому что 16 других уже получали `503`. |
 | `seedpipe_http_requests_total`, `seedpipe_http_request_duration_seconds` | counter, histogram | `family`: `stream`, `playlist`, `events`, `api`, `console`, `metrics`, `health`, `other`; `code` (counter): от `1xx` до `5xx` | HTTP-запросы и время до заголовков ответа (передача тела потока не измеряется). `api` — все пути `/api/` (включая `/api/docs`), `console` — `/ui`, `other` — остальное, например `/seedpipe.js` и `/dlna/` для DLNA. |
-| `seedpipe_config_*` | gauge | | Действующие настройки: `peers_per_torrent`, `dials_per_torrent`, `stall_warning_seconds`, `stall_timeout_seconds`, `hash_threads`, `dht_enabled`, `public_trackers_enabled`, `upnp_enabled`, `natpmp_enabled`, `lsd_enabled`, `download_limit_bytes_per_second`, `upload_limit_bytes_per_second` (0 — без ограничения). |
+| `seedpipe_config_*` | gauge | | Действующие настройки: `peers_per_torrent`, `dials_per_torrent`, `stall_warning_seconds`, `stall_timeout_seconds`, `stall_hard_limit_seconds`, `hash_threads`, `dht_enabled`, `public_trackers_enabled`, `upnp_enabled`, `natpmp_enabled`, `lsd_enabled`, `download_limit_bytes_per_second`, `upload_limit_bytes_per_second` (0 — без ограничения). |
 | `process_resident_memory_bytes`, `process_virtual_memory_bytes` | gauge | | Резидентная и виртуальная память процесса. |
 | `seedpipe_process_resident_memory_peak_bytes` | gauge | | Наибольшая резидентная память с запуска процесса. |
 | `process_cpu_seconds_total` | counter | | Время процессора, пользовательское и системное. Сбрасывается только вместе с процессом, а не при перезапуске движка. |

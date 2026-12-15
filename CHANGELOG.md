@@ -42,6 +42,30 @@ date when cutting the release.
 
 ### Changed
 
+- **Faster start for MKV files and MP4 files with their index at the end.**
+  The index a player reads to seek in a file (an MKV's Cues, an MP4's `moov`
+  box) is now found in the file's first bytes, fetched right after them
+  alongside the start of the video, and kept while the file plays. Players
+  that read it right after opening, such as ExoPlayer, no longer wait on a
+  cold seek there, which took about 1 s, up to 3.5 s on a TV box; players
+  that read it at their first seek get their start as fast as before. It uses the memory already set aside for the start and
+  end of a file.
+- **More buffer for a playing video when the swarm comes and goes.** The
+  cache burst now also grows for a player reading at its own pace when the
+  cache holds less than about 20 s of video ahead and the peers send clearly
+  faster than it plays, and keeps that while the player reads it, even
+  through a stall of the swarm. On the TV's 32 MiB a 20 Mbit/s video got
+  about 8 s ahead; in the simulator, on a swarm that stalls for 15-30 s at a
+  time, such a player stalled 1.2 s in 4 minutes instead of 45.6 s, holding
+  68 MiB on average instead of 58 (at most 128 MiB on the TV, 256 MiB on
+  desktop, only within free memory, as before).
+- **A slow stream no longer fails while its data still arrives.** The stall
+  timeout (`--stall-timeout`, 30 s) now counts from the last data received for
+  the part the player waits on, not from the start of the wait, so a large
+  piece arriving slowly is no longer cut off. A new `--stall-hard-limit`
+  (`SEEDPIPE_STALL_HARD_LIMIT`, `stall_hard_limit`; 300 s) still ends a wait
+  that crawls, and `/metrics` counts the failures by cause in
+  `seedpipe_stream_stall_failures_total`.
 - **Peer connections are encrypted where the peer supports it** (MSE/PE,
   `--encryption prefer`), in the release builds and the TV app. About 7% of the
   peers we reached in public swarms take only encrypted connections, and some

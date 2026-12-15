@@ -1511,7 +1511,8 @@ paths:
         (seedpipe_streams_active, _paused, _waiting, _stalled, _slow, seedpipe_stream_opens_total{kind},
         seedpipe_stream_served_bytes_total, seedpipe_stream_first_byte_seconds histogram,
         seedpipe_stream_watchdog_escalations_total{level}, seedpipe_stall_warnings_total,
-        seedpipe_stream_failures_total) and seedpipe_prebuffers_active; transfer (seedpipe_downloaded_bytes_total,
+        seedpipe_stream_failures_total, seedpipe_stream_stall_failures_total{cause}) and seedpipe_prebuffers_active;
+        transfer (seedpipe_downloaded_bytes_total,
         seedpipe_uploaded_bytes_total, seedpipe_upload_queued_bytes, seedpipe_duplicate_received_bytes_total, seedpipe_pieces_verified_total,
         seedpipe_hash_failures_total); scheduler (seedpipe_sched_*_total with kind, result and reason labels,
         seedpipe_requests_on_wire, seedpipe_pieces_resident, seedpipe_pieces_partial; copied about once a second);
@@ -1972,7 +1973,7 @@ components:
         public_trackers: {type: [boolean, 'null'], description: 'Also ask a built-in list of public trackers for peers of every torrent not known to be private (a magnet does not say until its metadata has arrived). Not while dht is off. On by default.'}
         upnp: {type: [boolean, 'null'], description: UPnP mapping of the BitTorrent port.}
         natpmp: {type: [boolean, 'null'], description: NAT-PMP/PCP mapping of the BitTorrent port.}
-        stall_timeout_secs: {type: [integer, 'null'], minimum: 11, maximum: 600, description: A stream fails after waiting this long for data.}
+        stall_timeout_secs: {type: [integer, 'null'], minimum: 11, maximum: 600, description: A stream fails after waiting this long with no data for the part it waits on.}
         download_limit_kib: {type: [integer, 'null'], minimum: 0, maximum: 4194304, description: 'Engine-wide download limit in KiB/s: 0 for none, else at least 16. Applies at once.'}
         upload_limit_kib: {type: [integer, 'null'], minimum: 0, maximum: 4194304, description: 'Engine-wide upload limit in KiB/s: 0 for none, else at least 16. Applies at once.'}
         update_check: {type: [boolean, 'null'], description: 'Ask GitHub once a day whether a newer stable release is out (see DaemonStatus.update). On by default. Applies at once.'}

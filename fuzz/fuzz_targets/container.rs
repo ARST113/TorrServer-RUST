@@ -21,6 +21,13 @@ fuzz_target!(|data: &[u8]| {
     claimed.copy_from_slice(&head[..8]);
     let len = u64::from_le_bytes(claimed).max(body.len() as u64);
     let resident = usize::from(u16::from_le_bytes([head[8], head[9]])).min(body.len());
+    // The seek index the stream-rate prober finds in a head.
+    for bytes in [data, body] {
+        if let Some(r) = probe::index_range(bytes, len) {
+            assert!(r.start < r.end && r.end <= len, "{r:?} past {len}");
+            assert!(r.end - r.start <= probe::MAX_INDEX, "{r:?}");
+        }
+    }
     let mut reads = 0u32;
     let probed = duration_ms(len, &mut |off, buf| {
         reads += 1;

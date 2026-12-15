@@ -773,6 +773,52 @@ pub fn burst_shrink(seed: u64) -> Scenario {
         .at(ticks::secs(40), Action::Close { player: 0 })
 }
 
+/// `sim_paced_tv_bursty`: a player-paced reader on the TV profile (32 MiB)
+/// on a swarm that comes and goes. A 20 Mbit/s player (2.5 MB/s, buffering
+/// 10 s itself) plays one file from 8 seeders at 1.25 MB/s each (10 MB/s
+/// together); from 30 s on, the whole swarm stalls (every seeder at 10 KB/s)
+/// for 15-30 s at a time, with 25-45 s at full rate between. Supply averages
+/// about twice the bitrate, so only how far the cache reads ahead during the
+/// fast spells decides whether a stall reaches the screen. 240 s.
+pub fn paced_tv_bursty(seed: u64) -> Scenario {
+    const SEEDERS: u32 = 8;
+    const RATE: u64 = 1_250_000;
+    let mut r = rng(seed, 61);
+    let mut s = Scenario::new("sim_paced_tv_bursty", seed, 2 * MIB as u32, &[8 * GIB])
+        .cap(32 * MIB)
+        .sched_config(seedpipe_sched::SchedConfig::tv())
+        .duration(ticks::secs(240));
+    s.hash.pool_threads = 1;
+    for i in 0..SEEDERS {
+        let rtt = ticks::ms(r.random_range(40..150));
+        let p = PeerSpec::seeder(RATE, rtt)
+            .jitter(Jitter::Exp {
+                mean: ticks::ms(5),
+                cap: ticks::ms(50),
+            })
+            .join_at(ticks::ms(100 * u64::from(i)));
+        s = s.peer(p);
+    }
+    s = s.player(PlaySpec::player(2_500_000)).at(
+        ticks::secs(1),
+        Action::Open {
+            player: 0,
+            file: 0,
+            off: 0,
+        },
+    );
+    let mut t = ticks::secs(30);
+    while t < s.duration {
+        let stall = ticks::secs(r.random_range(15..=30));
+        for peer in 0..SEEDERS {
+            s = s.at(t, Action::SetRate { peer, rate: 10_000 });
+            s = s.at(t + stall, Action::SetRate { peer, rate: RATE });
+        }
+        t += stall + ticks::secs(r.random_range(25..=45));
+    }
+    s
+}
+
 /// One seek-bench swarm (the RT-G2 seek runs behind the seek switches): a
 /// 4 GiB file with 256 KiB pieces, many slow peers and a few faster ones
 /// behind our own download link, read the way the bench does: the first

@@ -39,8 +39,8 @@ pub struct EngineMetrics {
     pub stream_served_bytes: HotCounter,
     /// Streams opened, by kind ([`STREAM_KINDS`]).
     pub stream_opens: CounterVec<2>,
-    /// Streams the watchdog gave up on (stall timeout).
-    pub stream_failures: AtomicU64,
+    /// Streams the watchdog gave up on, by cause ([`STALL_CAUSES`]).
+    pub stream_failures: CounterVec<3>,
     /// Player reader open to its first byte served, once per reader.
     pub stream_first_byte: Histogram<8>,
     /// Stall ladder steps reached, by level 1..=3 ([`ESCALATION_LEVELS`]).
@@ -127,6 +127,9 @@ pub const RESET_REASONS: [&str; 2] = ["hash_fail", "abandon"];
 pub const STREAM_KINDS: [&str; 2] = ["player", "prebuffer"];
 pub const STREAM_PLAYER: usize = 0;
 pub const STREAM_PREBUFFER: usize = 1;
+/// `cause` label values of [`EngineMetrics::stream_failures`], indexed by
+/// [`seedpipe_sched::StallCause`].
+pub const STALL_CAUSES: [&str; 3] = ["no_holder", "no_progress", "hard_limit"];
 /// `level` label values of [`EngineMetrics::watchdog_escalations`] (level - 1).
 pub const ESCALATION_LEVELS: [&str; 3] = ["1", "2", "3"];
 /// `result` label values of [`EngineMetrics::known_peer_dials`].
@@ -213,7 +216,7 @@ impl Default for EngineMetrics {
             stall_warnings: AtomicU64::new(0),
             stream_served_bytes: HotCounter::default(),
             stream_opens: CounterVec::new(&STREAM_KINDS),
-            stream_failures: AtomicU64::new(0),
+            stream_failures: CounterVec::new(&STALL_CAUSES),
             stream_first_byte: Histogram::new(&FIRST_BYTE_BOUNDS),
             watchdog_escalations: CounterVec::new(&ESCALATION_LEVELS),
             peer_dials: CounterVec::new(&DIAL_RESULTS),

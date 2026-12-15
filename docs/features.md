@@ -11,8 +11,9 @@ Everything seedpipe does, by area. The [README](../README.md) has the short list
 - Sidecar subtitles (SRT, WebVTT, ASS/SSA) are found by name and language, and SRT is served as WebVTT with legacy code pages detected.
 - **Stream health.** Before playback, seedpipe buffers 10 seconds and compares the bitrate the file needs with the rate the swarm delivers. While a file plays, each stream is reported as `ok`, `marginal` or `too slow`.
 - Container and duration are read from bytes already in memory.
+- **Seek index first.** The index a player reads to seek (an MKV's Cues, an MP4's `moov`, even at the end of the file) is fetched right after the first bytes, alongside the start of the video, and kept while the file plays, so a player that reads it at open does not wait on a cold seek there.
 - **Fast seeders first.** While a stream needs throughput, peers far slower than the best are replaced by fresh connections to seeders and peers that were fast before, and blocks at the reader's position go to fast peers.
-- **Cache burst.** While a stream downloads flat out, the RAM cache grows above its size (up to 256 MiB on desktop, 128 MiB on the TV), only within memory the system has free, so slower peers have time to help; it shrinks back about 10 s after, or at once when memory gets tight. `--cache-burst off`, 0 in the web console's engine settings, or the TV app's **Grow the cache while downloading** turns it off.
+- **Cache burst.** While a stream downloads flat out, the RAM cache grows above its size (up to 256 MiB on desktop, 128 MiB on the TV), only within memory the system has free, so slower peers have time to help. It also grows for a video that plays at its own pace while the peers could send faster, up to about 20 s of video ahead, so a swarm that stalls for a while does not reach the screen. It shrinks back about 10 s after, or at once when memory gets tight. `--cache-burst off`, 0 in the web console's engine settings, or the TV app's **Grow the cache while downloading** turns it off.
 
 **Library and resume**
 

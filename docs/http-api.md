@@ -114,6 +114,7 @@ Where management over plain HTTP is loopback-only (`seedpipe serve` without `--l
 | `seedpipe_stream_watchdog_escalations_total` | counter | `level`: `1`, `2`, `3` | Stall watchdog steps: widen, rediscover, warn. |
 | `seedpipe_stall_warnings_total` | counter | | Stream waits past the warning threshold (the same events as level 3). |
 | `seedpipe_stream_failures_total` | counter | | Player streams the watchdog ended after the stall timeout. |
+| `seedpipe_stream_stall_failures_total` | counter | `cause`: `no_holder`, `no_progress`, `hard_limit` | The same failures by cause: no connected peer had the data, a peer had it but sent nothing for the stall timeout, or data kept trickling in until the hard limit. |
 | `seedpipe_downloaded_bytes_total`, `seedpipe_uploaded_bytes_total` | counter | | Piece payload received (duplicates excluded) and uploaded. |
 | `seedpipe_upload_queued_bytes` | gauge | | Upload payload queued to peers, pinning cached pieces (capped engine-wide). |
 | `seedpipe_duplicate_received_bytes_total` | counter | | Blocks received that another peer had already delivered. |
@@ -140,7 +141,7 @@ Where management over plain HTTP is loopback-only (`seedpipe serve` without `--l
 | `seedpipe_http_connections_refused_total` | counter | `reason`: `full`, `client` | Connections answered `503` with `Retry-After: 1` at once because every slot, or the client's share, was taken. |
 | `seedpipe_http_connections_dropped_total` | counter | | Connections over a limit closed without an answer, because 16 were already being answered `503`. |
 | `seedpipe_http_requests_total`, `seedpipe_http_request_duration_seconds` | counter, histogram | `family`: `stream`, `playlist`, `events`, `api`, `console`, `metrics`, `health`, `other`; `code` (counter): `1xx` to `5xx` | HTTP requests, and their time to the response headers (a stream's body is not timed). `api` covers every `/api/` path (`/api/docs` included), `console` is `/ui`, and `other` the rest, such as `/seedpipe.js` and DLNA's `/dlna/`. |
-| `seedpipe_config_*` | gauge | | Settings in effect: `peers_per_torrent`, `dials_per_torrent`, `stall_warning_seconds`, `stall_timeout_seconds`, `hash_threads`, `dht_enabled`, `public_trackers_enabled`, `upnp_enabled`, `natpmp_enabled`, `lsd_enabled`, `download_limit_bytes_per_second`, `upload_limit_bytes_per_second` (0: none). |
+| `seedpipe_config_*` | gauge | | Settings in effect: `peers_per_torrent`, `dials_per_torrent`, `stall_warning_seconds`, `stall_timeout_seconds`, `stall_hard_limit_seconds`, `hash_threads`, `dht_enabled`, `public_trackers_enabled`, `upnp_enabled`, `natpmp_enabled`, `lsd_enabled`, `download_limit_bytes_per_second`, `upload_limit_bytes_per_second` (0: none). |
 | `process_resident_memory_bytes`, `process_virtual_memory_bytes` | gauge | | Resident and virtual memory of the process. |
 | `seedpipe_process_resident_memory_peak_bytes` | gauge | | Highest resident memory since the process started. |
 | `process_cpu_seconds_total` | counter | | User and system CPU time of the process. Resets only with the process, not with an engine restart. |

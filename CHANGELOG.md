@@ -14,6 +14,8 @@ date when cutting the release.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-16
+
 ### Added
 
 - **Android TV: Settings > About > Recent stops** shows since when the app

@@ -28,6 +28,17 @@ date when cutting the release.
 
 ### Changed
 
+- **Buffer before play is Auto by default** on the TV app, the web console,
+  `seedpipe stream` and `seedpipe play`, the HTTP API and the Lampa plugin
+  (`seedpipe playback` still buffers only when given `--prebuffer`). Auto waits just long
+  enough for your connection: a few seconds when it is faster than the video,
+  up to 30 seconds when it is slower, and it changes its mind as the speed
+  does. In the simulator it starts playback 19–37% sooner than the old fixed
+  10 seconds where the swarm keeps up, and it cuts pauses in the first minute
+  by a fifth where the swarm is slower than the video. Fixed choices and Off
+  stay. The API takes `"seconds": "auto"` and `"prebuffer_seconds": "auto"`
+  (and treats a missing value as Auto), and reports `auto` and `seconds`.
+
 - **Lampa plugin: a call that gets no answer is retried for 6 seconds**, long
   enough for Android to bring the TV app's service back, and the error then
   says which it is: **Seedpipe is not running** (open the app) or **Seedpipe
@@ -44,6 +55,17 @@ date when cutting the release.
   `seedpipe playback --prebuffer` say how many seconds the memory holds when
   it cannot hold them all. The API's prebuffer progress adds `asked_bytes`
   and `memory_limited`.
+- **Playback starts sooner on torrents with large pieces and many slow
+  peers.** A peer that had just connected got 8 to 16 requests before it had
+  shown any speed, and up to 64 within its first second however little it
+  delivered, often for the data right after the player's position, and a slow
+  one then held that data back for seconds. A new peer now gets only
+  its first four requests there and the rest further ahead, and its share
+  grows only as fast as it delivers. In the simulator's model of an Android TV box on a 4K remux the
+  first 24 MiB arrive 13% sooner, with less duplicate download.
+- **Peers connect faster while a torrent has few.** Until it has half the
+  peers it wants (20 on TV, 40 on desktop; before: 8 and 16), addresses that
+  do not answer within half a second no longer hold up the next ones.
 - **A fast stream no longer leaves most connected peers idle on torrents with
   large pieces.** With pieces over 1 MiB, a peer was judged by the time it
   needs for a whole piece, so most peers got none of a high-bitrate stream's

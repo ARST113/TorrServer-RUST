@@ -4,8 +4,7 @@ use std::{io::IsTerminal, net::SocketAddr, process::ExitCode, time::Duration};
 
 use clap::{Parser, Subcommand};
 use seedpipe_engine::{
-    AddOptions, DEFAULT_PREBUFFER_SECS, Engine, EngineConfig, Link, Meta, StreamHealth,
-    TorrentHandle,
+    AddOptions, BufferAsk, Engine, EngineConfig, Link, Meta, StreamHealth, TorrentHandle,
 };
 use seedpipe_types::FileIdx;
 use select::Naming;
@@ -350,18 +349,19 @@ enum Cmd {
         /// from the one used by the control CLI.
         #[arg(long, value_name = "URL")]
         base_url: Option<reqwest::Url>,
-        /// Buffer this many seconds of media before printing the URL (0 = off).
+        /// Buffer before printing the URL: auto or seconds of media; 0 = off.
         ///
-        /// Requires --file. Progress goes to stderr; the URL is printed once the
+        /// Auto waits just long enough for the connection: a few seconds when
+        /// it is fast, longer when it is slow. Requires --file. Progress goes to stderr; the URL is printed once the
         /// daemon holds the target. Ctrl-C stops buffering and prints nothing.
         #[arg(
             long,
-            value_name = "SECS",
-            default_value_t = 0.0,
-            value_parser = parse_secs,
+            value_name = "auto|SECS",
+            default_value = "0",
+            value_parser = parse_buffer,
             requires = "file"
         )]
-        prebuffer: f64,
+        prebuffer: BufferAsk,
         #[command(flatten)]
         remote: daemon::RemoteArgs,
     },
@@ -469,14 +469,17 @@ enum Cmd {
         /// HTTP(S) address reachable by the player. Defaults to --server.
         #[arg(long, value_name = "URL")]
         base_url: Option<reqwest::Url>,
-        /// Buffer this many seconds of media from the resume point first (0 = off).
+        /// Buffer from the resume point first: auto or seconds of media; 0 = off.
+        ///
+        /// Auto waits just long enough for the connection: a few seconds when
+        /// it is fast, longer when it is slow.
         #[arg(
             long,
-            value_name = "SECS",
-            default_value_t = DEFAULT_PREBUFFER_SECS,
-            value_parser = parse_secs
+            value_name = "auto|SECS",
+            default_value = "auto",
+            value_parser = parse_buffer
         )]
-        prebuffer: f64,
+        prebuffer: BufferAsk,
         #[command(flatten)]
         remote: daemon::RemoteArgs,
     },
@@ -630,20 +633,21 @@ enum Cmd {
         /// warm phase off: a paused torrent sleeps after --sleep-after.
         #[arg(long, value_name = "SECONDS", default_value_t = 300)]
         keep_warm: u32,
-        /// Buffer this many seconds of media before the player starts (0 = off).
+        /// Buffer before the player starts: auto or seconds of media; 0 = off.
         ///
-        /// --exec starts the player once the buffer is full; the live status
+        /// Auto waits just long enough for the connection: a few seconds when
+        /// it is fast, longer when it is slow. --exec starts the player once the buffer is full; the live status
         /// shows progress meanwhile and warns when the connection is too slow
         /// for smooth playback. With a playlist, the first file is buffered.
         /// With --print-url, the URL is printed at once and buffering runs in
         /// the background.
         #[arg(
             long,
-            value_name = "SECS",
-            default_value_t = DEFAULT_PREBUFFER_SECS,
-            value_parser = parse_secs
+            value_name = "auto|SECS",
+            default_value = "auto",
+            value_parser = parse_buffer
         )]
-        prebuffer: f64,
+        prebuffer: BufferAsk,
         /// Print the playback URL without prompts, stream notices, or live status.
         ///
         /// File selection is automatic unless --file, --largest, or --playlist is supplied.
@@ -713,12 +717,24 @@ fn parse_burst(s: &str) -> Result<u64, String> {
     }
 }
 
-/// A non-negative, finite number of seconds.
-fn parse_secs(s: &str) -> Result<f64, String> {
-    match s.trim().parse::<f64>() {
-        Ok(v) if v.is_finite() && v >= 0.0 => Ok(v),
-        _ => Err(format!("expected a non-negative number of seconds: {s}")),
+/// `--prebuffer`: `auto` (any case), or a non-negative, finite number of
+/// seconds (0 = off).
+fn parse_buffer(s: &str) -> Result<BufferAsk, String> {
+    let t = s.trim();
+    if t.eq_ignore_ascii_case("auto") {
+        return Ok(BufferAsk::Auto);
     }
+    match t.parse::<f64>() {
+        Ok(v) if v.is_finite() && v >= 0.0 => Ok(BufferAsk::Secs(v)),
+        _ => Err(format!(
+            "expected auto or a non-negative number of seconds: {s}"
+        )),
+    }
+}
+
+/// Whether `ask` buffers at all (0 seconds is off).
+pub(crate) fn buffers(ask: BufferAsk) -> bool {
+    !matches!(ask, BufferAsk::Secs(s) if s <= 0.0)
 }
 
 /// Where logs go.
@@ -1205,7 +1221,7 @@ async fn run(cmd: Cmd) -> Result<(), daemon::Failure> {
             let live = exec.is_none();
             let show_status = !quiet && !print_url;
             let block = live && show_status && status::ansi();
-            let warm = warm.filter(|_| prebuffer > 0.0);
+            let warm = warm.filter(|_| buffers(prebuffer));
             // With --exec, status lines start after buffering (the progress line
             // owns stderr until then).
             let mut status = (show_status && (live || warm.is_none()))
@@ -1321,11 +1337,11 @@ const WARM_HINT: Duration = Duration::from_secs(15);
 /// (well inside the engine's 60 s lease).
 const KEEP_WARM: Duration = Duration::from_secs(20);
 
-/// Prebuffer `file` from its start for `secs` of media and wait until the target
+/// Prebuffer `file` from its start as `ask` says and wait until the target
 /// is held, the session ends (a player took over), or it cannot run. True when
 /// the session is ready and still live (its lease then needs `keep_warm`).
-async fn warm_up(t: &TorrentHandle, file: FileIdx, secs: f64, show: Show) -> bool {
-    let mut p = match t.prebuffer(file, 0, secs) {
+async fn warm_up(t: &TorrentHandle, file: FileIdx, ask: BufferAsk, show: Show) -> bool {
+    let mut p = match t.prebuffer(file, 0, ask) {
         Ok(p) => p,
         // An empty file has nothing to buffer.
         Err(seedpipe_engine::EngineError::BadRange) => return false,
@@ -1357,7 +1373,9 @@ async fn warm_up(t: &TorrentHandle, file: FileIdx, secs: f64, show: Show) -> boo
     loop {
         let pct = status::percent(p.ready_bytes, p.target_bytes, p.ready);
         let slow = p.health == StreamHealth::TooSlow;
+        let auto = status::auto_label(p.auto, p.seconds);
         if let Some(pr) = progress.as_mut() {
+            pr.auto(auto.clone());
             pr.update(
                 pct,
                 p.ready_bytes,
@@ -1375,6 +1393,7 @@ async fn warm_up(t: &TorrentHandle, file: FileIdx, secs: f64, show: Show) -> boo
         }
         if matches!(show, Show::Block) {
             let mut lines = vec![status::prebuffer_line(
+                auto.as_deref(),
                 pct,
                 p.ready_bytes,
                 p.target_bytes,
@@ -1828,9 +1847,9 @@ fn print_info(meta: &Meta, json: bool) {
 
 #[cfg(test)]
 mod tests {
-    use clap::CommandFactory;
+    use clap::{CommandFactory, Parser};
 
-    use super::{Cli, EngineConfig, RateLimitArgs, parse_size, version_line};
+    use super::{BufferAsk, Cli, Cmd, EngineConfig, RateLimitArgs, parse_size, version_line};
 
     #[test]
     fn version_names_the_build_and_platform() {
@@ -1968,6 +1987,49 @@ mod tests {
             #[cfg(not(feature = "proxy"))]
             assert!(cfg.is_err());
         }
+    }
+
+    #[test]
+    fn buffer_asks() {
+        use super::{buffers, parse_buffer};
+        assert_eq!(parse_buffer("auto"), Ok(BufferAsk::Auto));
+        assert_eq!(parse_buffer(" Auto "), Ok(BufferAsk::Auto));
+        assert_eq!(parse_buffer("12.5"), Ok(BufferAsk::Secs(12.5)));
+        assert!(parse_buffer("-1").is_err());
+        assert!(parse_buffer("inf").is_err());
+        assert!(parse_buffer("autox").is_err());
+        assert!(buffers(BufferAsk::Auto));
+        assert!(buffers(BufferAsk::Secs(5.0)));
+        assert!(!buffers(BufferAsk::Secs(0.0)));
+    }
+
+    /// play and stream default to Auto; playback stays off unless asked.
+    #[test]
+    fn prebuffer_defaults() {
+        let ask = |args: &[&str]| match Cli::try_parse_from(args).unwrap().cmd {
+            Cmd::Playback { prebuffer, .. }
+            | Cmd::Play { prebuffer, .. }
+            | Cmd::Stream { prebuffer, .. } => prebuffer,
+            _ => unreachable!(),
+        };
+        assert_eq!(ask(&["seedpipe", "play", "x"]), BufferAsk::Auto);
+        assert_eq!(ask(&["seedpipe", "stream", "x"]), BufferAsk::Auto);
+        assert_eq!(
+            ask(&["seedpipe", "playback", "x", "--file", "0"]),
+            BufferAsk::Secs(0.0)
+        );
+        assert_eq!(
+            ask(&[
+                "seedpipe",
+                "playback",
+                "x",
+                "--file",
+                "0",
+                "--prebuffer",
+                "auto"
+            ]),
+            BufferAsk::Auto
+        );
     }
 
     #[test]

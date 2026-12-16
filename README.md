@@ -48,7 +48,7 @@ brew install lieranderl/seedpipe/seedpipe        # macOS and Linux
 scoop bucket add seedpipe https://github.com/lieranderl/scoop-seedpipe; scoop install seedpipe   # Windows
 ```
 
-**Play a torrent now.** `stream` buffers 10 seconds, starts the player and stops when the player exits. The example is [Sintel](https://durian.blender.org), an open film from the Blender Foundation:
+**Play a torrent now.** `stream` buffers just long enough for your connection, starts the player and stops when the player exits. The example is [Sintel](https://durian.blender.org), an open film from the Blender Foundation:
 
 ```bash
 seedpipe stream 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce' --exec 'mpv {url}'
@@ -224,6 +224,8 @@ curl -s -H "Authorization: Bearer $SEEDPIPE_TOKEN" \
 # → {"info_hash":"…","file_name":"Movie.mkv","url":"http://127.0.0.1:7373/stream/…","playlist":"http://127.0.0.1:7373/playlist/….m3u?…",
 #    "expires_in_seconds":…,"resume_position_ms":…,"prebuffer":{…}}
 ```
+
+The file starts warming at once; `"prebuffer_seconds"` takes a number of seconds or `"auto"`, the default, and `0` skips it.
 
 | Area | Endpoints |
 |---|---|

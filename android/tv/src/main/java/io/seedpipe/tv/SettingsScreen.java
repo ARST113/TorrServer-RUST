@@ -93,10 +93,9 @@ final class SettingsScreen {
         View player = actionRow(I18n.t("Video player"), I18n.t("Which app opens videos. Ask every time shows a list when you press Play."),
                 current, this::choosePreferredPlayer);
         page.addView(player, LibraryActivity.margins(-1, app.dp(76), 0, 0, 0, 0));
-        int seconds = app.prebufferSeconds();
         View prebuffer = actionRow(I18n.t("Buffer before play"),
-                I18n.t("How much video to load before the player opens. Off starts at once but may pause early."),
-                seconds == 0 ? I18n.t("Off") : seconds + " " + I18n.t("s"), this::choosePrebuffer);
+                I18n.t("How much video to load before the player opens. Auto waits just long enough for your connection: a few seconds when it is fast, longer when it is slow. Off starts at once but may pause early."),
+                BufferChoice.label(app.prebufferSetting()), this::choosePrebuffer);
         page.addView(prebuffer, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         page.addView(LibraryActivity.bold(app.label(I18n.t("Streaming engine"), 32, LibraryActivity.TEXT)), LibraryActivity.margins(-1, -2, 0, app.dp(28), 0, 0));
         TextView intro = app.label(I18n.t("These apply when the engine restarts. Playback stops for a few seconds while it does."), 17, LibraryActivity.SOFT);
@@ -258,19 +257,18 @@ final class SettingsScreen {
         return row;
     }
 
-    /** Seconds buffered before the player opens: applies to the next Play, no restart. */
+    /** Auto, Off or seconds buffered before the player opens: applies to the next Play, no restart. */
     private void choosePrebuffer() {
-        String[] items = new String[LibraryActivity.PREBUFFER_CHOICES.length];
-        int current = app.prebufferSeconds(), checked = -1;
+        String[] items = new String[BufferChoice.CHOICES.length];
+        int current = app.prebufferSetting(), checked = -1;
         for (int i = 0; i < items.length; i++) {
-            int seconds = LibraryActivity.PREBUFFER_CHOICES[i];
-            items[i] = seconds == 0 ? I18n.t("Off · start at once") : seconds + " " + I18n.t("s") + (seconds == LibraryActivity.PREBUFFER_SECONDS ? " " + I18n.t("(default)") : "");
-            if (seconds == current) checked = i;
+            items[i] = BufferChoice.choiceLabel(BufferChoice.CHOICES[i]);
+            if (BufferChoice.CHOICES[i] == current) checked = i;
         }
         new AlertDialog.Builder(app).setTitle(I18n.t("Buffer before play"))
                 .setSingleChoiceItems(items, checked, (dialog, which) -> {
                     app.getSharedPreferences("player", Context.MODE_PRIVATE).edit()
-                            .putInt("prebuffer_secs", LibraryActivity.PREBUFFER_CHOICES[which]).apply();
+                            .putInt("prebuffer_secs", BufferChoice.CHOICES[which]).apply();
                     dialog.dismiss();
                     render("prebuffer");
                 })

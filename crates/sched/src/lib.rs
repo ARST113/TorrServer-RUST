@@ -28,6 +28,7 @@
 
 mod api;
 mod blocks;
+mod buffer;
 mod burst;
 mod dup;
 mod evict;
@@ -53,6 +54,7 @@ pub use api::{
     Command, DropReason, Event, MediaHints, PeerInfo, Poke, ReaderInfo, SchedConfig, SchedStats,
     StallCause, StreamError, Violation,
 };
+pub use buffer::{AutoBuffer, BufferAsk};
 pub use burst::{Burst, BurstConfig, BurstDemand, BurstState};
 use seedpipe_types::{
     BitSet, BlockKey, Gen, Geometry, PeerSlot, PieceIdx, ReaderId, SlabBudget, Tick,

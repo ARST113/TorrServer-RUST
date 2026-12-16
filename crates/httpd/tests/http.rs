@@ -1291,6 +1291,8 @@ async fn prebuffer_endpoints_warm_a_file_and_report_health() {
     for body in [
         &b"{"[..],
         b"{\"seconds\":-1}",
+        b"{\"seconds\":\"fast\"}",
+        b"{\"seconds\":\"\"}",
         b"{\"bogus\":1}",
         b"{\"start_bytes\":3145728}",
     ] {
@@ -1324,6 +1326,12 @@ async fn prebuffer_endpoints_warm_a_file_and_report_health() {
         assert!(started.get(key).is_some(), "{key} missing: {started}");
     }
     assert!(started["download_bytes_per_sec"].is_u64());
+    // Missing seconds means Auto: its choice, or null while it measures.
+    assert_eq!(started["auto"], true, "{started}");
+    assert!(
+        started["seconds"].is_null() || started["seconds"].as_f64() > Some(0.0),
+        "{started}"
+    );
 
     // It is a stream of the torrent, marked as a prebuffer.
     let status = request(
@@ -1407,6 +1415,13 @@ async fn prebuffer_endpoints_warm_a_file_and_report_health() {
     assert_eq!(moved.status, 200);
     let moved: serde_json::Value = serde_json::from_slice(&moved.body).unwrap();
     assert_eq!(moved["start_bytes"], 65536);
+    assert_eq!(moved["auto"], false, "{moved}");
+    assert_eq!(moved["seconds"], 2.5, "{moved}");
+    // "auto" in any case turns it back to Auto.
+    let auto = request_with_body(addr, "POST", &route, &json_auth, b"{\"seconds\":\"AUTO\"}").await;
+    assert_eq!(auto.status, 200);
+    let auto: serde_json::Value = serde_json::from_slice(&auto.body).unwrap();
+    assert_eq!(auto["auto"], true, "{auto}");
 
     // DELETE ends it; deleting again still succeeds.
     assert_eq!(request(addr, "DELETE", &route, &auth).await.status, 204);

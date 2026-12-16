@@ -12,7 +12,8 @@ use std::sync::Arc;
 use rand::rngs::SmallRng;
 use rand::{Rng, RngExt, SeedableRng};
 use seedpipe_sched::{
-    Burst, Command, DropReason, Event, MediaHints, SchedConfig, SchedStats, Scheduler, StreamError,
+    BufferAsk, Burst, Command, DropReason, Event, MediaHints, SchedConfig, SchedStats, Scheduler,
+    StreamError,
 };
 use seedpipe_types::{
     BitSet, BlockKey, FileIdx, Gen, Geometry, PeerSlot, PieceIdx, ReaderId, SLAB_LEN, Tick, ticks,
@@ -184,6 +185,11 @@ enum SimEv {
         player: usize,
         epoch: u32,
     },
+    /// A player's prebuffer checks whether it is ready.
+    WarmTick {
+        player: usize,
+        epoch: u32,
+    },
     Reopen {
         player: usize,
         pos: u64,
@@ -281,6 +287,32 @@ struct Reader {
     moved_at: Tick,
     stalled_since: Option<Tick>,
     sample: usize,
+    /// When the user pressed Play for this stream, if it is a scripted open
+    /// (its playback start is recorded in `ReaderStats::play_starts`).
+    pressed_at: Option<Tick>,
+    /// When playback started.
+    play_at: Option<Tick>,
+    /// The stall in progress began within a minute of `play_at`.
+    stall_early: bool,
+}
+
+/// A prebuffer warming a player's stream before it opens
+/// (`PlaySpec::prebuffer`).
+struct Warm {
+    rid: ReaderId,
+    file: u32,
+    pos: u64,
+    len: Option<u64>,
+    initial: bool,
+    opened_at: Tick,
+    /// Download rate, smoothed as the engine's health sweep does (1 s
+    /// samples, τ = 5 s; 0 before the first bytes).
+    dl: f64,
+    dl_started: bool,
+    sample_at: Tick,
+    sample_bytes: u64,
+    /// The target last sent to the scheduler.
+    sent: u64,
 }
 
 struct Player {
@@ -292,6 +324,7 @@ struct Player {
     opened_once: bool,
     /// Next entry of `PlaySpec::chain` to open.
     chain_next: usize,
+    warm: Option<Warm>,
 }
 
 struct Sim<'a, D: Driver> {
@@ -380,6 +413,7 @@ impl<'a, D: Driver> Sim<'a, D> {
                 user_paused: false,
                 opened_once: false,
                 chain_next: 0,
+                warm: None,
             })
             .collect();
         let mut rep = empty_report(scn, budget.cap(), budget.emergency());
@@ -525,6 +559,9 @@ impl<'a, D: Driver> Sim<'a, D> {
             if let Some(r) = &pl.cur {
                 if let Some(s) = r.stalled_since {
                     self.rep.readers.stall_time += now - s;
+                    if r.stall_early {
+                        self.rep.readers.early_stall_time += now - s;
+                    }
                 }
                 if let Some(s) = r.waiting_since {
                     self.rep.readers.max_wait = self.rep.readers.max_wait.max(now - s);
@@ -759,6 +796,14 @@ impl<'a, D: Driver> Sim<'a, D> {
                     );
                 }
             }
+            SimEv::WarmTick { player, epoch } => {
+                if self.players[player].epoch == epoch && self.players[player].warm.is_some() {
+                    self.step_warm(player);
+                    if self.players[player].epoch == epoch && self.players[player].warm.is_some() {
+                        self.push(self.now + ticks::ms(250), SimEv::WarmTick { player, epoch });
+                    }
+                }
+            }
             SimEv::Reopen { player, pos, len } => {
                 if self.players[player].cur.is_none() {
                     let file = self.players[player].file;
@@ -818,10 +863,18 @@ impl<'a, D: Driver> Sim<'a, D> {
                     return;
                 };
                 self.close_reader(pi);
+                self.cancel_warm(pi);
                 self.players[pi].file = file;
                 let initial = !self.players[pi].opened_once;
                 let len = self.players[pi].spec.range;
-                self.open_reader(pi, file, span.start + off, len, initial);
+                if self.players[pi].spec.prebuffer.is_some() {
+                    self.start_warm(pi, file, span.start + off, len, initial);
+                } else {
+                    self.open_reader(pi, file, span.start + off, len, initial);
+                    if let Some(r) = self.players[pi].cur.as_mut() {
+                        r.pressed_at = Some(self.now);
+                    }
+                }
             }
             Action::Seek { player, off } => {
                 let Some(pi) = self.player_index(player) else {
@@ -832,6 +885,7 @@ impl<'a, D: Driver> Sim<'a, D> {
                     return;
                 };
                 let pos = span.start + off;
+                self.cancel_warm(pi);
                 let initial = !self.players[pi].opened_once;
                 let len = self.players[pi].spec.range;
                 match self.players[pi].spec.seek_style {

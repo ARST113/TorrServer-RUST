@@ -147,6 +147,14 @@ pub struct ReaderStats {
     pub evicted_in_use: u64,
     /// Every wait episode: (start, duration).
     pub waits: Vec<(Tick, Tick)>,
+    /// For each scripted open: time from the open (pressing Play, the
+    /// prebuffer's start with [`crate::PlaySpec::prebuffer`]) to playback
+    /// starting.
+    pub play_starts: Vec<Tick>,
+    /// Stalls and stall time from the first playback start's minute: the
+    /// pauses a buffer before play is meant to prevent.
+    pub early_stalls: u64,
+    pub early_stall_time: Tick,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

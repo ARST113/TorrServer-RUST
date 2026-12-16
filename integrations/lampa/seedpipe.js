@@ -95,6 +95,13 @@
         seedpipe_preparing: { en: 'Preparing', ru: 'Подготовка', uk: 'Підготовка' },
         seedpipe_prepared: { en: 'Ready to play', ru: 'Готово к просмотру', uk: 'Готово до перегляду' },
         seedpipe_prepare_waiting: { en: 'Still waiting for data', ru: 'Ожидание данных', uk: 'Очікування даних' },
+        seedpipe_prebuffer_descr: {
+            en: 'How much video to load before the player opens. Auto waits just long enough for your connection: a few seconds when it is fast, longer when it is slow. Off starts at once but may pause early.',
+            ru: 'Сколько видео загрузить до открытия плеера. «Авто» ждёт ровно столько, сколько нужно вашему соединению: несколько секунд на быстром, дольше на медленном. «Выкл.» запускает сразу, но возможны паузы в начале.',
+            uk: 'Скільки відео завантажити до відкриття плеєра. «Авто» чекає рівно стільки, скільки потрібно вашому з\'єднанню: кілька секунд на швидкому, довше на повільному. «Вимк.» запускає одразу, але можливі паузи на початку.'
+        },
+        seedpipe_prebuffer_auto: { en: 'Auto', ru: 'Авто', uk: 'Авто' },
+        seedpipe_prebuffer_measuring: { en: 'measuring', ru: 'измерение', uk: 'вимірювання' },
         seedpipe_prebuffer_off: { en: 'Off', ru: 'Выкл.', uk: 'Вимк.' },
         seedpipe_seconds: { en: 's', ru: 'с', uk: 'с' },
         seedpipe_test: { en: 'Check connection', ru: 'Проверить соединение', uk: 'Перевірити з\'єднання' },
@@ -209,9 +216,33 @@
         return Lampa.Storage.field('seedpipe_intercept') !== false;
     }
 
+    /** 'auto' (the server sizes the buffer from the download rate) or seconds, 0 for Off. */
     function prebufferSeconds() {
-        var seconds = parseInt(Lampa.Storage.field('seedpipe_prebuffer'), 10);
-        return isNaN(seconds) || seconds < 0 ? 10 : seconds;
+        var value = Lampa.Storage.field('seedpipe_prebuffer');
+        if (value === 'off') return 0;
+        var seconds = parseInt(value, 10);
+        return isNaN(seconds) || seconds < 0 ? 'auto' : seconds;
+    }
+
+    /**
+     * Lampa lists a select's choices in key order, and plain numbers sort
+     * before 'auto': the fixed choices are '5s'..'60s' and Off is 'off' so
+     * Auto comes first. A number saved by an older plugin becomes its key.
+     */
+    var PREBUFFER_CHOICES = [5, 10, 15, 20, 30, 45, 60];
+
+    function migratePrebuffer() {
+        var saved = String(Lampa.Storage.get('seedpipe_prebuffer', '') || '');
+        if (!/^\d+$/.test(saved)) return;
+        Lampa.Storage.set('seedpipe_prebuffer', saved === '0' ? 'off' : saved + 's');
+    }
+
+    /** "Auto: 12 s", or "Auto: measuring" while the media rate is unknown; '' for a fixed choice. */
+    function autoLabel(state) {
+        if (!state || !state.auto) return '';
+        var known = typeof state.seconds === 'number';
+        return t('seedpipe_prebuffer_auto') + ': ' +
+            (known ? Math.round(state.seconds) + ' ' + t('seedpipe_seconds') : t('seedpipe_prebuffer_measuring'));
     }
 
     // ------------------------------------------------------------------ API
@@ -849,7 +880,7 @@
             notify(problem);
         };
         var offset = item.file.resume_in_progress ? item.file.resume_offset || 0 : 0;
-        api('POST', path, { start_bytes: offset, seconds: prebufferSeconds() || 10 }, show, failed);
+        api('POST', path, { start_bytes: offset, seconds: prebufferSeconds() || 'auto' }, show, failed);
     }
 
     /** Ask seedpipe for a signed URL, wait for the buffer, then hand it to Lampa's player. */
@@ -921,9 +952,14 @@
         Lampa.Loading.start(function () {
             if (!stopped) cancelWarm(ctx, item);
             stop();
-        }, '', { media: { title: plainText(item.title), card: ctx.movie, img: ctx.movie.img } });
+        }, autoLabel(play.prebuffer), { media: { title: plainText(item.title), card: ctx.movie, img: ctx.movie.img } });
         var peers = { active: 0, known: 0, seeders: 0 };
+        var label = autoLabel(play.prebuffer);
         var show = function (state) {
+            // Auto re-decides each second: name its choice under the progress.
+            var now = autoLabel(state);
+            if (now !== label && Lampa.Loading.setText) Lampa.Loading.setText(now);
+            label = now;
             if (state.ready_bytes > lastReady) {
                 lastReady = state.ready_bytes;
                 lastChange = Date.now();
@@ -1311,12 +1347,13 @@
             field: { name: t('seedpipe_mytorrents'), description: t('seedpipe_mytorrents_descr') },
             onChange: function () { placePages(); }
         });
-        var seconds = { '0': t('seedpipe_prebuffer_off') };
-        [5, 10, 20, 30, 60].forEach(function (n) { seconds[n] = n + ' ' + t('seedpipe_seconds'); });
+        migratePrebuffer();
+        var seconds = { auto: t('seedpipe_prebuffer_auto'), off: t('seedpipe_prebuffer_off') };
+        PREBUFFER_CHOICES.forEach(function (n) { seconds[n + 's'] = n + ' ' + t('seedpipe_seconds'); });
         Lampa.SettingsApi.addParam({
             component: 'seedpipe',
-            param: { name: 'seedpipe_prebuffer', type: 'select', values: seconds, default: '10' },
-            field: { name: t('seedpipe_prebuffer') }
+            param: { name: 'seedpipe_prebuffer', type: 'select', values: seconds, default: 'auto' },
+            field: { name: t('seedpipe_prebuffer'), description: t('seedpipe_prebuffer_descr') }
         });
         Lampa.SettingsApi.addParam({
             component: 'seedpipe',

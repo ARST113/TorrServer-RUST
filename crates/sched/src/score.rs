@@ -240,8 +240,8 @@ impl Scheduler {
     /// A peer never kept at depth long enough to show a saturated rate, whose
     /// best shown rate is below the slow threshold `thr`: the fill passes it
     /// over (the slow rule) while a reader is throughput-bound, so it holds a
-    /// slot for nothing. Not an unsampled peer (the fill never holds one back,
-    /// and it has shown nothing yet). Its shown rate does not age while it
+    /// slot for nothing. Not an unsampled peer: it has shown nothing yet (the
+    /// fill holds it back only past its probe, `unproven_ratio`). Its shown rate does not age while it
     /// idles, so a peer that showed more and then ran out of work (a full
     /// cache) is not slow. Off when `turnover_idle_every` is not below
     /// `turnover_every`.

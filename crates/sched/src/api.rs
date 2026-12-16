@@ -361,6 +361,18 @@ pub struct SchedConfig {
     pub depth_bdp_mult: f64,
     /// Slow start: keep doubling while the rate grew at least this much over one RTT.
     pub slow_start_growth: f64,
+    /// Slow start doubles a peer's depth only if it delivered this share of
+    /// the depth its requests went out under within one unqueued round trip,
+    /// `base_lat` (desktop and TV: 0.75); a peer that held that many and did
+    /// not, twice running, leaves slow start. Its first step only starts the
+    /// count, and the rate decides only once the depth is at its ceiling. The
+    /// rate estimate alone keeps "growing" for its first second whatever the
+    /// peer gives, so a 350 kB/s peer went from 8 to 64 blocks, three seconds
+    /// of the pieces next to the player's head. A peer is still doubled once
+    /// past the last depth it drained before that shows (the 350 kB/s peer
+    /// stops at 16 or 32). 0: the rate rule alone, and the first step doubles
+    /// unseen.
+    pub slow_start_drain: f64,
     /// RTT assumed for a peer before its first sample (timeouts, slow-start epochs).
     pub initial_rtt: Tick,
     /// Latency assumed for unsampled peers when no peer has a sample yet.
@@ -386,6 +398,18 @@ pub struct SchedConfig {
     /// Only with the relative rule on (`slow_ratio` finite). 0: always the
     /// whole piece.
     pub slow_share_bytes: u64,
+    /// A peer with no rate snapshot yet (just joined) is judged by the slow
+    /// rule as a rel-slow peer giving the second-best peer's rate over this
+    /// (desktop and TV: 8), once it holds its probe (`unknown_peer_critical`
+    /// requests, which are never held back: a peer kept off every piece
+    /// could not show a rate). Before, it was never held back, so each slow
+    /// newcomer took its slow-start depth (8 blocks, then 16) from the
+    /// earliest open piece and held the piece after the player's head for
+    /// seconds, until the head rescue moved the blocks. Its requests past the
+    /// probe now come from pieces due late enough for such a peer; one fast
+    /// enough shows it within a round trip and is judged by its own rate. No rule
+    /// while no peer has shown a rate (`top_rate` 0); 0 off.
+    pub unproven_ratio: f64,
     /// Head rescue: in each bulk or waiting reader's first this many partial
     /// critical pieces, a block whose only copy sits on a rel-slow peer is moved
     /// (unsent) or raced (on the wire) to a faster holder (desktop and TV: 2;
@@ -624,12 +648,14 @@ impl Default for SchedConfig {
             depth_lat_pad: ticks::ms(50),
             depth_bdp_mult: 1.5,
             slow_start_growth: 1.25,
+            slow_start_drain: 0.75,
             initial_rtt: ticks::secs(1),
             default_lat: ticks::ms(100),
             eta_refresh: ticks::ms(100),
             slow_ratio: 2.0,
             slow_slack: 2.0,
             slow_share_bytes: MIB,
+            unproven_ratio: 8.0,
             head_rescue_pieces: 2,
             rescue_retract: true,
             turnover_probation: ticks::secs(15),

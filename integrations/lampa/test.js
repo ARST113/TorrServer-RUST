@@ -39,7 +39,11 @@ var player = {};
 var menuOpen = null;
 var testButton = null;
 var testField = null;
-var store = { seedpipe_url: 'http://tv:7373', seedpipe_token: 'token' };
+var prebufferParam = null;
+/** What Lampa's loading screen was given as its text, in order. */
+var loadingText = [];
+// A number saved by an older plugin, which loading turns into its new key.
+var store = { seedpipe_url: 'http://tv:7373', seedpipe_token: 'token', seedpipe_prebuffer: '10' };
 var routes = {};
 
 function element(html) {
@@ -113,6 +117,7 @@ var Lampa = {
         addComponent: function () {},
         addParam: function (param) {
             if (param.param.name === 'seedpipe_test') { testButton = param.onChange; testField = param.field; }
+            if (param.param.name === 'seedpipe_prebuffer') prebufferParam = param;
         }
     },
     Torrent: { start: function () {}, opened: function () {}, back: function () {} },
@@ -152,8 +157,12 @@ var Lampa = {
     Controller: { enabled: function () { return { name: 'content' }; }, toggle: function () {} },
     Platform: { is: function () { return false; } },
     Loading: {
-        start: function (onBack, message, params) { if (params) text.push(params.media.title); },
+        start: function (onBack, message, params) {
+            if (params) text.push(params.media.title);
+            loadingText.push(message);
+        },
         stop: function () {},
+        setText: function (message) { loadingText.push(message); },
         setProgress: function () {}
     },
     Favorite: { add: function () {} },
@@ -174,6 +183,15 @@ var sandbox = {
 sandbox.window = sandbox;
 sandbox.location = { protocol: 'file:', host: '', pathname: '/' };
 vm.runInNewContext(SOURCE, sandbox, { filename: 'seedpipe.js' });
+
+// Lampa lists choices in key order: Auto first, then Off and the fixed ones.
+assert.deepStrictEqual(Object.keys(prebufferParam.param.values), ['auto', 'off', '5s', '10s', '15s', '20s', '30s', '45s', '60s']);
+assert.strictEqual(prebufferParam.param.default, 'auto');
+assert.strictEqual(prebufferParam.param.values.auto, 'Auto');
+assert.ok(/^How much video to load/.test(prebufferParam.field.description), prebufferParam.field.description);
+assert.strictEqual(store.seedpipe_prebuffer, '10s');
+delete store.seedpipe_prebuffer;
+console.log('ok - buffer before play: Auto first and the default, an older saved number kept');
 
 // ------------------------------------------------------------- the checks
 
@@ -262,10 +280,71 @@ check('preparing a selected file does not start the player', function () {
     rows[0].handlers['hover:long']();
     select.last.onSelect(select.last.items.find(function (item) { return item.prepare; }));
     assert.strictEqual(player.data, previous);
-    assert.deepStrictEqual(sent, { start_bytes: 0, seconds: 10 });
+    assert.deepStrictEqual(sent, { start_bytes: 0, seconds: 'auto' });
     sandbox.setTimeout = timer;
     $.ajax = ajax;
 });
+
+(function () {
+    var ajax = $.ajax;
+    var sent = {};
+    $.ajax = function (options) {
+        if (options.data) sent[options.url.replace(store.seedpipe_url, '')] = JSON.parse(options.data);
+        ajax(options);
+    };
+    var play = function (choice) {
+        if (choice === undefined) delete store.seedpipe_prebuffer;
+        else store.seedpipe_prebuffer = choice;
+        rows[0].handlers['hover:enter']();
+        return sent['/api/v1/play'].prebuffer_seconds;
+    };
+    assert.strictEqual(play(undefined), 'auto');
+    assert.strictEqual(play('20s'), 20);
+    assert.strictEqual(play('off'), 0);
+    // Prepare with Off still warms a buffer: Auto's, as the other apps do.
+    var timer = sandbox.setTimeout;
+    sandbox.setTimeout = function () {};
+    rows[0].handlers['hover:long']();
+    select.last.onSelect(select.last.items.find(function (item) { return item.prepare; }));
+    assert.strictEqual(sent['/api/v1/torrents/aa/files/0/prebuffer'].seconds, 'auto');
+    sandbox.setTimeout = timer;
+    delete store.seedpipe_prebuffer;
+    $.ajax = ajax;
+    checks++;
+    console.log('ok - play sends Auto by default, a fixed choice as seconds, Off as 0');
+}());
+
+(function () {
+    var playRoute = routes['POST /api/v1/play'];
+    var session = '/api/v1/torrents/aa/files/0/prebuffer/s1';
+    routes['POST /api/v1/play'] = {
+        json: {
+            url: 'http://tv:7373/stream/aa/0?k=v', playlist: 'http://tv:7373/playlist/aa?k=v',
+            prebuffer: { session_id: 's1', ready: false, auto: true, seconds: null, percent: 0 }
+        }
+    };
+    routes['GET /api/v1/torrents/aa'] = { json: { peers: 1 } };
+    routes['GET ' + session] = { json: { ready: false, auto: true, seconds: 12.4, percent: 50, ready_bytes: 1 } };
+    var timer = sandbox.setTimeout;
+    var next = null;
+    sandbox.setTimeout = function (fn, ms) { if (ms === 1000) next = fn; };
+    player.data = null;
+    loadingText = [];
+    rows[0].handlers['hover:enter']();
+    assert.strictEqual(loadingText[loadingText.length - 1], 'Auto: measuring');
+    next();
+    assert.strictEqual(loadingText[loadingText.length - 1], 'Auto: 12 s');
+    var shown = loadingText.length;
+    next();
+    assert.strictEqual(loadingText.length, shown, 'the same choice set again');
+    routes['GET ' + session].json.ready = true;
+    next();
+    assert.ok(player.data, 'nothing played once ready');
+    sandbox.setTimeout = timer;
+    routes['POST /api/v1/play'] = playRoute;
+    checks++;
+    console.log('ok - buffering with Auto shows its choice, or that it is measuring');
+}());
 
 check('continue a manually selected release after confirming its cut', function () {
     var files = routes['GET /api/v1/torrents/aa/files'];

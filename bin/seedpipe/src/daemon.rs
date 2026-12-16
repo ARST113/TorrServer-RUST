@@ -2449,7 +2449,7 @@ impl Remote {
         file: Option<&str>,
         ttl: Option<u64>,
         base_url: Option<reqwest::Url>,
-        prebuffer: f64,
+        prebuffer: seedpipe_engine::BufferAsk,
     ) -> Result<(), Failure> {
         let hash = self.resolve(torrent, crate::select::Naming::Loose).await?;
         let file = match file {
@@ -2463,7 +2463,7 @@ impl Remote {
             }),
         };
         let warm = Warm {
-            secs: prebuffer,
+            ask: prebuffer,
             start_bytes: 0,
             progress: !self.quiet,
             fallback: "printing the link anyway",
@@ -2476,7 +2476,7 @@ impl Remote {
     }
 
     /// A playback URL for `file` (or the playlist), signed when the daemon
-    /// uses a token. With `warm.secs`, the daemon first buffers that much of
+    /// uses a token. Unless `warm.ask` is off, the daemon first buffers that much of
     /// the file from `warm.start_bytes`, and the link is signed afterwards so
     /// its lifetime starts when playback can.
     pub(crate) async fn playback_url(
@@ -2487,7 +2487,6 @@ impl Remote {
         base_url: Option<&reqwest::Url>,
         warm: Warm,
     ) -> Result<reqwest::Url, Failure> {
-        let prebuffer = warm.secs;
         let base = base_url.unwrap_or(&self.server);
         if !matches!(base.scheme(), "http" | "https")
             || base.host_str().is_none()
@@ -2519,7 +2518,7 @@ impl Remote {
         };
         // Signed first too, so a wrong hash or file fails before any buffering.
         let mut url = sign().await?;
-        if let Some(file) = file.filter(|_| prebuffer > 0.0) {
+        if let Some(file) = file.filter(|_| crate::buffers(warm.ask)) {
             let path = format!("{TORRENTS}/{}/files/{file}/prebuffer", hash.as_string());
             let client = Self::client()?;
             let created = std::cell::Cell::new(false);
@@ -2580,25 +2579,50 @@ impl Remote {
             asked_bytes: u64,
             #[serde(default)]
             memory_limited: bool,
+            // Absent from daemons before Auto.
+            #[serde(default)]
+            auto: bool,
+            #[serde(default)]
+            seconds: Option<f64>,
         }
-        let mut start_body = serde_json::json!({ "seconds": warm.secs });
-        if warm.start_bytes > 0 {
-            start_body["start_bytes"] = warm.start_bytes.into();
-        }
-        let start_body = start_body.to_string();
+        let seconds = match warm.ask {
+            seedpipe_engine::BufferAsk::Auto => serde_json::json!("auto"),
+            seedpipe_engine::BufferAsk::Secs(s) => serde_json::json!(s),
+        };
+        let body_for = |seconds: serde_json::Value| {
+            let mut body = serde_json::json!({ "seconds": seconds });
+            if warm.start_bytes > 0 {
+                body["start_bytes"] = warm.start_bytes.into();
+            }
+            body.to_string()
+        };
+        let start_body = std::cell::RefCell::new(body_for(seconds));
         let post = || -> Result<reqwest::RequestBuilder, String> {
             Ok(self
                 .request_with_client(client, reqwest::Method::POST, path)?
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(start_body.clone()))
+                .body(start_body.borrow().clone()))
         };
         let get = || self.request_with_client(client, reqwest::Method::GET, path);
         let parse = |body: &str| serde_json::from_str::<Prebuffer>(body).map_err(|e| e.to_string());
         let start = || async {
-            let (status, body) = self
+            let (mut status, mut body) = self
                 .send_retrying(post, Retry::PREBUFFER)
                 .await
                 .map_err(|failure| failure.message)?;
+            if status == reqwest::StatusCode::BAD_REQUEST
+                && warm.ask == seedpipe_engine::BufferAsk::Auto
+                && body.contains("invalid-prebuffer-request")
+            {
+                // A daemon from before Auto takes only numbers: its old default.
+                start_body.replace(body_for(serde_json::json!(
+                    seedpipe_engine::DEFAULT_PREBUFFER_SECS
+                )));
+                (status, body) = self
+                    .send_retrying(post, Retry::PREBUFFER)
+                    .await
+                    .map_err(|failure| failure.message)?;
+            }
             if !status.is_success() {
                 // 404 here is a daemon without the endpoint (or the file is gone).
                 return Err(response_error(status, &body));
@@ -2610,6 +2634,7 @@ impl Remote {
         let result = async {
             let mut p = start().await?;
             loop {
+                progress.auto(crate::status::auto_label(p.auto, p.seconds));
                 progress.update(
                     p.percent.min(100),
                     p.ready_bytes,
@@ -2860,8 +2885,8 @@ const RETRY_AFTER_CAP: Duration = Duration::from_secs(5);
 
 /// How [`Remote::playback_url`] buffers before it signs the link.
 pub(crate) struct Warm {
-    /// Seconds of media to buffer (0 = none).
-    pub(crate) secs: f64,
+    /// What to buffer (0 seconds = none).
+    pub(crate) ask: seedpipe_engine::BufferAsk,
     /// Where in the file buffering starts (a resume point).
     pub(crate) start_bytes: u64,
     /// Show progress on stderr (warnings show regardless).

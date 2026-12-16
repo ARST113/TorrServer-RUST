@@ -193,7 +193,8 @@ async fn playback_prints_the_url_once_buffered() {
 }
 
 /// A fake daemon: answers each request with `respond(method, path, nth call of
-/// that method+path)` as `(status, extra headers, body)` and logs `METHOD path`.
+/// that method+path)` as `(status, extra headers, body)` and logs `METHOD path`
+/// (and a prebuffer POST's body as `BODY {json}`).
 async fn fake_daemon(
     respond: fn(&str, &str, usize) -> (u16, &'static str, String),
 ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
@@ -253,6 +254,7 @@ async fn fake_daemon(
                         json && body.contains("\"seconds\""),
                         "prebuffer POST: {head}{body}"
                     );
+                    log.lock().unwrap().push(format!("BODY {body}"));
                 }
                 let nth = {
                     let mut log = log.lock().unwrap();
@@ -287,12 +289,17 @@ fn playback_answer(method: &str, path: &str) -> Option<(u16, &'static str, Strin
 }
 
 async fn run_playback(base: &str) -> std::process::Output {
+    run_playback_with(base, "5").await
+}
+
+async fn run_playback_with(base: &str, prebuffer: &str) -> std::process::Output {
     let base = base.to_owned();
+    let prebuffer = prebuffer.to_owned();
     tokio::task::spawn_blocking(move || {
         Command::new(env!("CARGO_BIN_EXE_seedpipe"))
             .envs(isolated::env())
             .args(["playback", FAKE_IH, "--server", &base, "--file", "0"])
-            .args(["--prebuffer", "5"])
+            .args(["--prebuffer", &prebuffer])
             .env("SEEDPIPE_TOKEN", TOKEN)
             .env_remove("SEEDPIPE_CONFIG")
             .output()
@@ -346,6 +353,34 @@ async fn playback_prints_the_link_on_an_older_daemon() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("/stream/"));
     assert!(stderr.contains("buffering unavailable"), "stderr: {stderr}");
     assert!(!log.lock().unwrap().iter().any(|k| k.starts_with("DELETE ")));
+}
+
+/// `--prebuffer auto` asks the daemon for Auto and shows the seconds it chose.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn playback_asks_for_auto() {
+    let (base, log) = fake_daemon(|method, path, _| {
+        playback_answer(method, path).unwrap_or(match method {
+            "POST" => (
+                200,
+                "",
+                prebuffer_json(true).replace('}', r#","auto":true,"seconds":12.3}"#),
+            ),
+            _ => (204, "", String::new()),
+        })
+    })
+    .await;
+    let out = run_playback_with(&base, "AUTO").await;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "playback failed: {stderr}");
+    assert!(
+        stderr.contains("buffering 100% (Auto: 12 s, "),
+        "stderr: {stderr}"
+    );
+    let log = log.lock().unwrap();
+    assert!(
+        log.iter().any(|k| k == r#"BODY {"seconds":"auto"}"#),
+        "{log:?}"
+    );
 }
 
 /// `503` with `Retry-After` is retried rather than given up on.

@@ -1,7 +1,7 @@
 //! What the simulator drives: the real scheduler, or a test double.
 
 use seedpipe_sched::{BurstDemand, Command, Event, SchedStats, Scheduler, Violation};
-use seedpipe_types::{SlabBudget, Tick};
+use seedpipe_types::{ReaderId, SlabBudget, Tick};
 
 use crate::report::TurnoverStats;
 
@@ -29,6 +29,11 @@ pub trait Driver {
     fn burst_demand(&self) -> BurstDemand {
         BurstDemand::NONE
     }
+    /// Bytes of readahead the scheduler plans for reader `id` (a prebuffer's
+    /// window); None when it does not say.
+    fn reader_window(&self, _id: ReaderId) -> Option<u64> {
+        None
+    }
 }
 
 impl Driver for Scheduler {
@@ -53,6 +58,9 @@ impl Driver for Scheduler {
     }
     fn burst_demand(&self) -> BurstDemand {
         Scheduler::burst_demand(self)
+    }
+    fn reader_window(&self, id: ReaderId) -> Option<u64> {
+        self.reader_info(id).map(|i| i.readahead_bytes)
     }
     fn turnover_stats(&self) -> TurnoverStats {
         let st = Scheduler::stats(self);

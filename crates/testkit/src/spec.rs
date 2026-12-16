@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use rand::{Rng, RngExt};
-use seedpipe_sched::{BurstConfig, SchedConfig};
+use seedpipe_sched::{AutoBuffer, BufferAsk, BurstConfig, SchedConfig};
 use seedpipe_types::{Tick, ticks};
 
 pub const KIB: u64 = 1024;
@@ -293,6 +293,14 @@ pub struct PlaySpec {
     /// `chain_gap`. Each is a seek sample.
     pub chain: Vec<(u64, u64)>,
     pub chain_gap: Tick,
+    /// Buffer before play: each scripted `Open` first warms a prebuffer
+    /// (as the TV app, the web console and Lampa do) and starts the stream
+    /// once it is ready, by the engine's rule. The media rate is known once
+    /// the file's first 2 MiB are in (the container probe). `None`: open at
+    /// once.
+    pub prebuffer: Option<BufferAsk>,
+    /// The Auto rule's tuning, for [`BufferAsk::Auto`].
+    pub auto_buffer: AutoBuffer,
 }
 
 impl PlaySpec {
@@ -309,6 +317,8 @@ impl PlaySpec {
             announce_end: false,
             chain: Vec::new(),
             chain_gap: 0,
+            prebuffer: None,
+            auto_buffer: AutoBuffer::default(),
         }
     }
     /// Reads as fast as data arrives.
@@ -339,6 +349,11 @@ impl PlaySpec {
     pub fn range(mut self, len: u64, announce: bool) -> Self {
         self.range = Some(len);
         self.announce_end = announce;
+        self
+    }
+    /// Buffer before play (see [`PlaySpec::prebuffer`]).
+    pub fn prebuffer(mut self, ask: BufferAsk) -> Self {
+        self.prebuffer = Some(ask);
         self
     }
     /// Back-to-back ranged streams (see [`PlaySpec::chain`]).

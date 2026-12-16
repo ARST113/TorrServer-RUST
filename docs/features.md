@@ -9,7 +9,7 @@ Everything seedpipe does, by area. The [README](../README.md) has the short list
 - HTTP `Range` streaming with `206 Partial Content`, ETags and `HEAD` answered without touching the swarm.
 - M3U/M3U8 playlists for a whole torrent, with subtitles for VLC.
 - Sidecar subtitles (SRT, WebVTT, ASS/SSA) are found by name and language, and SRT is served as WebVTT with legacy code pages detected.
-- **Stream health.** Before playback, seedpipe buffers 10 seconds and compares the bitrate the file needs with the rate the swarm delivers. While a file plays, each stream is reported as `ok`, `marginal` or `too slow`.
+- **Stream health.** Before playback, seedpipe buffers just long enough for the connection (Auto: a few seconds when the swarm is faster than the video, up to 30 when it is slower) and compares the bitrate the file needs with the rate the swarm delivers. While a file plays, each stream is reported as `ok`, `marginal` or `too slow`.
 - Container and duration are read from bytes already in memory.
 - **Seek index first.** The index a player reads to seek (an MKV's Cues, an MP4's `moov`, even at the end of the file) is fetched right after the first bytes, alongside the start of the video, and kept while the file plays, so a player that reads it at open does not wait on a cold seek there.
 - **Fast seeders first.** While a stream needs throughput, peers far slower than the best are replaced by fresh connections to seeders and peers that were fast before, and blocks at the reader's position go to fast peers.

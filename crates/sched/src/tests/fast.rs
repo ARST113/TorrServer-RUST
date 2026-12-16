@@ -1,7 +1,7 @@
 //! The fast-seeder fill: the bandwidth-relative slow rule, its peak-hold
 //! deadlines, and the head rescue (docs/DESIGN.md §8).
 
-use seedpipe_types::{BlockKey, PeerSlot, PieceIdx, ReaderId, Tick, ticks};
+use seedpipe_types::{BLOCK_LEN, BlockKey, PeerSlot, PieceIdx, ReaderId, Tick, ticks};
 
 use super::{H, KIB, MIB, requests, requests_to};
 use crate::{Command, Event, SchedConfig};
@@ -104,6 +104,53 @@ fn rel_slow_peer_gets_far_readahead_with_2x_slack() {
             "slow peer got piece {p} due in {dl:.2} s for {eta:.2} s of work"
         );
     }
+}
+
+/// A peer with no rate yet (`unproven_ratio`): past its probe it is judged
+/// as a slow peer giving `top_rate` / 8, so it leaves a piece due soon to the
+/// fast peers and takes one due late. No rule while no peer has shown a rate,
+/// or with the switch off.
+#[test]
+fn a_peer_with_no_rate_yet_is_kept_off_pieces_due_soon() {
+    let mut h = swarm(SchedConfig::default(), &[5e6, 5e6]);
+    h.join(2, None, true);
+    h.unchoke(2);
+    let t = h.now + ticks::ms(200);
+    tick_at(&mut h, t);
+    assert!(h.s.peers[2].as_ref().unwrap().eta_snap.is_none());
+    assert_eq!(h.s.unproven_rate(), Some(h.s.top_rate / 8.0));
+    assert!(h.s.top_rate > 4e6);
+    // Its probe is never held back.
+    assert!(!h.s.slow_skip(2, 40, 0.5, true));
+    assert!(!h.s.slow_skip(2, 40, 0.0, false));
+    // Holding the probe, it is a slow peer: a 256 KiB piece is 0.42 s of its
+    // assumed rate, the fast peers have room and take 0.1 s.
+    let probe = h.s.cfg.unknown_peer_critical;
+    let me = h.s.peers[2].as_mut().unwrap();
+    (me.live, me.live_bytes) = (probe, probe as u64 * BLOCK_LEN as u64);
+    assert!(h.s.slow_skip(2, 40, 0.5, true));
+    assert!(h.s.slow_skip(2, 40, 0.0, false));
+    assert!(!h.s.slow_skip(2, 40, 60.0, true), "a piece due late is its");
+    // What it already holds counts ahead of the piece.
+    h.s.peers[2].as_mut().unwrap().live_bytes = 4 * MIB;
+    assert!(h.s.slow_skip(2, 40, 10.0, true));
+    h.s.peers[2].as_mut().unwrap().live_bytes = probe as u64 * BLOCK_LEN as u64;
+    // The sampled peers are judged as before.
+    assert!(!h.s.slow_skip(0, 40, 0.05, true));
+    h.s.cfg.unproven_ratio = 0.0;
+    assert!(!h.s.slow_skip(2, 40, 0.5, true), "off: never held back");
+
+    // A cold start: nobody has shown a rate, so nobody is held back.
+    let mut h = H::new(PL as u32, 512 * MIB, 64 * MIB, SchedConfig::default());
+    for s in 0..3 {
+        h.join(s, None, true);
+        h.unchoke(s);
+    }
+    h.tick();
+    assert_eq!(h.s.unproven_rate(), None);
+    h.s.peers[1].as_mut().unwrap().live = 8;
+    assert!(!h.s.slow_skip(1, 0, 0.0, false));
+    assert!(!h.s.slow_skip(1, 3, 0.1, true));
 }
 
 #[test]

@@ -8,7 +8,7 @@ use seedpipe_types::{Tick, ticks};
 
 use crate::sim::mix_seed;
 use crate::spec::{
-    Action, Flap, Holdings, Jitter, KIB, MIB, PeerSpec, PlaySpec, Scenario, SeekStyle,
+    Action, ChokePolicy, Flap, Holdings, Jitter, KIB, MIB, PeerSpec, PlaySpec, Scenario, SeekStyle,
 };
 
 const GIB: u64 = 1024 * MIB;
@@ -19,7 +19,8 @@ fn rng(seed: u64, stream: u64) -> SmallRng {
 
 /// `s` with every fast-seeder behaviour of the scheduler switched off: the
 /// bandwidth-relative slow rule (`slow_ratio` infinite), the head rescue
-/// (`head_rescue_pieces` 0), turnover (`without_turnover`), the bulk
+/// (`head_rescue_pieces` 0), the slow-start drain rule (`slow_start_drain`
+/// 0), turnover (`without_turnover`), the bulk
 /// readahead share (R2b, `bulk_readahead_share` equal to `readahead_share`),
 /// the seek switches (`without_seek_fixes`) and the burst gates
 /// (`SchedConfig::without_burst_gate`; 0.7.0 had no burst). The scheduler
@@ -31,6 +32,7 @@ pub fn legacy(s: Scenario) -> Scenario {
     s.sched = s.sched.without_burst_gate();
     s.sched.slow_ratio = f64::INFINITY;
     s.sched.head_rescue_pieces = 0;
+    s.sched.slow_start_drain = 0.0;
     s.sched.bulk_readahead_share = s.sched.readahead_share;
     s
 }
@@ -1060,4 +1062,95 @@ pub fn chunked_tv(seed: u64, chunk: u64) -> Scenario {
         .range(chunk, true)
         .chain(chain, ticks::ms(20));
     s
+}
+
+/// Bytes a cold start or a seek reads in `cold_start_tv` (a player's first
+/// buffer of a 4K remux).
+pub const COLD_START_READ: u64 = 24 * MIB;
+
+/// `sim_cold_start_tv`: the first 24 MiB of a 4K remux on the TV profile right
+/// after its metadata arrived, as measured on the RT-G2 (4 MiB pieces, 64 MiB,
+/// one hash thread, 2.4 GHz Wi-Fi at about 12 MiB/s). Five peers come over
+/// from the metadata lookup; the rest connect over the next 8 s and unchoke
+/// 0.2-0.9 s later. Of 30, two give 3-5 MB/s, two 1-1.5 MB/s, four 0.3-0.6 MB/s
+/// and the rest 30-200 kB/s, so a block that lands on a slow peer before any
+/// rate is known holds its whole piece back. Then, 2 s after each read is in,
+/// the same read at 40%, 70%, 15% and 55% of the file (four seeks; the last
+/// peers may still be connecting during the first). All are closed ranges, as
+/// the bench's curl sends them.
+pub fn cold_start_tv(seed: u64) -> Scenario {
+    let file = 16 * GIB;
+    let mut r = rng(seed, 53);
+    let mut s = Scenario::new("sim_cold_start_tv", seed, 4 * MIB as u32, &[file]).cap(64 * MIB);
+    let n = 30u64;
+    // Which peers are the fast ones is the luck of the draw, as on the box.
+    let mut order: Vec<u64> = (0..n).collect();
+    for i in (1..order.len()).rev() {
+        order.swap(i, r.random_range(0..=i));
+    }
+    for (i, class) in order.into_iter().enumerate() {
+        let (rate, rtt) = match class {
+            0..=1 => (
+                r.random_range(3_000_000..5_000_000),
+                r.random_range(30..120),
+            ),
+            2..=3 => (
+                r.random_range(1_000_000..1_500_000),
+                r.random_range(40..150),
+            ),
+            4..=7 => (r.random_range(300_000..600_000), r.random_range(60..250)),
+            _ => (r.random_range(30_000..200_000), r.random_range(60..700)),
+        };
+        // As in the seek bench: a connection's messages keep their order, so
+        // the long-tailed histogram is for the slow peers only.
+        let jitter = if class < 8 {
+            Jitter::Exp {
+                mean: ticks::ms(5),
+                cap: ticks::ms(50),
+            }
+        } else {
+            Jitter::Histogram(vec![
+                (ticks::ms(20), 90),
+                (ticks::ms(150), 9),
+                (ticks::ms(800), 1),
+            ])
+        };
+        let join = if i < 5 {
+            0
+        } else {
+            ticks::ms(r.random_range(300..8000))
+        };
+        s = s.peer(
+            PeerSpec::seeder(rate, ticks::ms(rtt))
+                .jitter(jitter)
+                .join_at(join)
+                .choke_policy(ChokePolicy {
+                    unchoke_delay: ticks::ms(r.random_range(200..900)),
+                    ..ChokePolicy::default()
+                }),
+        );
+    }
+    s.seek_unit = COLD_START_READ;
+    s.net.downlink = Some(12 * MIB);
+    s.hash.pool_threads = 1;
+    let seeks = [40, 70, 15, 55]
+        .iter()
+        .map(|pct| ((file / 100 * pct) & !0xFFFF, COLD_START_READ))
+        .collect();
+    wifi_downlink(s)
+        .sched_config(seedpipe_sched::SchedConfig::tv())
+        .player(
+            PlaySpec::download()
+                .range(COLD_START_READ, true)
+                .chain(seeks, ticks::secs(2)),
+        )
+        .at(
+            ticks::ms(200),
+            Action::Open {
+                player: 0,
+                file: 0,
+                off: 0,
+            },
+        )
+        .duration(ticks::secs(90))
 }

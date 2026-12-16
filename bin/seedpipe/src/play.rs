@@ -17,7 +17,7 @@ pub(crate) struct Play {
     pub(crate) exec: Option<String>,
     pub(crate) ttl: Option<u64>,
     pub(crate) base_url: Option<reqwest::Url>,
-    pub(crate) prebuffer: f64,
+    pub(crate) prebuffer: seedpipe_engine::BufferAsk,
 }
 
 /// Where playback starts: a time for the player and a byte offset to buffer from.
@@ -167,7 +167,7 @@ impl Remote {
             );
         }
         let warm = Warm {
-            secs: play.prebuffer,
+            ask: play.prebuffer,
             start_bytes: start.bytes,
             progress: !self.quiet(),
             fallback: "playing without it",

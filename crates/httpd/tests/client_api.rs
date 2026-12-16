@@ -944,6 +944,8 @@ async fn play_returns_a_signed_url_for_the_main_file() {
     assert_eq!(play["file_name"], "Movie.mkv");
     assert_eq!(play["start_bytes"], 0);
     assert_eq!(play["prebuffer"]["file_index"], 1);
+    // No prebuffer_seconds: Auto.
+    assert_eq!(play["prebuffer"]["auto"], true, "{play}");
     assert!(play["expires_in_seconds"].as_u64() > Some(0));
     // Absolute on the host the request named.
     let url = play["url"].as_str().unwrap();
@@ -967,6 +969,36 @@ async fn play_returns_a_signed_url_for_the_main_file() {
     assert_eq!(none.status, 200);
     assert!(none.json().get("prebuffer").is_none());
     assert_eq!(none.json()["file_index"], 0);
+    let auto = format!(r#"{{"link":"{hash}","file":1,"prebuffer_seconds":"auto"}}"#);
+    let auto = request(
+        addr,
+        "POST",
+        "/api/v1/play",
+        &[token, json],
+        auto.as_bytes(),
+    )
+    .await;
+    assert_eq!(auto.status, 200);
+    assert_eq!(auto.json()["prebuffer"]["auto"], true);
+    let fixed = format!(r#"{{"link":"{hash}","file":1,"prebuffer_seconds":3}}"#);
+    let fixed = request(
+        addr,
+        "POST",
+        "/api/v1/play",
+        &[token, json],
+        fixed.as_bytes(),
+    )
+    .await;
+    assert_eq!(fixed.status, 200);
+    assert_eq!(fixed.json()["prebuffer"]["auto"], false);
+    assert_eq!(fixed.json()["prebuffer"]["seconds"], 3.0);
+    let bad = format!(r#"{{"link":"{hash}","file":1,"prebuffer_seconds":"soon"}}"#);
+    let bad = request(addr, "POST", "/api/v1/play", &[token, json], bad.as_bytes()).await;
+    assert_eq!(bad.status, 400);
+    assert_eq!(
+        bad.json()["type"],
+        "urn:seedpipe:problem:invalid-play-request"
+    );
     let padding = format!(r#"{{"link":"{hash}","file":9}}"#);
     let missing = request(
         addr,

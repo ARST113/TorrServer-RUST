@@ -241,17 +241,13 @@ final class SeedpipeApi {
     }
 
     /**
-     * Starts or refreshes a prebuffer of {@code seconds} of playback from the file start.
-     * Idempotent per file: a repeat call refreshes the server-side lease. Always sends a JSON
-     * body with {@code Content-Type: application/json}, which the server requires.
+     * Starts or refreshes a prebuffer from {@code startBytes} (where playback resumes): {@code buffer}
+     * is a {@link BufferChoice}, {@link BufferChoice#AUTO} or seconds of playback. Idempotent per
+     * file: a repeat call refreshes the server-side lease. Always sends a JSON body with
+     * {@code Content-Type: application/json}, which the server requires.
      */
-    Prebuffer prebuffer(String hash, int index, double seconds) throws Exception {
-        return prebuffer(hash, index, seconds, 0);
-    }
-
-    /** As {@link #prebuffer(String, int, double)}, buffering from {@code startBytes} (where playback resumes). */
-    Prebuffer prebuffer(String hash, int index, double seconds, long startBytes) throws Exception {
-        JSONObject body = new JSONObject().put("seconds", seconds);
+    Prebuffer prebuffer(String hash, int index, int buffer, long startBytes) throws Exception {
+        JSONObject body = new JSONObject().put("seconds", BufferChoice.requestValue(buffer));
         if (startBytes > 0) body.put("start_bytes", startBytes);
         byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
         return new Prebuffer(new JSONObject(request("POST", prebufferPath(hash, index), payload,
@@ -370,6 +366,10 @@ final class SeedpipeApi {
         final long neededBytesPerSec;
         final long downloadBytesPerSec;
         final long etaMillis;
+        /** The session sizes itself (Auto). */
+        final boolean auto;
+        /** Seconds held before ready: what was asked or Auto's choice; -1 while Auto measures. */
+        final double seconds;
 
         Prebuffer(JSONObject json) {
             readyBytes = json.optLong("ready_bytes");
@@ -382,6 +382,8 @@ final class SeedpipeApi {
             neededBytesPerSec = json.isNull("needed_bytes_per_sec") ? -1 : json.optLong("needed_bytes_per_sec", -1);
             downloadBytesPerSec = json.optLong("download_bytes_per_sec");
             etaMillis = json.isNull("eta_ms") ? -1 : json.optLong("eta_ms", -1);
+            auto = json.optBoolean("auto");
+            seconds = json.isNull("seconds") ? -1 : json.optDouble("seconds", -1);
         }
 
         boolean tooSlow() { return TOO_SLOW.equals(health); }

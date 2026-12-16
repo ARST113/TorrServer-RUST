@@ -157,6 +157,15 @@ impl Scheduler {
         q.eta_snap.is_some() && q.snap_rate * self.cfg.slow_ratio < self.top_rate
     }
 
+    /// The rate the slow rule assumes of a peer with no rate snapshot yet:
+    /// `top_rate` over `unproven_ratio`. `None` while no peer has shown a
+    /// rate (a cold start: every peer is equally unknown) or with the rule
+    /// off. Snapshot state only.
+    pub(crate) fn unproven_rate(&self) -> Option<f64> {
+        (self.cfg.unproven_ratio > 0.0 && self.cfg.slow_ratio.is_finite() && self.top_rate > 0.0)
+            .then(|| (self.top_rate / self.cfg.unproven_ratio).max(1.0))
+    }
+
     /// Slow-peer rule (deadline-aware): peer `s` does not get piece `p` (a block
     /// of it, or with `whole_piece` its share of the piece, `slow_blocks`)
     /// due in `dl_secs` if it
@@ -168,24 +177,50 @@ impl Scheduler {
     /// both `slow_ratio` times faster in bandwidth and `slow_ratio` times sooner
     /// that had room at the snapshot and is not window-limited, so equal-rate
     /// peers never skip each other and a supply-limited swarm (every fast peer
-    /// busy) keeps using its slow peers. A peer with no rate sample yet
-    /// is never held back here. A peer `slow_eta_own` times slower than
-    /// `top_rate` is judged by its snapshot plus the bytes it was given since
-    /// (other peers, and every holder it is compared with, by their snapshots
-    /// only). Snapshots are refreshed every `eta_refresh`; the
-    /// fill and the I4 check read the same state and pass the same deadline
-    /// (`Reader::slow_dl_secs`), so they agree.
+    /// busy) keeps using its slow peers. A peer with no rate snapshot yet is
+    /// never held back on its probe (fewer than `unknown_peer_critical` live
+    /// requests) or while no peer has shown a rate; past the probe it is
+    /// judged as a rel-slow peer at `unproven_rate`, with everything it holds
+    /// ahead of the piece (`unproven_ratio`). A peer `slow_eta_own` times
+    /// slower than `top_rate` is judged by its snapshot plus the bytes it was
+    /// given since (other peers, and every holder it is compared with, by
+    /// their snapshots only). Snapshots are refreshed every `eta_refresh`; a
+    /// peer's own live requests only grow within a turn (any drop marks it
+    /// dirty and it is filled again), so the fill and the I4 check, which
+    /// read the same state and pass the same deadline
+    /// (`Reader::slow_dl_secs`), agree.
     pub(crate) fn slow_skip(&self, s: usize, p: usize, dl_secs: f64, whole_piece: bool) -> bool {
         let Some(Some(me)) = self.peers.get(s) else {
             return false;
         };
         // The same work for every peer it is compared with: its own share.
         let blocks = self.slow_blocks(me, p, whole_piece);
-        let Some(mut mine) = Self::blocks_eta(me, blocks) else {
+        let unproven = me.eta_snap.is_none();
+        // Its probe: the few requests that give it a rate are never held
+        // back, or a peer the rule keeps off every piece could never show one.
+        if unproven && me.live < self.cfg.unknown_peer_critical {
             return false;
+        }
+        let my_rate = if unproven {
+            let Some(rate) = self.unproven_rate() else {
+                return false;
+            };
+            rate
+        } else {
+            me.snap_rate
         };
-        let rs = self.rel_slow(me);
-        if self.cfg.slow_eta_own > 0.0 && me.snap_rate * self.cfg.slow_eta_own < self.top_rate {
+        let mut mine = match Self::blocks_eta(me, blocks) {
+            Some(eta) => eta,
+            // Its first block as well as the share.
+            None => ((blocks + 1) * BLOCK_LEN as u64) as f64 / my_rate,
+        };
+        let rs = unproven || self.rel_slow(me);
+        if unproven {
+            // Everything it holds is ahead of the piece.
+            mine += me.live_bytes as f64 / my_rate;
+        } else if self.cfg.slow_eta_own > 0.0
+            && me.snap_rate * self.cfg.slow_eta_own < self.top_rate
+        {
             // Work given to this clearly slower peer since the snapshot
             // (earlier in this fill, or since the last refresh) sits ahead of
             // the piece too. It only grows within a turn, so the I4 check
@@ -209,7 +244,7 @@ impl Scheduler {
                 || (rs
                     && !q.snap_capped
                     && q.snap_room
-                    && q.snap_rate >= me.snap_rate * ratio
+                    && q.snap_rate >= my_rate * ratio
                     && e * ratio <= mine)
         };
         // A peer parole keeps off the piece is no better (DESIGN §7).
@@ -420,8 +455,9 @@ impl Scheduler {
         // Only a peer slower than the fastest snapshot can miss a deadline another
         // peer meets, and only a rel-slow one needs the slack; skip the per-piece
         // check otherwise.
-        let slow =
-            matches!((p.eta_snap, self.best_eta), (Some(m), Some(b)) if m > b) || self.rel_slow(p);
+        let slow = matches!((p.eta_snap, self.best_eta), (Some(m), Some(b)) if m > b)
+            || self.rel_slow(p)
+            || (p.eta_snap.is_none() && self.unproven_rate().is_some());
         let mut room = depth - p.live;
         // A prober's index range (MKV Cues, MP4 moov): ExoPlayer reads it right
         // after the head, ffmpeg and mpv only at their first seek. After the

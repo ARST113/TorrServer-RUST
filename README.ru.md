@@ -48,7 +48,7 @@ brew install lieranderl/seedpipe/seedpipe        # macOS и Linux
 scoop bucket add seedpipe https://github.com/lieranderl/scoop-seedpipe; scoop install seedpipe   # Windows
 ```
 
-**Воспроизвести торрент сразу.** `stream` буферизует 10 секунд, запускает плеер и завершается, когда плеер закрыт. В примере — [Sintel](https://durian.blender.org), открытый фильм Blender Foundation:
+**Воспроизвести торрент сразу.** `stream` буферизует ровно столько, сколько нужно вашему соединению, запускает плеер и завершается, когда плеер закрыт. В примере — [Sintel](https://durian.blender.org), открытый фильм Blender Foundation:
 
 ```bash
 seedpipe stream 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce' --exec 'mpv {url}'
@@ -213,6 +213,8 @@ curl -s -H "Authorization: Bearer $SEEDPIPE_TOKEN" \
 # → {"info_hash":"…","file_name":"Movie.mkv","url":"http://127.0.0.1:7373/stream/…","playlist":"http://127.0.0.1:7373/playlist/….m3u?…",
 #    "expires_in_seconds":…,"resume_position_ms":…,"prebuffer":{…}}
 ```
+
+Файл сразу начинает готовиться; `"prebuffer_seconds"` принимает число секунд или `"auto"` (по умолчанию), а `0` отключает подготовку.
 
 | Область | Эндпоинты |
 |---|---|

@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -100,10 +101,6 @@ public final class LibraryActivity extends Activity {
     private static final int WATCH_NEXT_RETRIES = 10;
     /** Vimu's result code for playback that reached the end. */
     private static final int VIMU_COMPLETED = 1;
-    /** Seconds of playback buffered before the player starts by default (contract DEFAULT_PREBUFFER_SECS). */
-    static final int PREBUFFER_SECONDS = 10;
-    /** The choices for Settings > Buffer before play; 0 starts the player at once. */
-    static final int[] PREBUFFER_CHOICES = {0, 5, 10, 15, 20, 30, 45, 60};
     private static final long BUFFER_POLL_MS = 1000;
     private static final long LIBRARY_POLL_MS = 5000;
     private static final long ERROR_MS = 8000;
@@ -2149,11 +2146,10 @@ public final class LibraryActivity extends Activity {
     }
 
     private void prepareFile(String hash, Video video) {
-        int configured = prebufferSeconds();
-        int seconds = configured == 0 ? PREBUFFER_SECONDS : configured;
+        int buffer = BufferChoice.forPrepare(prebufferSetting());
         request(I18n.t("Preparing for playback…"), () -> {
             SeedpipeApi client = api();
-            var progress = client.prebuffer(hash, video.index, seconds, video.resumable() ? video.resumeBytes() : 0);
+            var progress = client.prebuffer(hash, video.index, buffer, video.resumable() ? video.resumeBytes() : 0);
             for (int attempt = 0; !progress.ready && attempt < 12; attempt++) {
                 Thread.sleep(1000);
                 progress = client.prebufferStatus(hash, video.index);
@@ -2373,19 +2369,19 @@ public final class LibraryActivity extends Activity {
             showError(NO_PLAYER);
             return;
         }
-        int seconds = prebufferSeconds();
+        int buffer = prebufferSetting();
         request(startMs > 0 ? I18n.f("Preparing to resume at %s…", clock(startMs)) : I18n.t("Preparing stream…"), () -> {
             SeedpipeApi client = api();
             Uri uri = client.playback(hash, index);
             PlayerSubs subs = playerSubs(client, hash, video);
-            if (seconds == 0) return new Prepared(uri, subs, null, null);
+            if (buffer == BufferChoice.OFF) return new Prepared(uri, subs, null, null);
             try {
-                return new Prepared(uri, subs, client.prebuffer(hash, index, seconds, startBytes), null);
+                return new Prepared(uri, subs, client.prebuffer(hash, index, buffer, startBytes), null);
             } catch (Exception error) {
                 return new Prepared(uri, subs, null, failureText(error));
             }
         }, prepared -> {
-            if (seconds == 0) {
+            if (buffer == BufferChoice.OFF) {
                 // No buffering: start the player now, or once the activity is back.
                 Runnable launch = () -> launchPlayer(prepared.uri, prepared.subs, mime, title, hash, index, startMs);
                 if (stopped) pendingLaunch = launch;
@@ -2396,15 +2392,15 @@ public final class LibraryActivity extends Activity {
             if (prepared.status != null && prepared.status.ready && !stopped) {
                 launchPlayer(prepared.uri, prepared.subs, mime, title, hash, index, startMs);
             } else {
-                new Buffering(hash, index, prepared.uri, prepared.subs, mime, title, startMs, startBytes, seconds).show(prepared);
+                new Buffering(hash, index, prepared.uri, prepared.subs, mime, title, startMs, startBytes, buffer).show(prepared);
             }
         });
     }
 
-    /** Settings > Buffer before play, in seconds; 0 starts the player at once. */
-    int prebufferSeconds() {
-        int seconds = getSharedPreferences("player", MODE_PRIVATE).getInt("prebuffer_secs", PREBUFFER_SECONDS);
-        return Math.max(0, Math.min(60, seconds));
+    /** Settings > Buffer before play: {@link BufferChoice#AUTO} (the default), 0 (start at once) or seconds. */
+    int prebufferSetting() {
+        SharedPreferences prefs = getSharedPreferences("player", MODE_PRIVATE);
+        return BufferChoice.fromStored(prefs.contains("prebuffer_secs") ? prefs.getInt("prebuffer_secs", 0) : null);
     }
 
     private void launchPlayer(Uri uri, PlayerSubs subs, String mime, String title, String hash, int index, long startMs) {
@@ -2607,7 +2603,8 @@ public final class LibraryActivity extends Activity {
         private final String title;
         private final long startMs;
         private final long startBytes;
-        private final int seconds;
+        /** A {@link BufferChoice}: Auto or seconds, re-sent with each lease POST. */
+        private final int buffer;
         private final Runnable poll = this::poll;
         private Stats stats;
         private View view;
@@ -2630,8 +2627,8 @@ public final class LibraryActivity extends Activity {
         private boolean restart;
 
         Buffering(String hash, int index, Uri uri, PlayerSubs subs, String mime, String title, long startMs, long startBytes,
-                int seconds) {
-            this.seconds = seconds;
+                int buffer) {
+            this.buffer = buffer;
             this.hash = hash;
             this.index = index;
             this.uri = uri;
@@ -2753,7 +2750,7 @@ public final class LibraryActivity extends Activity {
                     SeedpipeApi.Prebuffer status = null;
                     String error = null;
                     try {
-                        status = post ? client.prebuffer(hash, index, seconds, startBytes)
+                        status = post ? client.prebuffer(hash, index, buffer, startBytes)
                                 : client.prebufferStatus(hash, index);
                     } catch (Exception failure) {
                         error = failureText(failure);
@@ -2801,7 +2798,9 @@ public final class LibraryActivity extends Activity {
                         status.targetBytes / status.neededBytesPerSec,
                         (status.askedBytes + status.neededBytesPerSec - 1) / status.neededBytesPerSec);
             }
-            target.setText(I18n.f("%s of %s", size(status.readyBytes), size(status.targetBytes)) + held);
+            String auto = BufferChoice.autoStatus(status.auto, status.seconds);
+            target.setText((auto.isEmpty() ? "" : auto + "  ·  ")
+                    + I18n.f("%s of %s", size(status.readyBytes), size(status.targetBytes)) + held);
             String download = rate(status.downloadBytesPerSec);
             rate.setText(status.neededBytesPerSec > 0 ? download + "  ·  " + I18n.f("needs %s/s", size(status.neededBytesPerSec))
                     : download);

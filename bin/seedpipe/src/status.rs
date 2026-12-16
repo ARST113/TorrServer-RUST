@@ -323,8 +323,19 @@ pub fn percent(ready_bytes: u64, target_bytes: u64, ready: bool) -> u8 {
     p.min(99) as u8
 }
 
-/// `buffering 42% (3.1 of 7.5 MiB, 1.2 MiB/s, needs 2.5 MiB/s)`.
+/// `Auto: 12 s` (the seconds Auto chose), or `Auto: measuring` while it waits
+/// for the media rate; None for a fixed number of seconds.
+pub fn auto_label(auto: bool, seconds: Option<f64>) -> Option<String> {
+    auto.then(|| match seconds {
+        Some(s) => format!("Auto: {s:.0} s"),
+        None => "Auto: measuring".to_owned(),
+    })
+}
+
+/// `buffering 42% (3.1 of 7.5 MiB, 1.2 MiB/s, needs 2.5 MiB/s)`, with Auto's
+/// choice first when there is one (`auto`, from [`auto_label`]).
 pub fn prebuffer_line(
+    auto: Option<&str>,
     percent: u8,
     ready_bytes: u64,
     target_bytes: u64,
@@ -332,7 +343,8 @@ pub fn prebuffer_line(
     needed_bps: Option<u64>,
 ) -> String {
     format!(
-        "buffering {percent}% ({} of {}, {})",
+        "buffering {percent}% ({}{} of {}, {})",
+        auto.map_or(String::new(), |a| format!("{a}, ")),
         units::size(ready_bytes),
         units::size(target_bytes),
         rates_vs(download_bps, needed_bps)
@@ -378,6 +390,8 @@ pub struct Progress {
     open: bool,
     /// The memory note was printed.
     memory: bool,
+    /// Auto's choice for the next line ([`auto_label`]).
+    auto: Option<String>,
 }
 
 impl Progress {
@@ -390,6 +404,7 @@ impl Progress {
             done: false,
             open: false,
             memory: false,
+            auto: None,
         }
     }
 
@@ -418,6 +433,12 @@ impl Progress {
         let _ = writeln!(err, "{line}");
     }
 
+    /// What Auto chose, shown from the next [`Self::update`] on (None for a
+    /// fixed number of seconds).
+    pub fn auto(&mut self, label: Option<String>) {
+        self.auto = label;
+    }
+
     /// Report one poll of the session.
     pub fn update(
         &mut self,
@@ -444,7 +465,14 @@ impl Progress {
         if !self.show {
             return;
         }
-        let line = prebuffer_line(percent, ready_bytes, target_bytes, download_bps, needed_bps);
+        let line = prebuffer_line(
+            self.auto.as_deref(),
+            percent,
+            ready_bytes,
+            target_bytes,
+            download_bps,
+            needed_bps,
+        );
         if self.tty {
             let width = terminal_size::terminal_size_of(&err).map_or(120, |(w, _)| w.0 as usize);
             let _ = write!(err, "\r\x1b[K{}", fit(&line, width.max(20)));
@@ -775,12 +803,26 @@ mod tests {
         assert_eq!(percent(100, 100, false), 99, "100 only once ready");
         assert_eq!(percent(5, 100, true), 100);
         assert_eq!(
-            prebuffer_line(42, 3_250_586, 7_864_320, 1_258_291, Some(2_621_440)),
+            prebuffer_line(None, 42, 3_250_586, 7_864_320, 1_258_291, Some(2_621_440)),
             "buffering 42% (3.1 MiB of 7.5 MiB, 1.2 MiB/s, needs 2.5 MiB/s)"
         );
         assert_eq!(
-            prebuffer_line(0, 0, 1_048_576, 0, None),
+            prebuffer_line(None, 0, 0, 1_048_576, 0, None),
             "buffering 0% (0 B of 1.0 MiB, 0 B/s)"
+        );
+        assert_eq!(auto_label(false, Some(10.0)), None);
+        assert_eq!(auto_label(true, Some(12.4)).as_deref(), Some("Auto: 12 s"));
+        assert_eq!(auto_label(true, None).as_deref(), Some("Auto: measuring"));
+        assert_eq!(
+            prebuffer_line(
+                Some("Auto: 12 s"),
+                42,
+                3_250_586,
+                7_864_320,
+                1_258_291,
+                None
+            ),
+            "buffering 42% (Auto: 12 s, 3.1 MiB of 7.5 MiB, 1.2 MiB/s)"
         );
         assert_eq!(
             too_slow_line(1_258_291, Some(2_621_440)),

@@ -862,7 +862,7 @@ async fn settings_change_generated_links_and_persist_alongside_api_reference() {
         .text()
         .await
         .unwrap();
-    assert!(rejected.contains("between 0 and 60 seconds"));
+    assert!(rejected.contains("Auto or between 0 and 60 seconds"));
 
     let engine = |body: &'static str| {
         client
@@ -1057,7 +1057,7 @@ async fn settings_change_generated_links_and_persist_alongside_api_reference() {
         .unwrap();
     assert!(page.contains("value=\"https://player.example:8443\""));
     assert!(page.contains("value=\"35\""));
-    assert!(page.contains("{_prebuffer: 20}"));
+    assert!(page.contains(r#"<option value="20" selected>20 s</option>"#));
     assert!(page.contains(r#"name="cache_mib" class="grow" type="number""#));
     assert!(
         page.contains("Running: 96.0 MiB<"),

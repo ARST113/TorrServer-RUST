@@ -1,10 +1,8 @@
 # Release artefact sizes in bytes, checked by .github/scripts/size-gate.sh.
 # CI fails when an artefact grows more than 10% over its line. Raise a line in
 # the same change as the growth and say why in the commit; lower it when a
-# change shrinks the artefact, so the gate keeps the savings. An artefact with
-# no line passes with a warning that prints the line to add, except where a
-# gate runs with --require (ci.yml's seedpipe/x86_64-unknown-linux-musl and
-# the macOS release slices): those fail, printing it. To write a line:
+# change shrinks the artefact, so the gate keeps the savings. All CI and release size checks
+# require a baseline. To write a line:
 #   .github/scripts/size-gate.sh --record NAME FILE
 #
 # Linux: zig 0.17.1 and cargo-zigbuild 0.24.1 (install-zigbuild.sh), Rust
@@ -71,3 +69,9 @@ seedpipe/armv7-unknown-linux-musleabihf 12415520
 seedpipe/aarch64-apple-darwin 12828360
 seedpipe/x86_64-apple-darwin 14912432
 web-player-assets 12998
+# v1.1.0 release build, GitHub Actions run 49611607006 (before signing).
+seedpipe/x86_64-pc-windows-msvc 20210688
+seedpipe/aarch64-pc-windows-msvc 17281536
+seedpipe/x86_64-unknown-freebsd 14968720
+seedpipe/i686-unknown-linux-musl 13878516
+seedpipe/riscv64gc-unknown-linux-musl 13021824

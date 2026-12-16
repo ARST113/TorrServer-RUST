@@ -56,6 +56,33 @@ fn parse_versions(text: &str) -> (String, u64) {
 }
 
 #[test]
+fn upgrade_uses_the_previous_stable_release() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stable");
+    let previous = |tag: &str| script("previous-release.sh", &[tag, path.to_str().unwrap()], &[]);
+    assert!(
+        !previous("v1.1.0").status.success(),
+        "missing input must fail"
+    );
+    std::fs::write(
+        &path,
+        "v1.9.9\nv1.0.0\nv1.0.1\nv1.1.0\nv1.10.0\nv1.2.0-rc.2",
+    )
+    .unwrap();
+    for (tag, expected) in [
+        ("v1.0.0", ""),
+        ("v1.1.0", "v1.0.1"),
+        ("v1.1.0-rc.2", "v1.0.1"),
+        ("v1.3.0", "v1.1.0"),
+        ("v1.10.0", "v1.9.9"),
+    ] {
+        let out = previous(tag);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(stdout(&out).trim(), expected, "{tag}");
+    }
+}
+
+#[test]
 fn version_script_reads_the_workspace_version() {
     let out = script("version.sh", &[], &[]);
     assert!(out.status.success(), "{out:?}");

@@ -1,6 +1,6 @@
 # cargo-deny (https://embarkstudios.github.io/cargo-deny/): licenses, bans and
 # sources gate every push in CI; advisories run there too but only fail the
-# nightly workflow, so a new advisory does not block unrelated changes.
+# nightly and release workflows, so a new advisory does not block unrelated changes.
 # The crate layering rules (DESIGN §3) are checked by
 # crates/testkit/tests/source_rules.rs.
 

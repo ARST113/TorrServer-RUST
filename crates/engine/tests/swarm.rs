@@ -1230,7 +1230,7 @@ async fn it_dials_past_the_target_while_a_reader_starves() {
         ..Faults::default()
     };
     let chokers = vec![seeder(&fx, choker).await, seeder(&fx, choker).await];
-    let good = seeder(&fx, Faults::default()).await;
+    let (good, payload) = support::paused_seeder(&fx).await;
     let mut cfg = EngineConfig {
         peer_target: 2,
         dht: false,
@@ -1250,35 +1250,27 @@ async fn it_dials_past_the_target_while_a_reader_starves() {
         )
         .unwrap();
     let began = Instant::now();
-    // The most peers while the stream runs, watched from a thread of its own:
-    // the stream is served within milliseconds of the burst's dial, and then
-    // the burst ends and the cap trims a choker, maybe before a read after.
-    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let watch = {
-        let (t, done) = (t.clone(), done.clone());
-        std::thread::spawn(move || {
-            let mut most = 0;
-            while !done.load(std::sync::atomic::Ordering::Acquire) {
-                most = most.max(t.status().peers);
-                std::thread::yield_now();
+    // Reading the last block can trim a choker before a watcher runs.
+    // Keep the reader starving until we have observed the extra peer.
+    let reader = t.open(FileIdx(0), 0).unwrap();
+    let got = tokio::time::timeout(Duration::from_secs(15), async {
+        let observe = async {
+            while t.status().peers < 3 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            most.max(t.status().peers)
-        })
-    };
-    let got = tokio::time::timeout(
-        Duration::from_secs(15),
-        read_all(t.open(FileIdx(0), 0).unwrap()),
-    )
+            assert_eq!(t.status().peers, 3, "one past the target during the burst");
+            assert!(
+                began.elapsed() >= Duration::from_secs(2),
+                "dialled only after the poke"
+            );
+            payload.send_replace(true);
+        };
+        let (bytes, ()) = tokio::join!(read_all(reader), observe);
+        bytes
+    })
     .await
     .expect("no burst: the stream starved");
-    done.store(true, std::sync::atomic::Ordering::Release);
-    let most = watch.join().expect("peer count watcher");
     assert!(got == *fx.data, "bytes differ");
-    assert!(
-        began.elapsed() >= Duration::from_secs(2),
-        "served only after the poke"
-    );
-    assert_eq!(most, 3, "one past the target during the burst");
     eng.shutdown().await;
 }
 
@@ -1552,7 +1544,19 @@ async fn dials_are_counted_by_the_source_that_named_the_peer() {
     .await
     .expect("never completed");
     assert!(got == *fx.data, "bytes differ");
-    let by_origin: Vec<_> = t.counters().dial_origins().collect();
+    // The peer can deliver the whole file before the actor processes the
+    // dial completion. Wait for accounting, then check the actual origin.
+    let by_origin = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let origins: Vec<_> = t.counters().dial_origins().collect();
+            if !origins.is_empty() {
+                return origins;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("file completed but no dial was accounted for");
     assert_eq!(by_origin.len(), 1, "{by_origin:?}");
     assert_eq!(by_origin[0].0, "dht");
     assert!(by_origin[0].1[0] >= 1, "the dial connected: {by_origin:?}");

@@ -158,7 +158,7 @@ pub struct Faults {
 
 /// Start a seeder that has every piece, unchokes on Interested and serves requests.
 pub async fn seeder(fx: &Fixture, faults: Faults) -> SocketAddr {
-    seeder_gated(fx, faults, None).await
+    seeder_gated(fx, faults, None, None).await
 }
 
 /// A [`seeder`] that answers nobody until `open` is notified: dials to it
@@ -166,7 +166,15 @@ pub async fn seeder(fx: &Fixture, faults: Faults) -> SocketAddr {
 #[allow(dead_code)]
 pub async fn late_seeder(fx: &Fixture) -> (SocketAddr, Arc<tokio::sync::Notify>) {
     let open = Arc::new(tokio::sync::Notify::new());
-    let addr = seeder_gated(fx, Faults::default(), Some(open.clone())).await;
+    let addr = seeder_gated(fx, Faults::default(), Some(open.clone()), None).await;
+    (addr, open)
+}
+
+/// Connect normally but hold back payload until the test releases the gate.
+#[allow(dead_code)]
+pub async fn paused_seeder(fx: &Fixture) -> (SocketAddr, tokio::sync::watch::Sender<bool>) {
+    let (open, gate) = tokio::sync::watch::channel(false);
+    let addr = seeder_gated(fx, Faults::default(), None, Some(gate)).await;
     (addr, open)
 }
 
@@ -174,6 +182,7 @@ async fn seeder_gated(
     fx: &Fixture,
     faults: Faults,
     gate: Option<Arc<tokio::sync::Notify>>,
+    payload_gate: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -212,6 +221,7 @@ async fn seeder_gated(
             let data = data.clone();
             let info = info.clone();
             let spoiled = spoiled.clone();
+            let mut payload_gate = payload_gate.clone();
             tokio::spawn(async move {
                 let sock: seedpipe_wire::BoxConn = if faults.encrypted {
                     let policy = seedpipe_wire::Encryption::Require;
@@ -292,6 +302,11 @@ async fn seeder_gated(
                         Ok(_) => continue,
                         Err(_) => return,
                     };
+                    if let Some(mut gate) = payload_gate.take()
+                        && gate.wait_for(|open| *open).await.is_err()
+                    {
+                        return;
+                    }
                     let start = req.index as u64 * piece_len + req.begin as u64;
                     let end = start + req.length as u64;
                     if end > data.len() as u64 {

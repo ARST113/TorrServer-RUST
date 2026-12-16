@@ -1,7 +1,7 @@
 name: CI
 
 # The desktop release gate: every published desktop OS builds, lints and runs
-# the whole test suite natively. Android has its own workflow.
+# native tests. PRs run the portable testkit on Linux only. Android has its own workflow.
 
 on:
   push:
@@ -9,10 +9,15 @@ on:
   pull_request:
   merge_group:
   workflow_dispatch:
-  # release.yml runs the whole of CI on the tagged commit before publishing.
+  # release.yml runs source checks on the tagged commit before publishing.
   # It runs on the tag itself (a tag push, or a dispatch from the tag), so the
   # checkout is the caller's ref: no ref input, nothing else to check out.
   workflow_call:
+    inputs:
+      release_build:
+        description: Release jobs build the Unix binaries and generate notices separately
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -61,12 +66,18 @@ jobs:
       - name: Build without default features
         run: cargo build --locked -p seedpipe --no-default-features
       - name: Test
+        shell: bash
         env:
-          # The randomized simulation is the same logic on every OS and takes
-          # longest on two-core runners: all 50 seeds on Linux, the first 10
-          # elsewhere (the nightly workflow runs 300 fresh seeds in release).
-          SEEDPIPE_SIM_SEEDS: ${{ matrix.os == 'ubuntu-24.04' && '50' || '10' }}
-        run: cargo test --locked --workspace --all-features --no-fail-fast
+          SEEDPIPE_SIM_SEEDS: ${{ github.event_name == 'pull_request' && '10' || matrix.os == 'ubuntu-24.04' && '50' || '10' }}
+        run: |
+          set -euo pipefail
+          # The portable scheduler simulations dominate runtime. Keep full
+          # native coverage on main, merge queues, manual runs and tags.
+          set --
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$RUNNER_OS" != Linux ]]; then
+            set -- --exclude seedpipe-testkit
+          fi
+          cargo test --locked --workspace --all-features --no-fail-fast "$@"
 
   # The shipped Linux x86_64 binary (static musl, as the release builds it)
   # against .github/size-baseline: more than 10% growth fails the change, and so
@@ -86,6 +97,7 @@ jobs:
           gzip -n -9 -c "$assets/player.js" "$assets/player.css" "$assets/player-controls.html" "$assets/player-info.html" > "$RUNNER_TEMP/player-assets.gz"
           bash .github/scripts/size-gate.sh --require web-player-assets "$RUNNER_TEMP/player-assets.gz"
       - name: Install Rust, zig and cargo-zigbuild
+        if: ${{ !inputs.release_build }}
         shell: bash
         run: |
           set -euo pipefail
@@ -93,9 +105,11 @@ jobs:
           rustup default "$RUST_VERSION"
           bash .github/scripts/install-zigbuild.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ !inputs.release_build }}
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build and check the size
+        if: ${{ !inputs.release_build }}
         shell: bash
         run: |
           set -euo pipefail
@@ -106,6 +120,7 @@ jobs:
   # Targets with no native runner: build the release binary with zig, so a
   # change that breaks one fails here rather than at release time.
   cross:
+    if: ${{ !inputs.release_build }}
     name: cross build (${{ matrix.target }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -132,7 +147,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build
         shell: bash
-        run: bash .github/scripts/build-musl.sh "$TARGET"
+        run: |
+          bash .github/scripts/build-musl.sh "$TARGET"
+          bash .github/scripts/size-gate.sh --require "seedpipe/$TARGET" "target/$TARGET/release/seedpipe"
 
   # The tree stays rustfmt-clean: rustfmt's defaults (no rustfmt.toml), from
   # the pinned toolchain so a new rustfmt release cannot fail a green tree.
@@ -167,7 +184,7 @@ jobs:
           node integrations/lampa/test.js
 
   # deny.toml: licenses, bans and sources must pass. A new advisory shows here
-  # without blocking the change; the nightly workflow fails on it.
+  # without blocking the change; nightly and release runs fail on it.
   deny:
     name: cargo-deny (${{ matrix.checks }})
     runs-on: ubuntu-24.04
@@ -176,19 +193,28 @@ jobs:
       fail-fast: false
       matrix:
         checks: [advisories, bans licenses sources]
-    continue-on-error: ${{ matrix.checks == 'advisories' }}
+    continue-on-error: ${{ matrix.checks == 'advisories' && !inputs.release_build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      # Avoid Docker Hub rate limits during action setup. The installer
+      # checks the pinned release archive against its SHA-256 manifest.
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
         with:
-          command: check ${{ matrix.checks }}
+          tool: cargo-deny@0.22.2
+      - name: Check dependencies
+        env:
+          CHECKS: ${{ matrix.checks }}
+        run: |
+          read -ra checks <<< "$CHECKS"
+          cargo deny --all-features check "${checks[@]}"
 
   # THIRD-PARTY-LICENSES.txt, as the release generates it (about.toml): a new
   # dependency whose license is not accepted fails here, not at release time.
   # No artifact: release.yml calls this workflow and uploads its own.
   about:
+    if: ${{ !inputs.release_build }}
     name: cargo-about
     runs-on: ubuntu-24.04
     timeout-minutes: 20

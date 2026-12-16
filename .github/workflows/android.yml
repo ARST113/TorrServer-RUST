@@ -67,11 +67,12 @@ jobs:
         run: |
           set -euo pipefail
           bash .github/scripts/build-android.sh "$RUST_TARGET"
-          bash .github/scripts/size-gate.sh "seedpipe/$RUST_TARGET" "target/$RUST_TARGET/release/seedpipe"
+          bash .github/scripts/size-gate.sh --require "seedpipe/$RUST_TARGET" "target/$RUST_TARGET/release/seedpipe"
           tar -C "target/$RUST_TARGET/release" -czf "seedpipe-$ANDROID_ABI.tar.gz" seedpipe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: seedpipe-${{ matrix.abi }}.tar.gz
+          retention-days: 7
           archive: false
           if-no-files-found: error
 
@@ -120,11 +121,15 @@ jobs:
       # build.sh checks each .so for the JNI symbols SeedpipeService declares and
       # 16 KB LOAD alignment, then signs, runs `apksigner verify` and checks that
       # every .so is stored uncompressed and 16 KB aligned in the APK.
-      - name: Build, check and sign the APK
+      # Exercise the same unsigned handoff as releases with a debug key.
+      - name: Build the aligned APK
+        shell: bash
+        run: android/tv/build.sh --unsigned
+      - name: Sign and verify the APK
         shell: bash
         run: |
           set -euo pipefail
-          apk=$(android/tv/build.sh | tail -n 1)
+          apk=$(android/tv/build.sh --sign-only | tail -n 1)
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose "$apk"
           {
             echo '| File | Bytes |'
@@ -136,10 +141,11 @@ jobs:
             echo
           } >> "$GITHUB_STEP_SUMMARY"
           for target in aarch64-linux-android armv7-linux-androideabi; do
-            bash .github/scripts/size-gate.sh "libseedpipe.so/$target" "target/$target/release/libseedpipe.so"
+            bash .github/scripts/size-gate.sh --require "libseedpipe.so/$target" "target/$target/release/libseedpipe.so"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: target/android-tv/seedpipe-tv.apk
+          retention-days: 7
           archive: false
           if-no-files-found: error

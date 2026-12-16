@@ -60,6 +60,7 @@ jobs:
       android_version_code: ${{ steps.meta.outputs.android_version_code }}
       commit: ${{ steps.meta.outputs.commit }}
       revision: ${{ steps.meta.outputs.revision }}
+      tag_object: ${{ steps.meta.outputs.tag_object }}
       date: ${{ steps.meta.outputs.date }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
       publish: ${{ steps.meta.outputs.publish }}
@@ -68,6 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - id: meta
         shell: bash
         env:
@@ -80,6 +82,14 @@ jobs:
             echo "::error::$TAG is not a tag: run the workflow from the tag (Use workflow from)"
             exit 1
           fi
+          if [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::Release tag moved since this run started"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::Release commit must be on main"
+            exit 1
+          fi
           versions=$(bash .github/scripts/version.sh)
           version=$(sed -n 's/^version=//p' <<< "$versions")
           if [[ "$TAG" != "v$version" ]]; then
@@ -88,18 +98,16 @@ jobs:
           fi
           # The stable release just below this version: the gate has it write
           # the state the upgrade test reopens. None: committed state only.
-          previous=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts \
-            --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' |
-            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | { cat; echo "$TAG"; } | sort -V -u |
-            grep -B1 -xF "$TAG" | head -n 1) || previous=
-          if [[ "$previous" == "$TAG" ]]; then
-            previous=
-          fi
+          # A failed API call must not silently disable upgrade testing.
+          gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts \
+            --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' > "$RUNNER_TEMP/stable"
+          previous=$(bash .github/scripts/previous-release.sh "$TAG" "$RUNNER_TEMP/stable")
           echo "Previous release: ${previous:-none}"
           {
             echo "$versions"
             echo "previous=$previous"
             echo "tag=$TAG"
+            echo "tag_object=$(git rev-parse "refs/tags/$TAG")"
             echo "commit=$(git rev-parse --short=12 HEAD)"
             echo "revision=$(git rev-parse HEAD)"
             echo "date=$(git log -1 --format=%cs)"
@@ -107,14 +115,15 @@ jobs:
             echo "publish=$PUBLISH"
           } >> "$GITHUB_OUTPUT"
 
-  # The whole of CI (clippy and tests on every desktop OS, the size gate,
-  # cargo-deny, MSRV, docs) on the tagged commit, so a red commit is never
-  # published.
+  # Keep source checks here. The linux and licenses jobs cover the builds
+  # omitted by release_build and both are required by sums.
   ci:
     name: ci
     needs: meta
     # The documented same-commit form; zizmor's '$/' rewrite is an unsafe fix.
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+    with:
+      release_build: true
     permissions:
       contents: read
 
@@ -129,7 +138,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          ref: ${{ needs.meta.outputs.revision }}
           persist-credentials: false
       - name: Install Rust and cargo-about
         shell: bash
@@ -177,7 +186,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          ref: ${{ needs.meta.outputs.revision }}
           persist-credentials: false
       - name: Install Rust, zig and cargo-zigbuild
         shell: bash
@@ -191,7 +200,7 @@ jobs:
         run: bash .github/scripts/build-musl.sh "$TARGET"
       - name: Size gate
         shell: bash
-        run: bash .github/scripts/size-gate.sh "seedpipe/$TARGET" "target/$TARGET/release/seedpipe"
+        run: bash .github/scripts/size-gate.sh --require "seedpipe/$TARGET" "target/$TARGET/release/seedpipe"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: third-party-licenses
@@ -229,7 +238,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          ref: ${{ needs.meta.outputs.revision }}
           persist-credentials: false
       - uses: ./.github/actions/build-hls-worker # zizmor: ignore[self-repository]
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -265,17 +274,11 @@ jobs:
       SEEDPIPE_BUILD_COMMIT: ${{ needs.meta.outputs.commit }}
       SEEDPIPE_BUILD_DATE: ${{ needs.meta.outputs.date }}
       VERSION: ${{ needs.meta.outputs.version }}
-      # Developer ID signing and notarization: all optional, see docs/release.md.
-      APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-      APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
-      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-      APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+      HAS_CERT: ${{ secrets.APPLE_CERTIFICATE_P12 != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          ref: ${{ needs.meta.outputs.revision }}
           persist-credentials: false
       - name: Install Rust
         shell: bash
@@ -308,7 +311,14 @@ jobs:
           done
       - uses: ./.github/actions/build-hls-worker # zizmor: ignore[self-repository]
       - name: Sign with Developer ID and notarize
-        if: env.APPLE_CERTIFICATE_P12 != ''
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        if: env.HAS_CERT == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -353,7 +363,7 @@ jobs:
           fi
           security delete-keychain "$keychain"
       - name: Note an unsigned binary
-        if: env.APPLE_CERTIFICATE_P12 == ''
+        if: env.HAS_CERT != 'true'
         shell: bash
         run: |
           echo "::warning::APPLE_CERTIFICATE_P12 is not set: the macOS binary carries only the linker's ad-hoc signature, and Gatekeeper blocks it when downloaded with a browser"
@@ -411,14 +421,13 @@ jobs:
       VERSION: ${{ needs.meta.outputs.version }}
       # The C runtime linked in: the binary runs without the VC++ redistributable.
       RUSTFLAGS: -C target-feature=+crt-static
+      HAS_CERT: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' }}
       # Authenticode signing: optional, see docs/release.md.
-      WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
-      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
       WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          ref: ${{ needs.meta.outputs.revision }}
           persist-credentials: false
       - name: Install Rust
         shell: bash
@@ -442,10 +451,13 @@ jobs:
           set -euo pipefail
           cargo build --locked --release --target "$TARGET" -p seedpipe --bin seedpipe
           "target/$TARGET/release/seedpipe.exe" --version
-          bash .github/scripts/size-gate.sh "seedpipe/$TARGET" "target/$TARGET/release/seedpipe.exe"
+          bash .github/scripts/size-gate.sh --require "seedpipe/$TARGET" "target/$TARGET/release/seedpipe.exe"
       - uses: ./.github/actions/build-hls-worker # zizmor: ignore[self-repository]
       - name: Sign with Authenticode
-        if: env.WINDOWS_CERTIFICATE_PFX != ''
+        env:
+          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        if: env.HAS_CERT == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -466,7 +478,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "signtool verify failed" }
           }
       - name: Note an unsigned binary
-        if: env.WINDOWS_CERTIFICATE_PFX == ''
+        if: env.HAS_CERT != 'true'
         shell: bash
         run: echo "::warning::WINDOWS_CERTIFICATE_PFX is not set; seedpipe.exe is unsigned and SmartScreen may warn on first run"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -519,7 +531,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          ref: ${{ needs.meta.outputs.revision }}
           persist-credentials: false
       - name: Install Rust and the pinned NDK
         shell: bash
@@ -539,7 +551,7 @@ jobs:
         run: |
           set -euo pipefail
           bash .github/scripts/build-android.sh "$RUST_TARGET" --bin seedpipe
-          bash .github/scripts/size-gate.sh "seedpipe/$RUST_TARGET" "target/$RUST_TARGET/release/seedpipe"
+          bash .github/scripts/size-gate.sh --require "seedpipe/$RUST_TARGET" "target/$RUST_TARGET/release/seedpipe"
           dir="seedpipe-$VERSION-android-$ANDROID_ABI"
           mkdir -p "dist/$dir"
           cp "target/$RUST_TARGET/release/seedpipe" README.md "dist/$dir/"
@@ -560,11 +572,6 @@ jobs:
     env:
       VERSION: ${{ needs.meta.outputs.version }}
       VERSION_CODE: ${{ needs.meta.outputs.android_version_code }}
-      # The release keystore (base64) and its passwords; see docs/release.md.
-      TV_KEYSTORE_BASE64: ${{ secrets.TV_KEYSTORE_BASE64 }}
-      SEEDPIPE_TV_KEYSTORE_PASS: ${{ secrets.TV_KEYSTORE_PASSWORD }}
-      SEEDPIPE_TV_KEY_ALIAS: ${{ secrets.TV_KEY_ALIAS }}
-      SEEDPIPE_TV_KEY_PASS: ${{ secrets.TV_KEY_PASSWORD }}
       # SHA-256 of the release signing certificate: a different key would
       # make every installed copy refuse the update, so it fails the build.
       TV_CERT_SHA256: ${{ vars.TV_RELEASE_CERT_SHA256 }}
@@ -573,7 +580,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          ref: ${{ needs.meta.outputs.revision }}
           persist-credentials: false
       - name: Install Rust, JDK 17 and the pinned Android SDK packages
         shell: bash
@@ -595,7 +602,17 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: third-party-licenses
-      - name: Build, sign and check the APK
+      - name: Run TV JVM tests
+        run: bash android/tv/test.sh
+      - name: Build the aligned APK without signing credentials
+        shell: bash
+        run: android/tv/build.sh --unsigned
+      - name: Sign and check the APK
+        env:
+          TV_KEYSTORE_BASE64: ${{ secrets.TV_KEYSTORE_BASE64 }}
+          SEEDPIPE_TV_KEYSTORE_PASS: ${{ secrets.TV_KEYSTORE_PASSWORD }}
+          SEEDPIPE_TV_KEY_ALIAS: ${{ secrets.TV_KEY_ALIAS }}
+          SEEDPIPE_TV_KEY_PASS: ${{ secrets.TV_KEY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
@@ -614,13 +631,14 @@ jobs:
           fi
           if [[ -n "$TV_KEYSTORE_BASE64" ]]; then
             export SEEDPIPE_TV_KEYSTORE="$RUNNER_TEMP/release.keystore"
+            trap 'rm -f "$SEEDPIPE_TV_KEYSTORE"' EXIT
             base64 --decode > "$SEEDPIPE_TV_KEYSTORE" <<< "$TV_KEYSTORE_BASE64"
             name="seedpipe-tv-$VERSION.apk"
           else
             echo "::warning::TV_KEYSTORE_BASE64 is not set: the APK is signed with a throwaway debug key, so it cannot update an install of a release-signed APK (and the next release cannot update it)"
             name="seedpipe-tv-$VERSION-debug-signed.apk"
           fi
-          apk=$(android/tv/build.sh | tail -n 1)
+          apk=$(android/tv/build.sh --sign-only | tail -n 1)
           if [[ -n "${SEEDPIPE_TV_KEYSTORE:-}" ]]; then
             rm -f "$SEEDPIPE_TV_KEYSTORE"
           fi
@@ -662,7 +680,7 @@ jobs:
             fi
           done
           for target in aarch64-linux-android armv7-linux-androideabi; do
-            bash .github/scripts/size-gate.sh "libseedpipe.so/$target" "target/$target/release/libseedpipe.so"
+            bash .github/scripts/size-gate.sh --require "libseedpipe.so/$target" "target/$target/release/libseedpipe.so"
           done
           mkdir -p dist
           cp "$apk" "dist/$name"
@@ -717,7 +735,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          ref: ${{ needs.meta.outputs.revision }}
           persist-credentials: false
       - name: Install Rust
         shell: bash
@@ -771,11 +789,15 @@ jobs:
           fi
           old="seedpipe-${PREVIOUS#v}-$NAME"
           mkdir -p previous
-          if ! gh release download "$PREVIOUS" --repo "$GITHUB_REPOSITORY" \
-            --pattern "$old.$ARCHIVE" --dir previous; then
-            echo "::warning::$PREVIOUS has no $old.$ARCHIVE: the upgrade test uses the committed state only"
+          # Only a genuinely new platform may lack a previous archive.
+          gh release view "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[].name' > "$RUNNER_TEMP/previous-assets"
+          if ! grep -Fxq "$old.$ARCHIVE" "$RUNNER_TEMP/previous-assets"; then
+            echo "::warning::$PREVIOUS has no $old.$ARCHIVE; using committed state only"
             exit 0
           fi
+          gh release download "$PREVIOUS" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$old.$ARCHIVE" --dir previous
           unpack "previous/$old.$ARCHIVE" previous
           echo "SEEDPIPE_GATE_PREVIOUS_BIN=$(native "$PWD/previous/$old/$EXE")" >> "$GITHUB_ENV"
           echo "$NAME: upgrade from $PREVIOUS" >> "$GITHUB_STEP_SUMMARY"
@@ -812,7 +834,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          ref: ${{ needs.meta.outputs.revision }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -850,7 +872,7 @@ jobs:
 
   release:
     name: publish the GitHub release
-    needs: [meta, ci, gate, sums]
+    needs: [meta, ci, gate, sums, image-check]
     if: needs.meta.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -867,16 +889,24 @@ jobs:
       # For CHANGELOG.md, the release notes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          ref: ${{ needs.meta.outputs.revision }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
       - name: Create the release
+        env:
+          TAG_OBJECT: ${{ needs.meta.outputs.tag_object }}
         shell: bash
         run: |
           set -euo pipefail
+          # Compare tag objects so annotated and lightweight tags both work.
+          remote=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)
+          if [[ "$remote" != "$TAG_OBJECT" ]]; then
+            echo "::error::Release tag moved during the build"
+            exit 1
+          fi
           rm -f dist/seedpipe.rb dist/seedpipe.json
           (cd dist && sha256sum -c SHA256SUMS)
           # A published release is never changed: its archives are what the
@@ -980,82 +1010,78 @@ jobs:
             echo "::notice::SCOOP_BUCKET / SCOOP_BUCKET_TOKEN not set: the rendered manifests are in the packages artifact"
           fi
 
-  # The OCI image from the gated Linux binaries. Always built and smoke-tested;
-  # pushed only when publishing and vars.OCI_IMAGE names it (e.g.
-  # ghcr.io/OWNER/seedpipe), after the GitHub release. When publishing, a
-  # release that failed or was skipped (any build failed) stops the image too;
-  # a skipped release is expected only for a build-only run.
+  # Validate the image without registry credentials before publication.
+  image-check:
+    name: OCI smoke (${{ matrix.arch }})
+    needs: [meta, linux]
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.meta.outputs.revision }}
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-oci # zizmor: ignore[self-repository]
+        with:
+          version: ${{ needs.meta.outputs.version }}
+      - name: Build and smoke-test the image
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$ARCH" == amd64 ]]; then
+            docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 -f Dockerfile oci
+          fi
+          docker buildx build --platform "linux/$ARCH" --load -t seedpipe:smoke -f Dockerfile oci
+          docker run --rm seedpipe:smoke --version | grep -F "seedpipe $VERSION"
+          docker run -d --name smoke -e SEEDPIPE_TOKEN=smoke-test-token -p 127.0.0.1:17373:7373 seedpipe:smoke
+          curl -fsS --retry 15 --retry-delay 1 --retry-all-errors --max-time 3 http://127.0.0.1:17373/healthz
+          curl -fsS -H 'Authorization: Bearer smoke-test-token' http://127.0.0.1:17373/api/v1/torrents
+          docker logs smoke
+          docker rm -f smoke
+          # Without a token, network control refuses to start (124: it kept running).
+          status=0
+          output=$(timeout 20 docker run --rm seedpipe:smoke 2>&1) || status=$?
+          if (( status == 0 || status >= 124 )) || [[ "$output" != *"--lan-control requires a token"* ]]; then
+            echo "$output"
+            echo "::error::unexpected tokenless startup result ($status)"
+            exit 1
+          fi
+
   image:
-    name: oci image
-    needs: [meta, linux, gate, release]
-    if: >-
-      always() && needs.linux.result == 'success' && needs.gate.result == 'success' &&
-      (needs.release.result == 'success' ||
-       (needs.meta.outputs.publish != 'true' && needs.release.result == 'skipped'))
+    name: push OCI image
+    needs: [meta, release]
+    if: needs.meta.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # The registry credentials live in the release environment; a build-only
-    # run smoke-tests the image without it, so it waits for no reviewer.
-    environment: ${{ needs.meta.outputs.publish == 'true' && 'release' || '' }}
+    environment: release
     permissions:
       contents: read
       packages: write
     env:
       VERSION: ${{ needs.meta.outputs.version }}
       PRERELEASE: ${{ needs.meta.outputs.prerelease }}
-      # The tag's commit: on a dispatch run GITHUB_SHA is the branch's head.
       REVISION: ${{ needs.meta.outputs.revision }}
       IMAGE: ${{ vars.OCI_IMAGE }}
-      PUSH: ${{ needs.meta.outputs.publish == 'true' && vars.OCI_IMAGE != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          ref: ${{ needs.meta.outputs.revision }}
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/prepare-oci # zizmor: ignore[self-repository]
         with:
-          pattern: linux-*
-          path: dist
-          merge-multiple: true
-      - name: Lay out the build context
-        shell: bash
-        run: |
-          set -euo pipefail
-          pairs=()
-          # The notices the archives carry, from the one the image's amd64
-          # binary shipped in.
-          export SEEDPIPE_THIRD_PARTY="dist/seedpipe-$VERSION-linux-x86_64/THIRD-PARTY-LICENSES.txt"
-          for pair in amd64:x86_64 arm64:aarch64 armv7:armv7; do
-            dir="seedpipe-$VERSION-linux-${pair#*:}"
-            tar -C dist -xzf "dist/$dir.tar.gz"
-            pairs+=("${pair%%:*}=dist/$dir/seedpipe")
-          done
-          bash .github/scripts/oci-context.sh oci "${pairs[@]}"
-      - name: Build and smoke-test the image
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker buildx create --use --name seedpipe-release >/dev/null
-          docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 -f Dockerfile oci
-          docker buildx build --platform linux/amd64 --load -t seedpipe:smoke -f Dockerfile oci
-          docker run --rm seedpipe:smoke --version | grep -F "seedpipe $VERSION"
-          docker run -d --name smoke -e SEEDPIPE_TOKEN=smoke-test-token -p 127.0.0.1:17373:7373 seedpipe:smoke
-          for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:17373/healthz; then break; fi
-            sleep 1
-          done
-          curl -fsS -H 'Authorization: Bearer smoke-test-token' http://127.0.0.1:17373/api/v1/torrents
-          docker logs smoke
-          docker rm -f smoke
-          # Without a token, network control refuses to start (124: it kept running).
-          status=0
-          timeout 20 docker run --rm seedpipe:smoke || status=$?
-          if [[ $status -eq 0 || $status -eq 124 ]]; then
-            echo "::error::the image started network control without a token"
-            exit 1
-          fi
+          version: ${{ needs.meta.outputs.version }}
       - name: Push
-        if: env.PUSH == 'true'
+        if: env.IMAGE != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

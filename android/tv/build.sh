@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Build and sign the Seedpipe TV APK with the Android SDK and NDK.
+# In CI, --unsigned writes seedpipe-tv-unsigned.apk to the output directory.
+# --sign-only consumes that file without running the compiler again.
 #
 # versionName is the workspace version and versionCode is derived from it
 # (.github/scripts/version.sh), so every release installs over the last one;
@@ -50,104 +52,116 @@ if [[ ! "$version_code" =~ ^[1-9][0-9]{0,9}$ ]] || (( version_code > 2100000000 
   echo "versionCode $version_code is not an integer from 1 to 2100000000" >&2
   exit 2
 fi
-# The commit and date the library reports (seedpipe --version, Settings > About). Release CI
-# passes the tagged commit; a local build takes them from git, with -dirty for uncommitted
-# changes to tracked files. Outside a git checkout both stay unset and the version shows alone.
-if [[ -z "${SEEDPIPE_BUILD_COMMIT:-}" ]] && commit=$(git -C "$root" rev-parse --short=12 HEAD 2>/dev/null); then
-  git -C "$root" diff --quiet HEAD -- 2>/dev/null || commit+=-dirty
-  export SEEDPIPE_BUILD_COMMIT=$commit
-fi
-if [[ -z "${SEEDPIPE_BUILD_DATE:-}" ]] && build_date=$(git -C "$root" log -1 --format=%cs 2>/dev/null); then
-  export SEEDPIPE_BUILD_DATE=$build_date
-fi
+# Release CI separates compilation from the step that receives credentials.
+# Local builds still compile and sign in one invocation.
+case "${1:-}" in
+  --sign-only) mv "$output/seedpipe-tv-unsigned.apk" "$work/aligned.apk" ;;
+  --unsigned|'')
+    # The commit and date the library reports (seedpipe --version, Settings > About). Release CI
+    # passes the tagged commit; a local build takes them from git, with -dirty for uncommitted
+    # changes to tracked files. Outside a git checkout both stay unset and the version shows alone.
+    if [[ -z "${SEEDPIPE_BUILD_COMMIT:-}" ]] && commit=$(git -C "$root" rev-parse --short=12 HEAD 2>/dev/null); then
+      git -C "$root" diff --quiet HEAD -- 2>/dev/null || commit+=-dirty
+      export SEEDPIPE_BUILD_COMMIT=$commit
+    fi
+    if [[ -z "${SEEDPIPE_BUILD_DATE:-}" ]] && build_date=$(git -C "$root" log -1 --format=%cs 2>/dev/null); then
+      export SEEDPIPE_BUILD_DATE=$build_date
+    fi
 
-# The APK carries the library, so it carries the license and notices too (Apache-2.0 section
-# 4); Settings > About > Open-source licenses shows them from assets/. THIRD-PARTY-LICENSES.txt
-# (the Rust crates' and bundled assets' notices, .github/scripts/third-party-licenses.sh) goes in
-# when it has been generated; release CI generates it and checks that the APK carries it.
-mkdir -p "$work/assets"
-for notice in LICENSE NOTICE; do
-  if [[ ! -f "$root/$notice" ]]; then
-    echo "No $notice at the repository root: the APK must ship it (Settings > About > Open-source licenses)" >&2
-    exit 2
-  fi
-  cp "$root/$notice" "$work/assets/$notice"
-done
-if [[ -f "$root/THIRD-PARTY-LICENSES.txt" ]]; then
-  cp "$root/THIRD-PARTY-LICENSES.txt" "$work/assets/THIRD-PARTY-LICENSES.txt"
-else
-  echo "No THIRD-PARTY-LICENSES.txt at the repository root: the APK leaves it out" \
-    "(make licenses writes it)" >&2
-fi
+    # The APK carries the library, so it carries the license and notices too (Apache-2.0 section
+    # 4); Settings > About > Open-source licenses shows them from assets/. THIRD-PARTY-LICENSES.txt
+    # (the Rust crates' and bundled assets' notices, .github/scripts/third-party-licenses.sh) goes in
+    # when it has been generated; release CI generates it and checks that the APK carries it.
+    mkdir -p "$work/assets"
+    for notice in LICENSE NOTICE; do
+      if [[ ! -f "$root/$notice" ]]; then
+        echo "No $notice at the repository root: the APK must ship it (Settings > About > Open-source licenses)" >&2
+        exit 2
+      fi
+      cp "$root/$notice" "$work/assets/$notice"
+    done
+    if [[ -f "$root/THIRD-PARTY-LICENSES.txt" ]]; then
+      cp "$root/THIRD-PARTY-LICENSES.txt" "$work/assets/THIRD-PARTY-LICENSES.txt"
+    else
+      echo "No THIRD-PARTY-LICENSES.txt at the repository root: the APK leaves it out" \
+        "(make licenses writes it)" >&2
+    fi
 
-app="$root/android/tv/src/main"
-mkdir -p "$work/gen" "$work/classes" "$work/dex"
-"$tools/aapt2" compile --dir "$app/res" -o "$work/resources.zip"
-"$tools/aapt2" link -I "$platform" --manifest "$app/AndroidManifest.xml" \
-  --version-code "$version_code" --version-name "$version_name" --replace-version \
-  -A "$work/assets" --java "$work/gen" -o "$work/unsigned.apk" "$work/resources.zip"
-sources=()
-while IFS= read -r -d '' source; do sources+=("$source"); done \
-  < <(find "$app/java" "$work/gen" -type f -name '*.java' -print0)
-"${java_bin}javac" --release 17 -classpath "$platform" -d "$work/classes" "${sources[@]}"
-"${java_bin}jar" cf "$work/classes.jar" -C "$work/classes" .
-"$tools/d8" --min-api 26 --lib "$platform" --output "$work/dex" "$work/classes.jar"
-(cd "$work/dex" && zip -q "$work/unsigned.apk" classes.dex)
+    app="$root/android/tv/src/main"
+    mkdir -p "$work/gen" "$work/classes" "$work/dex"
+    "$tools/aapt2" compile --dir "$app/res" -o "$work/resources.zip"
+    "$tools/aapt2" link -I "$platform" --manifest "$app/AndroidManifest.xml" \
+      --version-code "$version_code" --version-name "$version_name" --replace-version \
+      -A "$work/assets" --java "$work/gen" -o "$work/unsigned.apk" "$work/resources.zip"
+    sources=()
+    while IFS= read -r -d '' source; do sources+=("$source"); done \
+      < <(find "$app/java" "$work/gen" -type f -name '*.java' -print0)
+    "${java_bin}javac" --release 17 -classpath "$platform" -d "$work/classes" "${sources[@]}"
+    "${java_bin}jar" cf "$work/classes.jar" -C "$work/classes" .
+    "$tools/d8" --min-api 26 --lib "$platform" --output "$work/dex" "$work/classes.jar"
+    (cd "$work/dex" && zip -q "$work/unsigned.apk" classes.dex)
 
-case $(uname -s) in
-  Darwin) ndk_host=darwin-x86_64 ;;
-  *) ndk_host=linux-x86_64 ;;
+    case $(uname -s) in
+      Darwin) ndk_host=darwin-x86_64 ;;
+      *) ndk_host=linux-x86_64 ;;
+    esac
+    ndk_bin="${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the Android NDK}/toolchains/llvm/prebuilt/$ndk_host/bin"
+    # Every `native` method the app declares, as the JNI symbol the .so must export.
+    jni_symbols=()
+    while IFS= read -r source; do
+      class=${source#"$app/java/"}
+      class=${class%.java}
+      prefix="Java_${class//\//_}_"
+      while IFS= read -r method; do jni_symbols+=("$prefix$method"); done \
+        < <(sed -nE 's/.*(^|[^A-Za-z0-9_])native [][A-Za-z0-9_<>.]+ ([A-Za-z0-9_]+)\(.*/\2/p' "$source")
+    done < <(find "$app/java" -type f -name '*.java' | sort)
+    if [[ ${#jni_symbols[@]} -eq 0 ]]; then
+      echo "No native methods found in $app/java" >&2
+      exit 1
+    fi
+
+    # Fail the build on a library Java cannot bind to or Android cannot map.
+    check_library() {
+      local library=$1 symbol align
+      local exported
+      exported=$("$ndk_bin/llvm-nm" -D --defined-only "$library")
+      for symbol in "${jni_symbols[@]}"; do
+        if ! grep -qE " T $symbol\$" <<< "$exported"; then
+          echo "$library does not export $symbol" >&2
+          exit 1
+        fi
+      done
+      while read -r align; do
+        if (( align < 16384 )); then
+          echo "$library has a LOAD segment aligned to $align bytes, not 16 KB" >&2
+          exit 1
+        fi
+      done < <("$ndk_bin/llvm-readelf" -lW "$library" | awk '$1 == "LOAD" { print $NF }')
+    }
+
+    read -r -a abis <<< "${SEEDPIPE_TV_ABIS:-armeabi-v7a arm64-v8a}"
+    for abi in "${abis[@]}"; do
+      case "$abi" in
+        armeabi-v7a) target=armv7-linux-androideabi ;;
+        arm64-v8a) target=aarch64-linux-android ;;
+        *) echo "Unsupported ABI: $abi" >&2; exit 2 ;;
+      esac
+      # The default features, as in every other release build.
+      bash .github/scripts/build-android.sh "$target" --lib
+      library="lib/$abi/libseedpipe.so"
+      mkdir -p "$work/lib/$abi"
+      cp "$target_dir/$target/release/libseedpipe.so" "$work/$library"
+      check_library "$work/$library"
+      (cd "$work" && zip -q -0 unsigned.apk "$library")
+    done
+    "$tools/zipalign" -P 16 -f 4 "$work/unsigned.apk" "$work/aligned.apk"
+    if [[ "${1:-}" == --unsigned ]]; then
+      mv "$work/aligned.apk" "$output/seedpipe-tv-unsigned.apk"
+      exit 0
+    fi
+    ;;
+  *) echo "usage: build.sh [--unsigned|--sign-only]" >&2; exit 2 ;;
 esac
-ndk_bin="${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the Android NDK}/toolchains/llvm/prebuilt/$ndk_host/bin"
-# Every `native` method the app declares, as the JNI symbol the .so must export.
-jni_symbols=()
-while IFS= read -r source; do
-  class=${source#"$app/java/"}
-  class=${class%.java}
-  prefix="Java_${class//\//_}_"
-  while IFS= read -r method; do jni_symbols+=("$prefix$method"); done \
-    < <(sed -nE 's/.*(^|[^A-Za-z0-9_])native [][A-Za-z0-9_<>.]+ ([A-Za-z0-9_]+)\(.*/\2/p' "$source")
-done < <(find "$app/java" -type f -name '*.java' | sort)
-if [[ ${#jni_symbols[@]} -eq 0 ]]; then
-  echo "No native methods found in $app/java" >&2
-  exit 1
-fi
-
-# Fail the build on a library Java cannot bind to or Android cannot map.
-check_library() {
-  local library=$1 symbol align
-  local exported
-  exported=$("$ndk_bin/llvm-nm" -D --defined-only "$library")
-  for symbol in "${jni_symbols[@]}"; do
-    if ! grep -qE " T $symbol\$" <<< "$exported"; then
-      echo "$library does not export $symbol" >&2
-      exit 1
-    fi
-  done
-  while read -r align; do
-    if (( align < 16384 )); then
-      echo "$library has a LOAD segment aligned to $align bytes, not 16 KB" >&2
-      exit 1
-    fi
-  done < <("$ndk_bin/llvm-readelf" -lW "$library" | awk '$1 == "LOAD" { print $NF }')
-}
-
-read -r -a abis <<< "${SEEDPIPE_TV_ABIS:-armeabi-v7a arm64-v8a}"
-for abi in "${abis[@]}"; do
-  case "$abi" in
-    armeabi-v7a) target=armv7-linux-androideabi ;;
-    arm64-v8a) target=aarch64-linux-android ;;
-    *) echo "Unsupported ABI: $abi" >&2; exit 2 ;;
-  esac
-  # The default features, as in every other release build.
-  bash .github/scripts/build-android.sh "$target" --lib
-  library="lib/$abi/libseedpipe.so"
-  mkdir -p "$work/lib/$abi"
-  cp "$target_dir/$target/release/libseedpipe.so" "$work/$library"
-  check_library "$work/$library"
-  (cd "$work" && zip -q -0 unsigned.apk "$library")
-done
-"$tools/zipalign" -P 16 -f 4 "$work/unsigned.apk" "$work/aligned.apk"
 # Keep the debug key outside target/: `cargo clean` must not change the
 # signature, or Android refuses updates and the app has to be reinstalled.
 keystore=${SEEDPIPE_TV_KEYSTORE:-$HOME/.android/seedpipe-tv-debug.keystore}

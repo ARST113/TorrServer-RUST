@@ -387,6 +387,79 @@ assert.ok(sites >= 10, 'call sites not found: ' + sites);
 checks++;
 console.log('ok - every Template.get value and Noty.show message (' + sites + ' calls) is escaped or constant');
 
+// A call that gets no answer is retried, then explained by whether the server
+// answers at all: not running, or running but closed to this page.
+(function () {
+    var ajax = $.ajax;
+    var timer = sandbox.setTimeout;
+    var waits;
+    var attempts;
+    var answers;
+    sandbox.setTimeout = function (fn, ms) {
+        // The probe's own time limit must not fire here; retries run at once.
+        if (ms === 4000) return;
+        if (ms >= 1000) waits.push(ms);
+        fn();
+    };
+    $.ajax = function (options) {
+        attempts++;
+        var answer = answers.shift();
+        if (answer === 'pass') return ajax(options);
+        options.error({ status: 0, statusText: answer || 'error', responseText: '', getResponseHeader: function () { return null; } });
+    };
+    var start = function (list, probe) {
+        waits = [];
+        attempts = 0;
+        answers = list;
+        markup.length = 0;
+        sandbox.fetch = probe && function (url, options) {
+            assert.strictEqual(url, 'http://tv:7373/seedpipe.js');
+            assert.strictEqual(options.mode, 'no-cors');
+            return { then: function (ok, bad) { (probe === 'answers' ? ok : bad)(); } };
+        };
+        Lampa.Torrent.start({ InfoHash: 'aa' }, { id: 42, title: 'Film' });
+    };
+    var shown = function () { return markup.join('\n'); };
+
+    check('no answer: retried three times, then "not running" when nothing listens', function () {
+        start([], 'refuses');
+        assert.strictEqual(attempts, 4);
+        assert.deepStrictEqual(waits, [1000, 2000, 3000]);
+        assert.ok(shown().indexOf('Seedpipe is not running') >= 0, shown());
+    });
+    check('no answer, but the server answers a no-cors request: "does not let this page"', function () {
+        start([], 'answers');
+        assert.ok(shown().indexOf('does not let this page use it') >= 0, shown());
+    });
+    check('no answer and no fetch to tell why: the general text', function () {
+        start([], null);
+        assert.ok(shown().indexOf('Seedpipe cannot be reached') >= 0, shown());
+    });
+    check('an https page and a plain-http server elsewhere: the general text, no probe', function () {
+        sandbox.location.protocol = 'https:';
+        start([], 'refuses');
+        sandbox.location.protocol = 'file:';
+        assert.ok(shown().indexOf('Seedpipe cannot be reached') >= 0, shown());
+    });
+    check('a timeout is not retried', function () {
+        start(['timeout'], 'refuses');
+        assert.strictEqual(attempts, 1);
+        assert.ok(shown().indexOf('Seedpipe cannot be reached') >= 0, shown());
+    });
+    check('the service comes back during the retries: no error', function () {
+        var add = routes['POST /api/v1/torrents'];
+        routes['POST /api/v1/torrents'] = { json: { info_hash: 'aa' } };
+        start(['error', 'pass', 'pass', 'pass', 'pass'], 'refuses');
+        routes['POST /api/v1/torrents'] = add;
+        assert.deepStrictEqual(waits, [1000]);
+        assert.ok(shown().indexOf('class="error"') < 0, shown());
+        assert.ok(shown().indexOf('torrent-file') >= 0, shown());
+    });
+    $.ajax = ajax;
+    sandbox.setTimeout = timer;
+    delete sandbox.fetch;
+}());
+
 // The raw source holds a placeholder that seedpipe's build fills in; run as
 // is, the plugin calls itself "dev" rather than show the placeholder.
 assert.ok(/var VERSION = '@SEEDPIPE_VERSION@';/.test(SOURCE), 'version placeholder missing');

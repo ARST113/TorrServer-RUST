@@ -821,8 +821,28 @@ fn init_logs(verbose: u8, to: LogTo, live: bool) -> Option<std::path::PathBuf> {
         .with(file_layer)
         .with(stderr_layer)
         .with(live.then_some(status::EventsLayer))
+        // Filtered, so this layer does not turn on the levels below WARN for
+        // everyone (`tracing::enabled!` would then say yes to DEBUG).
+        .with(RecentLog.with_filter(LevelFilter::WARN))
         .try_init();
     path
+}
+
+/// Hands every warning and error to the web console's About (Recent
+/// warnings), whatever the log level and wherever the log itself goes. Add it
+/// with a WARN filter: it keeps whatever it is given.
+struct RecentLog;
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for RecentLog {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        let meta = event.metadata();
+        let mut line = status::Line::default();
+        event.record(&mut line);
+        seedpipe_httpd::recent::note_log(
+            *meta.level() == tracing::Level::ERROR,
+            &format!("{}: {}{}", meta.target(), line.0, line.1),
+        );
+    }
 }
 
 fn main() -> ExitCode {

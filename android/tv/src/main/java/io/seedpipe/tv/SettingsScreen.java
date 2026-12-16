@@ -191,6 +191,8 @@ final class SettingsScreen {
                 I18n.t(updateCheck ? "On" : "Off"), () -> saveUpdateCheck(!updateCheck));
         page.addView(autoCheck, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         if (UPDATE_CHECK.equals(focusKey)) focus = autoCheck;
+        page.addView(actionRow(I18n.t("Recent stops"), I18n.t("When and why Seedpipe last stopped. Include it when you report a problem."), "", this::showStops),
+                LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         page.addView(actionRow(I18n.t("Open-source licenses"), I18n.t("Seedpipe's license and the notices for the code it includes."), "", this::showLicenses),
                 LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         page.addView(actionRow(I18n.t("Privacy"), I18n.t("What stays on this TV and what others can see."), "", this::showPrivacy),
@@ -480,6 +482,21 @@ final class SettingsScreen {
             text.append(new String(bytes, StandardCharsets.UTF_8).trim());
         }
         return text.toString();
+    }
+
+    private void showStops() {
+        app.request(I18n.t("Loading…"), () -> {
+                    String text = version() + "\n" + Stops.text(app);
+                    try {
+                        // The engine's warnings and the app's notes, this run's and the last one's.
+                        String recent = SeedpipeService.recentNative();
+                        if (!recent.isEmpty()) text += "\n\n" + recent;
+                    } catch (LinkageError notLoaded) {
+                        // The engine never started in this process: only Android's record.
+                    }
+                    return text;
+                },
+                text -> app.showText(I18n.t("About"), I18n.t("Recent stops"), text));
     }
 
     private void showPrivacy() {

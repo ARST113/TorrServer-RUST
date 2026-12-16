@@ -6,7 +6,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use jni::{
@@ -238,6 +238,11 @@ extern "system" fn Java_io_seedpipe_tv_SeedpipeService_startNative<'local>(
             let path = directory.try_to_string(env)?;
             let token = token.try_to_string(env)?;
             let name = dlna_name.try_to_string(env)?;
+            seedpipe_httpd::recent::keep_in(Path::new(&path));
+            seedpipe_httpd::recent::note_event(&format!(
+                "engine starting, seedpipe {}",
+                seedpipe_types::build::VERSION
+            ));
             let mut current = SERVER.lock().unwrap_or_else(|error| error.into_inner());
             let surfaces = Surfaces {
                 web_console,
@@ -297,6 +302,7 @@ extern "system" fn Java_io_seedpipe_tv_SeedpipeService_stopNative<'local>(
             STOPS.fetch_add(1, Ordering::SeqCst);
             if let Some(server) = server().take() {
                 server.stop();
+                seedpipe_httpd::recent::note_stopped();
             }
             set_state(State::Idle);
             Ok(())
@@ -424,6 +430,68 @@ extern "system" fn Java_io_seedpipe_tv_SeedpipeService_burstAllowanceNative<'loc
             if let Some(server) = server().as_ref() {
                 server.set_burst_allowance(bytes);
             }
+            Ok(())
+        })
+        .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Something the app did or was told that a problem report should show (the
+/// service started, Android asked for memory): kept with the engine's
+/// warnings, for this run and, in the app's files, the next.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_seedpipe_tv_SeedpipeService_noteNative<'local>(
+    mut unowned: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    text: JString<'local>,
+) {
+    unowned
+        .with_env(|env| -> jni::errors::Result<()> {
+            seedpipe_httpd::recent::note_event(&text.try_to_string(env)?);
+            Ok(())
+        })
+        .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// This run's and the previous run's warnings and notes as text, for
+/// Settings > About > Recent stops; empty parts are left out.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_seedpipe_tv_SeedpipeService_recentNative<'local>(
+    mut unowned: EnvUnowned<'local>,
+    _class: JClass<'local>,
+) -> JString<'local> {
+    unowned
+        .with_env(|env| -> jni::errors::Result<_> {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs());
+            let mut text = String::new();
+            for (title, lines) in [
+                ("This run", seedpipe_httpd::recent::this_run(now)),
+                ("Previous run", seedpipe_httpd::recent::previous_run(now)),
+            ] {
+                if !lines.is_empty() {
+                    text.push_str(&format!("{title}:\n{lines}\n\n"));
+                }
+            }
+            JString::from_str(env, text.trim_end())
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// What the app knows about its own earlier stops (`Stops.java`: since when
+/// it runs, why Android ended it before), for the web console's About.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_seedpipe_tv_SeedpipeService_stopsNative<'local>(
+    mut unowned: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    text: JString<'local>,
+) {
+    unowned
+        .with_env(|env| -> jni::errors::Result<()> {
+            seedpipe_httpd::recent::set_host_stops(&text.try_to_string(env)?);
             Ok(())
         })
         .resolve::<ThrowRuntimeExAndDefault>();

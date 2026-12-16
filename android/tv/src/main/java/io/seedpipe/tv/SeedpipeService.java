@@ -125,6 +125,47 @@ public final class SeedpipeService extends Service {
      * Works while the engine is stopped; UnsatisfiedLinkError until the library is loaded.
      */
     static native String versionNative();
+    /** Hands {@link Stops#text} to the engine, for the web console's About. */
+    private static native void stopsNative(String text);
+    private static native void noteNative(String text);
+    /** This run's and the previous run's warnings and notes, for Settings > About > Recent stops. */
+    static native String recentNative();
+
+    /** Notes made before the library loaded, handed over once it has; guarded by itself. */
+    private static final java.util.ArrayList<String> PENDING_NOTES = new java.util.ArrayList<>();
+    private static boolean notesReady;
+
+    /**
+     * Keeps something a problem report should show (the service started, Android asked for
+     * memory) with the engine's warnings: shown in Settings > About and the web console, and
+     * kept in the app's files for the next run. In English, as the warnings are. Any thread.
+     */
+    static void note(String text) {
+        Log.i("Seedpipe", text);
+        synchronized (PENDING_NOTES) {
+            if (!notesReady) {
+                if (PENDING_NOTES.size() < 20) PENDING_NOTES.add(text);
+                return;
+            }
+        }
+        try {
+            noteNative("app: " + text);
+        } catch (RuntimeException | LinkageError error) {
+            Log.w("Seedpipe", "Note not kept", error);
+        }
+    }
+
+    /** The library is loaded: hands over the notes made before, and later ones go straight in. */
+    private static void notesLoaded() {
+        java.util.List<String> pending;
+        synchronized (PENDING_NOTES) {
+            if (notesReady) return;
+            notesReady = true;
+            pending = new java.util.ArrayList<>(PENDING_NOTES);
+            PENDING_NOTES.clear();
+        }
+        for (String text : pending) note(text);
+    }
 
     /** Unambiguous characters: no 0/O, 1/I/L. */
     private static final String TOKEN_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -176,6 +217,7 @@ public final class SeedpipeService extends Service {
         if (starting && !restart) return START_STICKY;
         failure = null;
         if (starting) {
+            note("engine restart requested: it did not answer");
             // The engine is gone or wedged (a restart gave up): stop it, then start it afresh.
             api = null;
             WORKER.execute(() -> {
@@ -199,10 +241,12 @@ public final class SeedpipeService extends Service {
             // IllegalStateException. Without the foreground state the service would be stopped
             // within a minute anyway; opening the app starts it again.
             Log.w("Seedpipe", "Foreground start refused", refused);
+            note("Android refused the background start of the service");
             failure = I18n.t("Android did not let Seedpipe start in the background. Select Retry.");
             stopSelf();
             return START_NOT_STICKY;
         }
+        note(intent == null ? "service started again by Android after the process died" : "service started");
         starting = true;
         holdMulticast();
         startEngine();
@@ -254,7 +298,7 @@ public final class SeedpipeService extends Service {
             sendAllowance(0);
             try {
                 long freed = trimNative(percent);
-                Log.i("Seedpipe", "Memory pressure: released " + freed + " bytes of cache");
+                note("memory pressure: asked to give back " + percent + "% of the cache, released " + (freed >> 20) + " MiB");
             } catch (RuntimeException | LinkageError error) {
                 Log.w("Seedpipe", "Cache trim failed", error);
             }
@@ -338,6 +382,7 @@ public final class SeedpipeService extends Service {
         WORKER.execute(() -> {
             try {
                 System.loadLibrary("seedpipe");
+                notesLoaded();
                 var preferences = getSharedPreferences("engine", MODE_PRIVATE);
                 String token = preferences.getString("management_token", null);
                 if (token == null || !token.matches(TOKEN_FORMAT)) {
@@ -354,6 +399,12 @@ public final class SeedpipeService extends Service {
                 boolean dlna = preferences.getBoolean(DLNA, false);
                 String port = startNative(getFilesDir().getAbsolutePath(), token, preferences.getInt("http_port", 0),
                         webConsole, lanControl, webApps, dlna, "seedpipe on " + deviceName());
+                try {
+                    stopsNative(Stops.text(this));
+                } catch (RuntimeException | LinkageError error) {
+                    Log.w("Seedpipe", "Recent stops not passed to the engine", error);
+                    // Only the web console's About row; Settings on the TV reads them itself.
+                }
                 // A fresh start allows no burst until the next memory check sends it again.
                 sentAllowance = 0;
                 try {
@@ -489,6 +540,7 @@ public final class SeedpipeService extends Service {
     }
 
     @Override public void onDestroy() {
+        note("service destroyed");
         destroyed = true;
         if (current == this) current = null;
         main.removeCallbacks(healthPoll);

@@ -160,7 +160,7 @@ pub struct EventsLayer;
 
 /// Collects an event's message and fields into one line.
 #[derive(Default)]
-struct Line(String, String);
+pub(crate) struct Line(pub(crate) String, pub(crate) String);
 
 impl tracing::field::Visit for Line {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {

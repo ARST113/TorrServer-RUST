@@ -14,6 +14,26 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Added
+
+- **Android TV: Settings > About > Recent stops** shows since when the app
+  runs and when and why Android says it last stopped (low memory, a crash, an
+  update), on Android 11 and later, to include in a problem report.
+- **Web console: Settings > About lists Recent warnings**, the last 40
+  warnings, errors and notes (started, memory pressure) with their age, on
+  every build, and **Previous run**, the same for the run before, with whether
+  it stopped cleanly or was killed: the lines are kept in `events.log` in the
+  state directory (at most 32 KiB). On the TV, About also shows **Recent
+  stops**, and the app's Recent stops screen shows all three.
+
+### Changed
+
+- **Lampa plugin: a call that gets no answer is retried for 6 seconds**, long
+  enough for Android to bring the TV app's service back, and the error then
+  says which it is: **Seedpipe is not running** (open the app) or **Seedpipe
+  is running but does not let this page use it** (turn on Web apps), instead
+  of one text for both.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added

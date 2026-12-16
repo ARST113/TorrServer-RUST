@@ -897,6 +897,15 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
         Some((dir, store)) => (Some(dir), store),
         None => (None, None),
     };
+    // The web console's About shows this run's warnings and, kept here, the
+    // previous run's, with whether it stopped cleanly.
+    if let Some(dir) = &state_dir {
+        seedpipe_httpd::recent::keep_in(dir);
+    }
+    seedpipe_httpd::recent::note_event(&format!(
+        "started, seedpipe {}",
+        seedpipe_types::build::VERSION
+    ));
     let mut defaults = cfg;
     defaults.peer_target = peer_limit(defaults.peer_target);
     let pairing_token = token.clone();
@@ -1320,6 +1329,9 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
                 // stopped; a failed listener still exits non-zero.
                 if stopped.is_err() {
                     eprintln!("seedpipe: the engine did not stop within 5 s; exiting anyway");
+                }
+                if next.is_ok() {
+                    seedpipe_httpd::recent::note_stopped();
                 }
                 return next.map(|_| ());
             }

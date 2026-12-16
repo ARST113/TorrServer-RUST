@@ -38,6 +38,8 @@ fn write(priority: i32, text: &str) {
     unsafe extern "C" {
         fn __android_log_write(priority: c_int, tag: *const c_char, text: *const c_char) -> c_int;
     }
+    // Settings > About lists the same lines, on the TV and in the web console.
+    seedpipe_httpd::recent::note_log(priority >= ERROR, text);
     let text = CString::new(text.replace('\0', "\\0")).unwrap_or_default();
     // SAFETY: both pointers are NUL-terminated strings that outlive the call;
     // liblog copies them.

@@ -135,6 +135,16 @@
             ru: 'Seedpipe недоступен. Проверьте адрес, что в приложении на ТВ включены Web apps (или serve --cors-origin) и что Lampa открыта по http.',
             uk: 'Seedpipe недоступний. Перевірте адресу, що в застосунку на ТВ увімкнено Web apps (або serve --cors-origin) і що Lampa відкрита через http.'
         },
+        seedpipe_err_down: {
+            en: 'Seedpipe is not running. Open the Seedpipe app on the TV (or start seedpipe serve), then try again.',
+            ru: 'Seedpipe не запущен. Откройте приложение Seedpipe на ТВ (или запустите seedpipe serve) и повторите.',
+            uk: 'Seedpipe не запущено. Відкрийте застосунок Seedpipe на ТВ (або запустіть seedpipe serve) і повторіть.'
+        },
+        seedpipe_err_blocked: {
+            en: 'Seedpipe is running but does not let this page use it. Turn on Web apps in the TV app (or serve --cors-origin).',
+            ru: 'Seedpipe запущен, но не разрешает этой странице обращаться к нему. Включите Web apps в приложении на ТВ (или serve --cors-origin).',
+            uk: 'Seedpipe запущено, але він не дозволяє цій сторінці звертатися до нього. Увімкніть Web apps у застосунку на ТВ (або serve --cors-origin).'
+        },
         seedpipe_err_token: {
             en: 'Seedpipe refused the token. Enter it under Settings > Seedpipe.',
             ru: 'Seedpipe не принял токен. Введите его в Настройки > Seedpipe.',
@@ -214,8 +224,10 @@
         var headers = {};
         var secret = token();
         if (secret) headers.Authorization = 'Bearer ' + secret;
+        var base = server();
+        var retries = 0;
         var options = {
-            url: server() + path,
+            url: base + path,
             type: method,
             headers: headers,
             dataType: 'text',
@@ -232,7 +244,20 @@
                 if (ok) ok(json, xhr);
             },
             error: function (xhr) {
-                if (fail) fail(problemOf(xhr));
+                var problem = problemOf(xhr);
+                // No answer at all (not a timeout): the request did not arrive.
+                // The TV app's service may be coming back after Android ended
+                // it (about a second), so try again before giving up.
+                if (!problem.status && xhr.statusText !== 'timeout' && retries < RETRY_DELAYS_MS.length) {
+                    setTimeout(function () { $.ajax(options); }, RETRY_DELAYS_MS[retries++]);
+                    return;
+                }
+                if (!fail) return;
+                if (problem.status || xhr.statusText === 'timeout') return fail(problem);
+                reach(base, function (state) {
+                    problem.reach = state;
+                    fail(problem);
+                });
             }
         };
         if (body !== undefined) {
@@ -241,6 +266,40 @@
             options.processData = false;
         }
         return $.ajax(options);
+    }
+
+    /** A plain-http address on this device, which an https page may still call. */
+    var LOOPBACK = /^http:\/\/(127(\.\d{1,3}){3}|localhost|\[::1\])(:\d+)?(\/|$)/i;
+
+    /** Waits before each retry of a call that got no answer: 6 s in all. */
+    var RETRY_DELAYS_MS = [1000, 2000, 3000];
+
+    /**
+     * Why `base` gave no answer: 'down' when nothing listens there, 'blocked'
+     * when the server answers but the browser keeps the answer from this page
+     * (Web apps off, or an origin it does not list), '' when that cannot be
+     * told: no fetch, or an https page that may not ask a plain-http server.
+     * A no-cors request for the plugin's own file tells them apart: it is
+     * served to anyone, and its answer, though unreadable, shows the server.
+     */
+    function reach(base, done) {
+        var mixed = window.location && window.location.protocol === 'https:' && /^http:/i.test(base) && !LOOPBACK.test(base);
+        if (mixed || typeof window.fetch !== 'function') return done('');
+        var settled = false;
+        var settle = function (state) {
+            if (settled) return;
+            settled = true;
+            done(state);
+        };
+        setTimeout(function () { settle('down'); }, 4000);
+        try {
+            window.fetch(base + '/seedpipe.js', { mode: 'no-cors', cache: 'no-store' }).then(
+                function () { settle('blocked'); },
+                function () { settle('down'); }
+            );
+        } catch (e) {
+            settle('');
+        }
     }
 
     function problemOf(xhr) {
@@ -258,6 +317,8 @@
 
     /** What to tell the user about a failed call. */
     function explain(problem) {
+        if (!problem.status && problem.reach === 'down') return t('seedpipe_err_down');
+        if (!problem.status && problem.reach === 'blocked') return t('seedpipe_err_blocked');
         if (!problem.status) return t('seedpipe_err_unreachable');
         if (problem.status === 401 || problem.code === 'too-many-attempts') return t('seedpipe_err_token');
         if (problem.code === 'local-control-only') return t('seedpipe_err_local');
@@ -1377,9 +1438,8 @@
         var utils = Lampa.Utils;
         if (!utils || typeof utils.rewriteIfHTTPS !== 'function' || utils.rewriteIfHTTPS.seedpipe) return;
         var original = utils.rewriteIfHTTPS;
-        var loopback = /^http:\/\/(127(\.\d{1,3}){3}|localhost|\[::1\])(:\d+)?(\/|$)/i;
         var rewrite = function (url) {
-            if (typeof url === 'string' && loopback.test(url)) return url;
+            if (typeof url === 'string' && LOOPBACK.test(url)) return url;
             return original.apply(this, arguments);
         };
         rewrite.seedpipe = true;

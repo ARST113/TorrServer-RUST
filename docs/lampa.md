@@ -37,7 +37,7 @@ If Jackett or Prowlarr runs on the seedpipe host or the LAN, start `serve` with 
 
 Open Lampa over `http`: a page on `https` cannot call a plain-HTTP server on the LAN (browsers allow it only for `127.0.0.1`), and on such a page Lampa checks plugins over `https`, so the plugin keeps loopback addresses on `http` for it (an `https` page may call `127.0.0.1` over plain HTTP).
 
-When **Check connection** fails, the plugin says why: seedpipe cannot be reached (check the address, **Web apps** or `--cors-origin`, and that Lampa is opened over `http`), the token was refused, or seedpipe answers only its own device (turn on **Control from network** or pass `--lan-control`).
+When **Check connection** fails, the plugin says why: seedpipe is not running (nothing answers at the address after 6 seconds of retries: open the TV app or start `seedpipe serve`), it is running but does not let this page use it (turn on **Web apps** or check `--cors-origin`), it cannot be reached for a reason the browser does not tell (check the address, and that Lampa is opened over `http`), the token was refused, or seedpipe answers only its own device (turn on **Control from network** or pass `--lan-control`).
 
 ## Use
 

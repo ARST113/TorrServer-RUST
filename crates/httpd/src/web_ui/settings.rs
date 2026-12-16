@@ -356,6 +356,19 @@ fn prebuffer_value(input: &SettingsInput) -> String {
 /// None until it is published; the About section then names them as text.
 const REPOSITORY_URL: Option<&str> = Some("https://github.com/lieranderl/seedpipe");
 
+/// An About row of the host's own text (its lines as it wrote them), or
+/// nothing when there is none.
+fn report_row(label: &str, text: &str) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    format!(
+        r#"
+  <dt class="text-base-content/75">{label}</dt><dd><pre class="max-h-80 overflow-auto whitespace-pre-wrap font-mono text-xs" translate="no">{}</pre></dd>"#,
+        views::escape(text)
+    )
+}
+
 /// The About section: this build, whether a newer one is out (with `update`,
 /// the daemon's check; `changeable` when Network & cache can turn it on) and
 /// the terms it ships under.
@@ -376,11 +389,12 @@ fn about(update: Option<&crate::update::UpdateCheck>, changeable: bool) -> Strin
         ),
         None => format!(r#"<span translate="no">{}</span>"#, views::escape(label)),
     };
+    let now = crate::auth::unix_seconds().unwrap_or_default();
     format!(
         r#"<dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[max-content_1fr]">
   <dt class="text-base-content/75">Version</dt><dd>{version}</dd>{updates}
   <dt class="text-base-content/75">Commit</dt><dd>{commit}</dd>
-  <dt class="text-base-content/75">Commit date</dt><dd>{date}</dd>
+  <dt class="text-base-content/75">Commit date</dt><dd>{date}</dd>{stops}{log}{previous}
   <dt class="text-base-content/75">License</dt><dd>{license}</dd>
   <dt class="text-base-content/75">Privacy</dt><dd><span>The developers collect no personal data.</span> {privacy}</dd>
 </dl>"#,
@@ -398,6 +412,9 @@ fn about(update: Option<&crate::update::UpdateCheck>, changeable: bool) -> Strin
         }),
         commit = value(build::COMMIT),
         date = value(build::DATE),
+        stops = report_row("Recent stops", &crate::recent::host_stops()),
+        log = report_row("Recent warnings", &crate::recent::this_run(now)),
+        previous = report_row("Previous run", &crate::recent::previous_run(now)),
         license = document("Apache-2.0", "LICENSE"),
         privacy = document("PRIVACY.md", "PRIVACY.md"),
     )
@@ -495,6 +512,19 @@ fn access(ui: &Ui, persisted: bool) -> String {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    /// A report row shows the host's text escaped under a label that reads in
+    /// Russian too, and there is no row without text.
+    #[test]
+    fn a_report_row_shows_the_hosts_text() {
+        assert_eq!(super::report_row("Recent stops", ""), "");
+        for label in ["Recent stops", "Recent warnings", "Previous run"] {
+            let row = super::report_row(label, "21:14 · <low memory>\n  lmk");
+            assert!(row.contains(label), "{row}");
+            assert!(row.contains("21:14 · &lt;low memory&gt;\n  lmk"), "{row}");
+            assert_eq!(crate::i18n::untranslated(&row, &[]), Vec::<String>::new());
+        }
+    }
 
     /// The About section's Updates row says what the check last found.
     #[test]

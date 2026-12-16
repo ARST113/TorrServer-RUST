@@ -16,6 +16,7 @@ public final class Tests {
     private static final Class<?>[] SUITES = {
         CacheBurstTest.class,
         EpisodesTest.class,
+        ExitReasonsTest.class,
         FormatTest.class,
         I18nTest.class,
         LinksTest.class,

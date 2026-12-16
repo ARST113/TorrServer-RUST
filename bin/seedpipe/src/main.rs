@@ -1366,6 +1366,12 @@ async fn warm_up(t: &TorrentHandle, file: FileIdx, secs: f64, show: Show) -> boo
                 p.needed_bps,
                 slow,
             );
+            pr.memory(
+                p.memory_limited,
+                p.target_bytes,
+                p.asked_bytes,
+                p.needed_bps,
+            );
         }
         if matches!(show, Show::Block) {
             let mut lines = vec![status::prebuffer_line(

@@ -34,6 +34,26 @@ date when cutting the release.
   is running but does not let this page use it** (turn on Web apps), instead
   of one text for both.
 
+### Fixed
+
+- **Buffer before play now buffers the seconds you choose.** The buffer was
+  capped at what the memory cache holds, so on a high-bitrate file every
+  setting gave the same few seconds (4 s of a 4K remux at 64 MiB). The cache
+  now grows to hold the seconds asked, up to the limit of Grow the cache
+  while downloading (128 MiB on TV), and the TV app, the web console and
+  `seedpipe playback --prebuffer` say how many seconds the memory holds when
+  it cannot hold them all. The API's prebuffer progress adds `asked_bytes`
+  and `memory_limited`.
+- **A fast stream no longer leaves most connected peers idle on torrents with
+  large pieces.** With pieces over 1 MiB, a peer was judged by the time it
+  needs for a whole piece, so most peers got none of a high-bitrate stream's
+  readahead and the download stayed under the bitrate however many were
+  connected. A peer is now judged by its share of the piece.
+- **Connected peers that get no requests are replaced.** A peer too slow to
+  be given work never counted as slow, so it kept its connection; it is now
+  judged by the rate it has shown and replaced, one a second, while the
+  stream lacks speed. Replacing stops once the player is well ahead.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added

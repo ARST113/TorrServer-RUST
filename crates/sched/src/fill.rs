@@ -121,6 +121,34 @@ impl Scheduler {
         Some(ticks::as_secs_f64(snap) + extra as f64 / q.snap_rate)
     }
 
+    /// The blocks of piece `p` the class fill's slow rule charges peer `me`
+    /// with (`whole_piece`), less the one its snapshot already counts: the
+    /// whole piece, or of a large one `slow_share_bytes` (what one fill would
+    /// hand the peer, its depth at the snapshot, if that is more). Every
+    /// holder fills the earliest open piece, so no peer delivers a large
+    /// piece alone, and each later fill judges its next blocks against the
+    /// deadline again. Snapshot state only.
+    fn slow_blocks(&self, me: &crate::peer::Peer, p: usize, whole_piece: bool) -> u64 {
+        if !whole_piece {
+            return 0;
+        }
+        let whole = self.pieces[p].nblocks as u64;
+        let share = self.cfg.slow_share_bytes;
+        let n = if share > 0 && self.cfg.slow_ratio.is_finite() {
+            whole.min((share / BLOCK_LEN as u64).max(me.snap_depth as u64))
+        } else {
+            whole
+        };
+        n.saturating_sub(1)
+    }
+
+    /// Seconds until peer `q` would deliver `blocks` more blocks after the
+    /// one its eta snapshot counts. `None` for an unsampled peer.
+    fn blocks_eta(q: &crate::peer::Peer, blocks: u64) -> Option<f64> {
+        let snap = q.eta_snap?;
+        Some(ticks::as_secs_f64(snap) + (blocks * BLOCK_LEN as u64) as f64 / q.snap_rate)
+    }
+
     /// Bandwidth-relative slowness: `q` was sampled at the last snapshot and its
     /// rate snapshot times `slow_ratio` is below `top_rate` (the second-best
     /// peer's). A uniformly slow swarm has no such peer; with `slow_ratio`
@@ -130,7 +158,8 @@ impl Scheduler {
     }
 
     /// Slow-peer rule (deadline-aware): peer `s` does not get piece `p` (a block
-    /// of it, or with `whole_piece` the rest of the piece) due in `dl_secs` if it
+    /// of it, or with `whole_piece` its share of the piece, `slow_blocks`)
+    /// due in `dl_secs` if it
     /// would miss that deadline while another unchoked, unsnubbed holder would meet
     /// it, or, when nobody can, while another is at least 4x faster (and a second
     /// sooner): then the block waits for that peer's next free slot rather than
@@ -150,7 +179,9 @@ impl Scheduler {
         let Some(Some(me)) = self.peers.get(s) else {
             return false;
         };
-        let Some(mut mine) = self.slow_eta(me, p, whole_piece) else {
+        // The same work for every peer it is compared with: its own share.
+        let blocks = self.slow_blocks(me, p, whole_piece);
+        let Some(mut mine) = Self::blocks_eta(me, blocks) else {
             return false;
         };
         let rs = self.rel_slow(me);
@@ -186,9 +217,7 @@ impl Scheduler {
             !q.choked
                 && !q.snubbed
                 && q.holds(p)
-                && self
-                    .slow_eta(q, p, whole_piece)
-                    .is_some_and(|e| faster(e, q))
+                && Self::blocks_eta(q, blocks).is_some_and(|e| faster(e, q))
                 && !self.solo_blocked(q.slot.0 as usize, p)
         };
         // Usually one of the two fastest peers settles it; scan only otherwise.

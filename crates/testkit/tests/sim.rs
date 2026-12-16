@@ -651,6 +651,77 @@ fn sim_uniform_slow_capped() {
     c.finish();
 }
 
+/// A 55 Mbit/s player on the TV profile in a long-tailed swarm with 4 MiB
+/// pieces (a field report: 40 peers, a steady 40 Mbit/s). The slow rule must
+/// judge a peer by its share of a piece, not the whole piece, or most
+/// connected peers get no readahead; turnover must replace the peers that
+/// still get none, though they show no saturated rate, and rest once the
+/// player keeps up. Against the same run with all of that off (`slow_share`,
+/// the idle pace, the ahead test: the 1.1.0 scheduler, which read 25-47
+/// Mbit/s over the last 300 s on seeds 1-6) it must reach the bitrate.
+#[test]
+fn sim_long_tail_tv() {
+    let (seed, _) = scenario_seed();
+    let scn = scenarios::long_tail_tv(seed);
+    let (rep, mut c) = hol_run("sim_long_tail_tv", scn.clone());
+    within_peer_cap(&mut c, &rep, &scn);
+    let mbit =
+        |r: &SimReport, from: u64, to: u64| r.read_rate(ticks::secs(from), ticks::secs(to)) * 8e-6;
+    let need = scenarios::LONG_TAIL_BITRATE as f64 * 8e-6;
+    let end = scn.duration / ticks::secs(1);
+    let mut old = scn.clone();
+    old.sched.slow_share_bytes = 0;
+    old.sched.turnover_idle_every = old.sched.turnover_every;
+    old.sched.turnover_ahead_secs = 0.0;
+    old.limits.check_every = old.limits.check_every.max(32);
+    let base = run(&apply_env(old));
+    let stalled = |r: &SimReport| ticks::as_secs_f64(r.readers.stall_time);
+    c.note(format!(
+        "read {:.1} Mbit/s over the run, {:.1} over the last 300 s ({:.1} and {:.1} as in 1.1.0); stalled {:.0} s ({:.0} s); {} slow drops ({})",
+        mbit(&rep, 0, end),
+        mbit(&rep, end - 300, end),
+        mbit(&base, 0, end),
+        mbit(&base, end - 300, end),
+        stalled(&rep),
+        stalled(&base),
+        rep.slow_drop_times.len(),
+        base.slow_drop_times.len(),
+    ));
+    let late = mbit(&rep, end - 300, end);
+    c.target(
+        late >= need * 0.98,
+        format!("TARGET: read {late:.1} Mbit/s over the last 300 s < 98% of {need:.1}"),
+    );
+    let all = mbit(&rep, 0, end);
+    c.target(
+        all >= need * 0.9,
+        format!("TARGET: read {all:.1} Mbit/s over the run < 90% of {need:.1}"),
+    );
+    let (got, was) = (rep.bytes.read_by_players, base.bytes.read_by_players);
+    c.target(
+        got as f64 >= was as f64 * 1.1,
+        format!("TARGET: read {got} bytes < 110% of {was} as in 1.1.0"),
+    );
+    c.target(
+        stalled(&rep) <= 60.0,
+        format!(
+            "TARGET: the player stalled {:.0} s (want <= 60)",
+            stalled(&rep)
+        ),
+    );
+    // Once the player keeps up, turnover rests.
+    let last = rep
+        .slow_drop_times
+        .iter()
+        .filter(|&&t| t >= scn.duration - ticks::secs(120))
+        .count();
+    c.target(
+        last <= 6,
+        format!("TARGET: {last} slow drops in the last 120 s of a player that keeps up"),
+    );
+    c.finish();
+}
+
 /// With every fast-seeder behaviour switched off (`scenarios::legacy`), the
 /// scheduler makes exactly the 0.7.0 decisions: the full JSON report of three
 /// rate-mixed runs (heterogeneous peers, seeks, a flat-out download) matches,

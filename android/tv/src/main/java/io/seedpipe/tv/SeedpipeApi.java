@@ -360,6 +360,10 @@ final class SeedpipeApi {
     static final class Prebuffer {
         final long readyBytes;
         final long targetBytes;
+        /** What was asked: the seconds at the media rate, before the memory bound. */
+        final long askedBytes;
+        /** The cache holds only {@link #targetBytes} of what was asked and cannot grow. */
+        final boolean memoryLimited;
         final int percent;
         final boolean ready;
         final String health;
@@ -370,6 +374,8 @@ final class SeedpipeApi {
         Prebuffer(JSONObject json) {
             readyBytes = json.optLong("ready_bytes");
             targetBytes = json.optLong("target_bytes");
+            askedBytes = json.optLong("asked_bytes", targetBytes);
+            memoryLimited = json.optBoolean("memory_limited");
             percent = Math.max(0, Math.min(100, json.optInt("percent")));
             ready = json.optBoolean("ready");
             health = json.optString("health", "unknown");

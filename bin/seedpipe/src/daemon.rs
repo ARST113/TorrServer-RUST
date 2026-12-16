@@ -2575,6 +2575,11 @@ impl Remote {
             health: String,
             needed_bytes_per_sec: Option<u64>,
             download_bytes_per_sec: u64,
+            // Absent from older daemons.
+            #[serde(default)]
+            asked_bytes: u64,
+            #[serde(default)]
+            memory_limited: bool,
         }
         let mut start_body = serde_json::json!({ "seconds": warm.secs });
         if warm.start_bytes > 0 {
@@ -2612,6 +2617,12 @@ impl Remote {
                     p.download_bytes_per_sec,
                     p.needed_bytes_per_sec,
                     p.health == "too_slow",
+                );
+                progress.memory(
+                    p.memory_limited,
+                    p.target_bytes,
+                    p.asked_bytes,
+                    p.needed_bytes_per_sec,
                 );
                 if p.ready {
                     return Ok::<(), String>(());

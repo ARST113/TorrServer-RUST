@@ -1586,6 +1586,7 @@ impl Engine {
                 streams: std::sync::Mutex::new(Vec::new()),
                 prebuffers: std::sync::Mutex::new(Vec::new()),
                 min_window: self.inner.cfg.sched.min_window,
+                engine: Arc::downgrade(&self.inner),
                 added_at: persist::unix_now(),
                 prebuffer_lease: self
                     .inner
@@ -1737,6 +1738,9 @@ struct TorrentInner {
     min_window: u64,
     /// Prebuffer lease in clock ticks.
     prebuffer_lease: Tick,
+    /// The engine, for its cache burst: whether a prebuffer's cache can grow
+    /// any further ([`PrebufferStatus::memory_limited`]).
+    engine: std::sync::Weak<EngineInner>,
     /// When this process registered the torrent, in Unix seconds.
     added_at: u64,
 }

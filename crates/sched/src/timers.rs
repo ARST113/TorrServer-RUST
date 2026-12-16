@@ -171,7 +171,9 @@ impl Scheduler {
             p.snap_rate = p.cap_rate(now).max(1.0);
             p.snap_live = p.live_bytes;
             p.snap_capped = p.bdp_blocks(&self.cfg, now) >= p.hard_max(&self.cfg);
-            p.snap_room = p.live < p.fill_depth(&self.cfg, now);
+            let depth = p.fill_depth(&self.cfg, now);
+            p.snap_room = p.live < depth;
+            p.snap_depth = depth;
             p.sat_note(now, 0, &self.cfg);
             if p.sampled() && !p.choked && !p.snubbed {
                 room |= p.snap_room;

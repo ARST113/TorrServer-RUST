@@ -1499,6 +1499,10 @@ pub(crate) struct Prebuffer {
     pub start_bytes: u64,
     pub ready_bytes: u64,
     pub target_bytes: u64,
+    /// What was asked: the seconds at the media rate, before the memory bound.
+    pub asked_bytes: u64,
+    /// The cache holds only `target_bytes` of what was asked and cannot grow.
+    pub memory_limited: bool,
     pub percent: u8,
     pub ready: bool,
     pub health: &'static str,
@@ -1516,6 +1520,8 @@ impl From<PrebufferStatus> for Prebuffer {
             start_bytes: status.start,
             ready_bytes: status.ready_bytes,
             target_bytes: status.target_bytes,
+            asked_bytes: status.asked_bytes,
+            memory_limited: status.memory_limited,
             percent: percent(status.ready, status.ready_bytes, status.target_bytes),
             ready: status.ready,
             health: status.health.as_str(),

@@ -1817,14 +1817,16 @@ components:
         stream or while there is too little to judge.
     Prebuffer:
       type: object
-      required: [session_id, shared, file_index, start_bytes, ready_bytes, target_bytes, percent, ready, health, needed_bytes_per_sec, download_bytes_per_sec, eta_ms]
+      required: [session_id, shared, file_index, start_bytes, ready_bytes, target_bytes, asked_bytes, memory_limited, percent, ready, health, needed_bytes_per_sec, download_bytes_per_sec, eta_ms]
       properties:
         session_id: {$ref: '#/components/schemas/Count', description: 'The session''s id: its stream id in the torrent status, and the {session} of its own URL.'}
         shared: {type: boolean, description: 'Whether this is the file''s shared session (moved by every caller) rather than a caller''s own.'}
         file_index: {$ref: '#/components/schemas/Count'}
         start_bytes: {$ref: '#/components/schemas/Count', description: File-relative offset the session warms from.}
         ready_bytes: {$ref: '#/components/schemas/Count', description: Contiguous verified bytes from start_bytes, up to target_bytes.}
-        target_bytes: {$ref: '#/components/schemas/Count', description: Bytes to warm. At least 1 MiB unless the rest of the file is smaller and at most the readahead the server protects.}
+        target_bytes: {$ref: '#/components/schemas/Count', description: 'Bytes to warm. At least 1 MiB unless the rest of the file is smaller and at most the readahead the server protects; while the cache can still grow, the server grows it toward asked_bytes.'}
+        asked_bytes: {$ref: '#/components/schemas/Count', description: 'What was asked: seconds at the media rate (1 MB/s while unknown), at least 1 MiB, at most the rest of the file.'}
+        memory_limited: {type: boolean, description: 'target_bytes is below asked_bytes and the cache cannot grow any further: the memory cache holds only target_bytes of what was asked (target_bytes / needed_bytes_per_sec seconds).'}
         percent: {type: integer, minimum: 0, maximum: 100, description: 100 only once ready.}
         ready: {type: boolean}
         health: {$ref: '#/components/schemas/StreamHealth'}

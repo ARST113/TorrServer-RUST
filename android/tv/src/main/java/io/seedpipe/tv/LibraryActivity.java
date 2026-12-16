@@ -2794,7 +2794,14 @@ public final class LibraryActivity extends Activity {
             progress.setProgress(status.percent);
             amount.setText(status.percent + "%" + (status.etaMillis >= 0
                     ? "  ·  " + I18n.f("about %d s left", Math.max(1, (status.etaMillis + 999) / 1000)) : ""));
-            target.setText(I18n.f("%s of %s", size(status.readyBytes), size(status.targetBytes)));
+            String held = "";
+            if (status.memoryLimited && status.neededBytesPerSec > 0) {
+                // The cache cannot grow to hold all the seconds asked: say what it holds.
+                held = "  ·  " + I18n.f("memory holds %d s of %d s",
+                        status.targetBytes / status.neededBytesPerSec,
+                        (status.askedBytes + status.neededBytesPerSec - 1) / status.neededBytesPerSec);
+            }
+            target.setText(I18n.f("%s of %s", size(status.readyBytes), size(status.targetBytes)) + held);
             String download = rate(status.downloadBytesPerSec);
             rate.setText(status.neededBytesPerSec > 0 ? download + "  ·  " + I18n.f("needs %s/s", size(status.neededBytesPerSec))
                     : download);

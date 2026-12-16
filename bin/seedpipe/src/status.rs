@@ -339,6 +339,22 @@ pub fn prebuffer_line(
     )
 }
 
+/// `memory holds 4 s of the 10 s asked; a larger --cache holds more`, when the
+/// cache cannot hold all the seconds asked and the media rate is known.
+pub fn memory_line(
+    limited: bool,
+    target_bytes: u64,
+    asked_bytes: u64,
+    needed_bps: Option<u64>,
+) -> Option<String> {
+    let rate = needed_bps.filter(|&r| r > 0 && limited)?;
+    Some(format!(
+        "memory holds {} s of the {} s asked; a larger --cache holds more",
+        target_bytes / rate,
+        asked_bytes.div_ceil(rate)
+    ))
+}
+
 /// `connection too slow for smooth playback (1.2 MiB/s, needs 2.5 MiB/s)`.
 pub fn too_slow_line(download_bps: u64, needed_bps: Option<u64>) -> String {
     format!(
@@ -360,6 +376,8 @@ pub struct Progress {
     done: bool,
     /// A progress line is on screen without its newline.
     open: bool,
+    /// The memory note was printed.
+    memory: bool,
 }
 
 impl Progress {
@@ -371,7 +389,33 @@ impl Progress {
             slow: false,
             done: false,
             open: false,
+            memory: false,
         }
+    }
+
+    /// Once, when the cache cannot hold all the seconds asked
+    /// (`memory_limited`): how many it holds. Nothing while the media rate is
+    /// unknown.
+    pub fn memory(
+        &mut self,
+        limited: bool,
+        target_bytes: u64,
+        asked_bytes: u64,
+        needed_bps: Option<u64>,
+    ) {
+        let Some(line) = memory_line(limited, target_bytes, asked_bytes, needed_bps) else {
+            return;
+        };
+        if self.memory {
+            return;
+        }
+        self.memory = true;
+        let mut err = std::io::stderr().lock();
+        if self.open {
+            let _ = writeln!(err);
+            self.open = false;
+        }
+        let _ = writeln!(err, "{line}");
     }
 
     /// Report one poll of the session.
@@ -643,6 +687,17 @@ pub async fn run(engine: Engine, live: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_line_names_the_seconds_held() {
+        let mib = 1 << 20;
+        assert_eq!(
+            memory_line(true, 8 * mib, 20 * mib, Some(2 * mib)).as_deref(),
+            Some("memory holds 4 s of the 10 s asked; a larger --cache holds more")
+        );
+        assert_eq!(memory_line(false, 8 * mib, 20 * mib, Some(2 * mib)), None);
+        assert_eq!(memory_line(true, 8 * mib, 20 * mib, None), None);
+    }
 
     #[test]
     fn no_color_needs_a_nonempty_value() {

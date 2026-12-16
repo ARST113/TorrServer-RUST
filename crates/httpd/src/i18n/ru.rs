@@ -761,6 +761,10 @@ pub(super) const UI: &[(&str, &str)] = &[
     ("Buffering {n}%", "Буферизация {0}%"),
     ("{b} of {b}", "{0} из {1}"),
     ("about {n} s left", "осталось около {0} с"),
+    (
+        "Memory holds {n} s of the {n} s asked. A larger Memory cache in Settings holds more.",
+        "В памяти помещается {0} с из запрошенных {1} с. Больше вместит увеличенный кэш в памяти в настройках.",
+    ),
     ("Open Settings", "Открыть настройки"),
     (
         "Wait for buffering to finish for smooth start.",

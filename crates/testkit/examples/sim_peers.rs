@@ -13,6 +13,7 @@ fn main() {
         "hol_desktop" => scenarios::hol_desktop(seed),
         "hol_tv" => scenarios::hol_tv(seed),
         "uniform_slow_capped" => scenarios::uniform_slow_capped(seed),
+        "long_tail_tv" => scenarios::long_tail_tv(seed),
         _ => scenarios::seq_download_small_pieces(seed),
     };
     if let Some(n) = args.get(2).and_then(|s| s.parse().ok()) {

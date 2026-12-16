@@ -732,6 +732,84 @@ pub fn uniform_slow_capped(seed: u64) -> Scenario {
     .build(seed)
 }
 
+/// The stream bitrate of `long_tail_tv`, in bytes/s (55 Mbit/s).
+pub const LONG_TAIL_BITRATE: u64 = 6_875_000;
+
+/// `sim_long_tail_tv`: a 55 Mbit/s player on the TV profile at its 40-peer
+/// target with a 192 MiB cache and 4 MiB pieces, in a long-tailed swarm (a
+/// field report: 40 peers, a steady 40 Mbit/s on such a stream). Of every 100
+/// peers 80 give 20-120 kB/s, 15 give 120-400 kB/s, 4 give 0.5-1.2 MB/s and
+/// one gives 2-4 MB/s; 40 are connected from the start and 300 wait in the
+/// book, a quarter of them unreachable, none hinted. The best 40 offer three
+/// times the bitrate and the first 40 about as much as it. Charged with a
+/// whole 4 MiB piece, most of them are too slow for any of the readahead
+/// (`slow_share_bytes`), and turnover has to replace the ones the fill still
+/// passes over though they never show a saturated rate. 900 s.
+pub fn long_tail_tv(seed: u64) -> Scenario {
+    const CLASSES: [(u32, (u64, u64)); 4] = [
+        (80, (20_000, 120_000)),
+        (15, (120_000, 400_000)),
+        (4, (500_000, 1_200_000)),
+        (1, (2_000_000, 4_000_000)),
+    ];
+    let cap = 40;
+    let mut r = rng(seed, 47);
+    let mut peer = |i: u64| {
+        let roll = r.random_range(0..100);
+        let mut acc = 0;
+        let class = CLASSES
+            .iter()
+            .position(|c| {
+                acc += c.0;
+                roll < acc
+            })
+            .unwrap_or(0);
+        let (lo, hi) = CLASSES[class].1;
+        let mut p = PeerSpec::seeder(r.random_range(lo..hi), ticks::ms(r.random_range(40..500)))
+            .jitter(Jitter::Histogram(vec![
+                (ticks::ms(20), 90),
+                (ticks::ms(150), 9),
+                (ticks::ms(800), 1),
+            ]));
+        if class == 0 && i % 3 == 2 {
+            p = p.holdings(Holdings::Fraction(r.random_range(0.3..0.95)));
+        }
+        if i % 10 == 9 {
+            p = p.flap(Flap {
+                mean_unchoked: ticks::secs(15),
+                mean_choked: ticks::secs(5),
+            });
+        }
+        let join = ticks::ms(r.random_range(0..3000));
+        p.join_at(join)
+    };
+    let mut s = Scenario::new("sim_long_tail_tv", seed, 4 * MIB as u32, &[16 * GIB])
+        .cap(192 * MIB)
+        .peer_cap(cap);
+    s.replace_dials = 3;
+    for i in 0..cap as u64 {
+        s = s.peer(peer(i));
+    }
+    for i in 0..300 {
+        let p = peer(cap as u64 + i).standby();
+        s = s.peer(if i % 4 == 3 { p.unreachable() } else { p });
+    }
+    let mut s = s
+        .player(PlaySpec::player(LONG_TAIL_BITRATE))
+        .at(
+            ticks::secs(1),
+            Action::Open {
+                player: 0,
+                file: 0,
+                off: 0,
+            },
+        )
+        .duration(ticks::secs(900))
+        .sched_config(seedpipe_sched::SchedConfig::tv());
+    s.hash.pool_threads = 1;
+    s
+}
+
 /// `sim_burst_shrink`: the cache burst (DESIGN §6.4) growing and shrinking
 /// under two readers. A download reads file 0 flat out (download-bound: the
 /// cap bursts from 32 MiB toward 128 MiB) while a 2 MB/s player plays file 1;

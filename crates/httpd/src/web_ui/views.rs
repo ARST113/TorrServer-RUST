@@ -1404,10 +1404,28 @@ pub(super) fn prebuffer_progress(
     } else {
         r#"<p class="text-xs text-base-content/75">Wait for buffering to finish for smooth start.</p>"#
     };
+    let memory = memory_note(p);
     format!(
-        r#"<div id="prebuffer-progress" class="{PREBUFFER_CLASS}"{poll}>{headline}<progress class="progress progress-primary w-full" max="100" value="{percent}" aria-label="Buffering progress">{percent}%</progress><p class="text-sm text-base-content/75">{rates}</p>{warning}{hint}</div>"#,
+        r#"<div id="prebuffer-progress" class="{PREBUFFER_CLASS}"{poll}>{headline}<progress class="progress progress-primary w-full" max="100" value="{percent}" aria-label="Buffering progress">{percent}%</progress><p class="text-sm text-base-content/75">{rates}</p>{memory}{warning}{hint}</div>"#,
         percent = p.percent,
         rates = rates(p.download_bytes_per_sec, p.needed_bytes_per_sec),
+    )
+}
+
+/// When the cache cannot hold all the seconds asked: how many it holds, in
+/// whole seconds at the media rate. Empty otherwise, or while the rate is
+/// unknown.
+fn memory_note(p: &crate::api::Prebuffer) -> String {
+    let Some(rate) = p
+        .needed_bytes_per_sec
+        .filter(|&r| r > 0 && p.memory_limited)
+    else {
+        return String::new();
+    };
+    let held = p.target_bytes / rate;
+    let asked = p.asked_bytes.div_ceil(rate);
+    format!(
+        r#"<p class="text-xs text-base-content/75">Memory holds {held} s of the {asked} s asked. A larger Memory cache in Settings holds more.</p>"#
     )
 }
 
@@ -2322,6 +2340,8 @@ mod tests {
             start_bytes: 0,
             ready_bytes: if ready { 8 << 20 } else { 2 << 20 },
             target_bytes: 8 << 20,
+            asked_bytes: 8 << 20,
+            memory_limited: false,
             percent: if ready { 100 } else { 25 },
             ready,
             health: health.as_str(),
@@ -2369,6 +2389,25 @@ mod tests {
         assert!(!ready.contains(SLOW_WARNING));
         assert!(!ready.contains(NO_PEERS_WARNING));
         assert!(!ready.contains("Wait for buffering"));
+
+        assert!(!warming.contains("Memory holds"));
+        // The cache cannot hold all that was asked: say how much it holds.
+        let limited = Prebuffer {
+            asked_bytes: 20 << 20,
+            memory_limited: true,
+            ..progress(false, StreamHealth::Ok, Some(2 << 20))
+        };
+        let limited = prebuffer_progress(id, 2, Some(&limited), false);
+        assert!(
+            limited.contains("Memory holds 4 s of the 10 s asked."),
+            "{limited}"
+        );
+        // Unknown rate: no seconds to give.
+        let unknown = Prebuffer {
+            memory_limited: true,
+            ..progress(false, StreamHealth::Ok, None)
+        };
+        assert!(!prebuffer_progress(id, 2, Some(&unknown), false).contains("Memory holds"));
 
         let gone = prebuffer_progress(id, 2, None, false);
         assert!(gone.starts_with(r#"<div id="prebuffer-progress""#));

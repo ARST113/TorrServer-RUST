@@ -270,6 +270,7 @@ final class I18n {
         "about %d s left", "осталось около %d с",
         "%s of %s", "%s из %s",
         "needs %s/s", "нужно %s/с",
+        "memory holds %d s of %d s", "в памяти %d с из %d с",
         "Connection is slower than the video needs. Expect pauses.", "Соединение медленнее, чем нужно видео. Возможны паузы.",
         "Connection is slower than the video needs (%s/s of %s/s). Expect pauses.",
         "Соединение медленнее, чем нужно видео (%s/с из %s/с). Возможны паузы.",

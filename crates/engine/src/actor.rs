@@ -186,6 +186,8 @@ pub struct TorrentCounters {
     /// it may grow; 0: none), and the clock tick they were published at.
     pub(crate) burst_demand: AtomicU64,
     pub(crate) burst_paced: AtomicU64,
+    /// The cap a prebuffer asks for outright (`BurstDemand::asked_cap`).
+    pub(crate) burst_asked: AtomicU64,
     pub(crate) burst_demand_at: AtomicU64,
 }
 
@@ -688,6 +690,9 @@ impl Actor {
                         hints,
                     }
                 });
+                if state.prebuffer {
+                    self.sync_prebuffer_target(id, &state);
+                }
                 if let Some(info) = self.sched.reader_info(id) {
                     state.window.store(info.readahead_bytes, Ordering::Relaxed);
                 }
@@ -1283,6 +1288,28 @@ impl Actor {
         }
     }
 
+    /// Tell the scheduler how many bytes prebuffer `id` is asked to hold: its
+    /// seconds at the file's media rate (1 MB/s while unknown), at most the rest
+    /// of the file. Only when that changed.
+    fn sync_prebuffer_target(&mut self, id: ReaderId, st: &ReaderState) {
+        let secs = f64::from_bits(st.prebuffer_secs.load(Ordering::Relaxed));
+        let rate = self
+            .hints
+            .get(&st.file)
+            .and_then(|h| h.bytes_per_sec)
+            .filter(|&n| n > 0)
+            .unwrap_or(crate::prebuffer::DEFAULT_NEEDED);
+        let remaining = st.end.saturating_sub(st.pos.load(Ordering::Acquire));
+        let bytes = if secs.is_finite() && secs > 0.0 {
+            ((secs * rate as f64) as u64).min(remaining)
+        } else {
+            0
+        };
+        if st.prebuffer_sent.swap(bytes, Ordering::Relaxed) != bytes {
+            self.feed(Event::PrebufferTarget { id, bytes });
+        }
+    }
+
     /// About once a second: probe streamed files' containers and judge every open
     /// reader's playback health (DESIGN §9).
     fn sweep_health(&mut self, now: Tick) {
@@ -1290,6 +1317,15 @@ impl Actor {
             return;
         }
         self.last_health = now;
+        let prebuffers: Vec<_> = self
+            .readers
+            .iter()
+            .filter(|(_, st)| st.prebuffer)
+            .map(|(&id, st)| (id, st.clone()))
+            .collect();
+        for (id, st) in prebuffers {
+            self.sync_prebuffer_target(id, &st);
+        }
         let mut files: smallvec::SmallVec<[FileIdx; 4]> = smallvec::SmallVec::new();
         for st in self.readers.values() {
             if !files.contains(&st.file) {

@@ -187,6 +187,10 @@ pub(crate) struct Peer {
     /// block back for (slow rule); a saturated one would only queue it, while
     /// the slow peer's capacity goes unused.
     pub snap_room: bool,
+    /// The fill depth when `eta_snap` was taken: the most blocks one fill hands
+    /// the peer, so the least a large piece charges it in the slow rule
+    /// (`slow_share_bytes`).
+    pub snap_depth: u32,
     /// Saturated rate (`sat_rate`): bytes that arrived, and time spent, while
     /// we kept the peer at depth; halved when the time passes 10 s. `sat_on`
     /// is whether it was at depth at `sat_mark`, the last bookkeeping point.
@@ -262,6 +266,7 @@ impl Peer {
             snap_live: 0,
             snap_capped: false,
             snap_room: false,
+            snap_depth: 0,
             sat_bytes: 0,
             sat_time: 0,
             sat_mark: now,

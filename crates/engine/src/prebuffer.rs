@@ -29,7 +29,7 @@ use crate::{
 /// Seconds of media a prebuffer warms when the caller has no preference.
 pub const DEFAULT_PREBUFFER_SECS: f64 = 10.0;
 /// Media rate assumed before the container is probed (bytes/s).
-const DEFAULT_NEEDED: u64 = 1_000_000;
+pub(crate) const DEFAULT_NEEDED: u64 = 1_000_000;
 /// Smallest target (bytes), before the bounds of the window and the file.
 const MIN_TARGET: u64 = 1 << 20;
 /// Longest prebuffer asked for, in seconds of media.
@@ -54,8 +54,16 @@ pub struct PrebufferStatus {
     /// at least 1 MiB, at most what the scheduler protects for the reader and what
     /// is left of the file.
     pub target_bytes: u64,
-    /// `ready_bytes >= target_bytes`, or the rest of the file is ready.
+    /// `ready_bytes >= target_bytes`, with the target what was asked or all the
+    /// cache can hold of it (`memory_limited`).
     pub ready: bool,
+    /// What the caller asked for: `seconds` of media at the media rate (1 MB/s
+    /// while unknown), at least 1 MiB, at most the rest of the file.
+    pub asked_bytes: u64,
+    /// The target is below what was asked and the cache cannot grow any
+    /// further (it is at the cache burst's limit, or there is no burst): the
+    /// memory cache holds only `target_bytes` of it.
+    pub memory_limited: bool,
     pub health: StreamHealth,
     /// Media bitrate estimate (bytes/s), if known.
     pub needed_bps: Option<u64>,
@@ -155,6 +163,9 @@ impl TorrentHandle {
             // longer ends this session (a player that starts inside it still does).
             s.state.handoff_by.store(0, Ordering::Release);
             s.seconds = seconds;
+            s.state
+                .prebuffer_secs
+                .store(seconds.to_bits(), Ordering::Relaxed);
             if s.start != start {
                 s.start = start;
                 let pos = offset + start;
@@ -182,6 +193,9 @@ impl TorrentHandle {
         let state = Arc::new(ReaderState::new(file, end, now, true));
         let pos = offset + start;
         state.pos.store(pos, Ordering::Release);
+        state
+            .prebuffer_secs
+            .store(seconds.to_bits(), Ordering::Relaxed);
         state.lease_until.store(
             now.saturating_add(self.inner.prebuffer_lease),
             Ordering::Release,
@@ -311,10 +325,23 @@ impl TorrentHandle {
             0 => self.inner.min_window,
             w => w,
         };
-        let target = target_bytes(s.seconds, needed, window, len.saturating_sub(s.start));
+        let remaining = len.saturating_sub(s.start);
+        let target = target_bytes(s.seconds, needed, window, remaining);
+        let asked = target_bytes(s.seconds, needed, u64::MAX, remaining);
+        // Within a piece of what was asked counts as all of it: the window is
+        // planned in whole pieces.
+        let piece = meta.geometry.piece_len() as u64;
+        let short = target.saturating_add(piece) < asked;
+        let memory_limited = short
+            && self.inner.engine.upgrade().is_none_or(|engine| {
+                let burst = lock(&engine.burst).status(&engine.pool);
+                burst.cap >= burst.limit
+            });
         let from = offset + s.start;
         let ready_bytes = ready_from(&meta.geometry, &self.inner.shared(), from, from + target);
-        let ready = ready_bytes >= target;
+        // Ready once it holds what was asked, or all the cache can hold of it:
+        // while the cache may still grow toward it, the target is not final.
+        let ready = ready_bytes >= target && (!short || memory_limited);
         let eta = (!ready && download > 0)
             .then(|| Duration::from_secs_f64((target - ready_bytes) as f64 / download as f64));
         PrebufferStatus {
@@ -325,6 +352,8 @@ impl TorrentHandle {
             ready_bytes,
             target_bytes: target,
             ready,
+            asked_bytes: asked,
+            memory_limited,
             health: st.health(),
             needed_bps: needed,
             download_bps: download,

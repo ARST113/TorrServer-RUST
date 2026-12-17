@@ -2,6 +2,10 @@
 """seedpipe TV app vs TorrServer on the same Android box, per docs/vs-torrserver.md.
 
 usage: vs_torrserver.py TOKEN ORDER OUT.jsonl     (ORDER like "sp ts ts sp ts sp sp ts")
+SP_CLI=NAME measures a command-line build instead of the TV app: the process NAME
+(for example sp-121, started on the box as `./sp-121 serve --profile tv --cache 64MiB
+--listen 127.0.0.1:7390 --state-dir DIR`), called on the box itself, where loopback
+needs no token (pass "-" for TOKEN). SP_CLI_URL changes its address.
 SEEK_ONLY=1 runs 16 seeks and skips the sustained read.
 SEEK_MODE=open makes each seek ask for `bytes=a-` and close the connection after
 4 MiB, as a player does; the default, closed, asks for `bytes=a-(a+4MiB-1)`.
@@ -16,7 +20,8 @@ import json, os, re, subprocess, sys, threading, time, urllib.request
 
 IH = "5b1e0d988fc7a0c9e99bd852071681a59974b39f"
 MAGNET = f"magnet:?xt=urn:btih:{IH}&tr=https%3A%2F%2Ftorrent.ubuntu.com%2Fannounce"
-SP = "http://127.0.0.1:17374"
+SP_CLI = os.environ.get("SP_CLI")
+SP = os.environ.get("SP_CLI_URL", "http://127.0.0.1:7390") if SP_CLI else "http://127.0.0.1:17374"
 TS = "http://127.0.0.1:8090"
 SEEKS = [0.30, 0.62, 0.15, 0.91, 0.47, 0.78, 0.05, 0.55]
 SEEK_ONLY = os.environ.get("SEEK_ONLY") == "1"
@@ -33,6 +38,15 @@ def sh(cmd, timeout=200):
 
 
 def sp_req(method, path, body=None):
+    if SP_CLI:
+        # The command-line build listens on the box's loopback only: call it there.
+        arg = "" if body is None else f"-H 'Content-Type: application/json' -d '{json.dumps(body)}'"
+        out = sh(f"curl -s -m 60 -X {method} {arg} -w '\\n%{{http_code}}' {SP}{path}")
+        text, _, code = out.rpartition("\n")
+        try:
+            return int(code), json.loads(text) if text.strip() else None
+        except ValueError:
+            return int(code or 0), text
     data = json.dumps(body).encode() if body is not None else None
     r = urllib.request.Request(SP + path, data=data, method=method,
                                headers={"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})
@@ -54,7 +68,7 @@ def ts_req(path, body):
 
 
 def pid_of(server):
-    name = "io.seedpipe.tv" if server == "sp" else "torrserver"
+    name = (SP_CLI or "io.seedpipe.tv") if server == "sp" else "torrserver"
     for line in sh("ps -A -o PID,NAME").splitlines():
         p = line.split()
         if len(p) == 2 and p[1] == name:
@@ -140,7 +154,7 @@ def run(server):
         f = max(files, key=lambda x: x["bytes"])
         size = f["bytes"]
         code, pb = sp_req("POST", f"/api/v1/torrents/{IH}/playback", {"file": f["index"], "ttl_seconds": 3600})
-        url = "http://127.0.0.1:7373" + pb["path"]
+        url = (SP if SP_CLI else "http://127.0.0.1:7373") + pb["path"]
     else:
         ts_req("/torrents", {"action": "add", "link": MAGNET, "save_to_db": False})
         while True:

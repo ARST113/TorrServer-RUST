@@ -466,6 +466,8 @@ public final class LibraryActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        // Back from the TV's accessibility settings: Keep running in the background as it is now.
+        if (settingsScreen != null) settingsScreen.resumed();
         stopped = false;
         // An audio player installed (or removed) while away shows (or hides) Music.
         boolean audio = audioPlayerInstalled();

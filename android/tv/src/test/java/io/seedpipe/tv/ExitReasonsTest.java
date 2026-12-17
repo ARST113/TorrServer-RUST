@@ -21,6 +21,14 @@ final class ExitReasonsTest {
         eq("Killed by signal 6", ExitReasons.name(ExitReasons.SIGNALED, 6));
     }
 
+    static void testTheTvsCleanerIsNamedNotLowMemory() {
+        eq("2026-12-16 21:14 · Closed by the TV's cleaner (TCL) · service running\n  tguard-kill",
+                ExitReasons.line(1797455640000L, UTC, ExitReasons.SIGNALED, 9, 0, 125, "tguard-kill"));
+        eq(true, ExitReasons.firmwareKill("TGuard-kill-lowSwapFree"));
+        eq(false, ExitReasons.firmwareKill(null));
+        eq(false, ExitReasons.firmwareKill("kill background"));
+    }
+
     static void testUnknownReasonKeepsItsCode() {
         eq("Reason 42", ExitReasons.name(42, 0));
     }

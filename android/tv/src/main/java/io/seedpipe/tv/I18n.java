@@ -472,6 +472,23 @@ final class I18n {
         "Seedpipe exited itself", "Seedpipe завершился сам",
         "Killed by the system (often low memory)", "Завершён системой (обычно не хватило памяти)",
         "Killed by signal %d", "Завершён сигналом %d",
+        "Closed by the TV's cleaner (TCL)", "Закрыт чистильщиком телевизора (TCL)",
+        "The TV closes Seedpipe in the background: try Settings > Phone and service > Keep running in the background.",
+        "Телевизор закрывает Seedpipe в фоне: попробуйте Настройки > Телефон и служба > Не закрывать в фоне.",
+        "Keep running in the background", "Не закрывать в фоне",
+        "For TVs that close Seedpipe while another app is on screen.",
+        "Для телевизоров, которые закрывают Seedpipe, пока на экране другое приложение.",
+        "To turn it off, select Seedpipe in the TV's accessibility settings and switch it off.",
+        "Чтобы выключить, выберите Seedpipe в настройках специальных возможностей телевизора и отключите его.",
+        "Some TVs close apps that work in the background, and Seedpipe stops until you open it again."
+                + " Android keeps an app running while its accessibility service is on."
+                + " Select Seedpipe in the TV's accessibility settings and switch it on."
+                + " Android warns that such a service can observe your actions: Seedpipe's asks for none of that and cannot read the screen.",
+        "Некоторые телевизоры закрывают приложения, работающие в фоне, и Seedpipe останавливается, пока его не откроют снова."
+                + " Android не закрывает приложение, пока включена его служба специальных возможностей."
+                + " Выберите Seedpipe в настройках специальных возможностей телевизора и включите его."
+                + " Android предупредит, что такая служба может наблюдать за вашими действиями: служба Seedpipe ничего этого не запрашивает и не может читать экран.",
+        "This TV has no accessibility settings to open.", "На этом телевизоре нет настроек специальных возможностей.",
         "Android ran low on memory", "Android не хватило памяти",
         "App crash", "Сбой приложения",
         "Engine crash", "Сбой движка",

@@ -20,6 +20,14 @@ final class ExitReasons {
     static final int LOW_MEMORY = 3;
     private static final int SIGKILL = 9;
 
+    /**
+     * Whether the TV's own cleaner ended the process, not Android: TCL's Safety Guard names
+     * itself in the description ("tguard-kill", "tguard-kill-lowSwapFree") of a SIGKILL.
+     */
+    static boolean firmwareKill(String description) {
+        return description != null && description.toLowerCase(Locale.ROOT).contains("tguard");
+    }
+
     /** The reason in the app's language; the code itself for one newer than this table. */
     static String name(int reason, int status) {
         switch (reason) {
@@ -54,7 +62,8 @@ final class ExitReasons {
     static String line(long atMs, TimeZone zone, int reason, int status, long rssKb, int importance, String description) {
         SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT);
         format.setTimeZone(zone);
-        StringBuilder line = new StringBuilder(format.format(new Date(atMs))).append(" · ").append(name(reason, status));
+        StringBuilder line = new StringBuilder(format.format(new Date(atMs))).append(" · ")
+                .append(firmwareKill(description) ? I18n.t("Closed by the TV's cleaner (TCL)") : name(reason, status));
         if (rssKb > 0) line.append(" · ").append(rssKb / 1024).append(' ').append(I18n.t("MB"));
         line.append(" · ").append(rank(importance));
         if (description != null && !description.trim().isEmpty()) line.append('\n').append("  ").append(description.trim());

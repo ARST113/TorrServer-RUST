@@ -42,10 +42,13 @@ final class Stops {
             return text.append(I18n.t("Android did not give the record of stops.")).toString();
         }
         if (exits.isEmpty()) return text.append(I18n.t("No stops on record.")).toString();
+        boolean firmware = false;
         for (ApplicationExitInfo exit : exits) {
+            firmware |= ExitReasons.firmwareKill(exit.getDescription());
             text.append(ExitReasons.line(exit.getTimestamp(), zone, exit.getReason(), exit.getStatus(), exit.getRss(),
                     exit.getImportance(), exit.getDescription())).append('\n');
         }
+        if (firmware) text.append('\n').append(I18n.t("The TV closes Seedpipe in the background: try Settings > Phone and service > Keep running in the background.")).append('\n');
         return text.toString().trim();
     }
 }

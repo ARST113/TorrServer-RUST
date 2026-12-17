@@ -111,6 +111,17 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Runs the streaming engine that serves the videos the user selects to a player on this device, and the library console the user opens from a phone on the local network, until the user selects Stop Seedpipe in Settings." />
         </service>
+        <!-- Settings > Phone and service > Keep running in the background: off until the viewer
+             turns Seedpipe on in the TV's accessibility settings. Android holds an enabled
+             accessibility service and restarts it, which keeps the engine alive on TVs whose
+             firmware closes background apps (TCL). Only the system can bind it; it gets no events. -->
+        <service android:name=".KeepAliveService" android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/keep_alive" />
+        </service>
         <!-- The package installer's answer to an update (Updater.install), through this app's own
              PendingIntent, so it need not be exported. -->
         <receiver android:name=".UpdateReceiver" android:exported="false" />

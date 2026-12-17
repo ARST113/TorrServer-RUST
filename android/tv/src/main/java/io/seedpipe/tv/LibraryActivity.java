@@ -3403,6 +3403,21 @@ public final class LibraryActivity extends Activity {
         screen.show();
     }
 
+    /** Where the ways to donate are listed; the web console's About links to the same place. */
+    private static final String DONATE_URL = "https://github.com/lieranderl/seedpipe#support-the-project";
+
+    /** Settings > About > Donate: a TV has no browser to count on, so the page goes to a phone. */
+    void showDonate() {
+        Bitmap code = qrBitmap(DONATE_URL);
+        QrPanel screen = new QrPanel(code, I18n.t("QR code that opens the ways to donate"), I18n.t("Donate"), I18n.t("Ways to donate"), false);
+        if (code != null) {
+            screen.steps(I18n.t("Open your phone camera and point it at the code."),
+                    I18n.t("Open the page and choose how to donate."));
+        }
+        screen.value(I18n.t("Or open this address"), DONATE_URL, 2);
+        screen.show();
+    }
+
     /** The QR modules for `text` with a 2-module border (the white square adds the rest), or null. */
     private static Bitmap qrBitmap(String text) {
         String encoded;

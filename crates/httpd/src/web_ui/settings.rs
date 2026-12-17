@@ -475,8 +475,8 @@ fn report_row(label: &str, text: &str) -> String {
 }
 
 /// The About section: this build, whether a newer one is out (with `update`,
-/// the daemon's check; `changeable` when Network & cache can turn it on) and
-/// the terms it ships under.
+/// the daemon's check; `changeable` when Network & cache can turn it on), the
+/// terms it ships under and where to donate.
 fn about(update: Option<&crate::update::UpdateCheck>, changeable: bool) -> String {
     use seedpipe_types::build;
     let value = |text: Option<&str>| match text {
@@ -501,7 +501,7 @@ fn about(update: Option<&crate::update::UpdateCheck>, changeable: bool) -> Strin
   <dt class="text-base-content/75">Commit</dt><dd>{commit}</dd>
   <dt class="text-base-content/75">Commit date</dt><dd>{date}</dd>{stops}{log}{previous}
   <dt class="text-base-content/75">License</dt><dd>{license}</dd>
-  <dt class="text-base-content/75">Privacy</dt><dd><span>The developers collect no personal data.</span> {privacy}</dd>
+  <dt class="text-base-content/75">Privacy</dt><dd><span>The developers collect no personal data.</span> {privacy}</dd>{donate}
 </dl>"#,
         version = value(Some(build::VERSION)),
         updates = update.map_or_else(String::new, |check| {
@@ -522,6 +522,13 @@ fn about(update: Option<&crate::update::UpdateCheck>, changeable: bool) -> Strin
         previous = report_row("Previous run", &crate::recent::previous_run(now)),
         license = document("Apache-2.0", "LICENSE"),
         privacy = document("PRIVACY.md", "PRIVACY.md"),
+        donate = REPOSITORY_URL.map_or_else(String::new, |url| {
+            format!(
+                r#"
+  <dt class="text-base-content/75">Donate</dt><dd><span>seedpipe is free. Donations pay for development time and test devices.</span> <a class="link" href="{}#support-the-project" target="_blank" rel="noopener noreferrer">Ways to donate</a></dd>"#,
+                views::escape(url)
+            )
+        }),
     )
 }
 
@@ -719,6 +726,25 @@ mod tests {
         assert!(
             super::prebuffer_options(&input(Some("0")))
                 .contains(r#"<option value="0" selected>Off</option>"#)
+        );
+    }
+
+    /// About ends with where to donate, in Russian too.
+    #[test]
+    fn about_links_to_the_ways_to_donate() {
+        let html = super::about(None, false);
+        assert!(
+            html.contains(
+                r#"href="https://github.com/lieranderl/seedpipe#support-the-project" target="_blank" rel="noopener noreferrer">Ways to donate</a>"#
+            ),
+            "{html}"
+        );
+        let ru = crate::i18n::html(&html);
+        assert!(
+            ru.contains(">Поддержать проект<")
+                && ru.contains("Пожертвования идут на время разработки")
+                && ru.contains(">Способы поддержать<"),
+            "{ru}"
         );
     }
 

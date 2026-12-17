@@ -515,6 +515,13 @@ final class I18n {
         "The licenses are missing from this build.", "В этой сборке нет файлов лицензий.",
         "Privacy", "Конфиденциальность",
         "What stays on this TV and what others can see.", "Что хранится на этом телевизоре и что видят другие.",
+        "Donate", "Поддержать проект",
+        "Seedpipe is free. Donations pay for development time and test devices.",
+        "Seedpipe бесплатен. Пожертвования идут на время разработки и тестовые устройства.",
+        "Ways to donate", "Способы поддержать",
+        "QR code that opens the ways to donate", "QR-код, который открывает способы поддержать проект",
+        "Open the page and choose how to donate.", "Откройте страницу и выберите способ.",
+        "Or open this address", "Или откройте этот адрес",
         "Seedpipe's developers collect nothing: no accounts, analytics or crash reports."
                 + " Your library, settings and where you stopped stay on this TV."
                 + " BitTorrent peers and trackers see your IP address and the torrents you download and share."

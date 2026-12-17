@@ -934,6 +934,12 @@ pub(super) const UI: &[(&str, &str)] = &[
         "The developers collect no personal data.",
         "Разработчики не собирают персональные данные.",
     ),
+    ("Donate", "Поддержать проект"),
+    (
+        "seedpipe is free. Donations pay for development time and test devices.",
+        "seedpipe бесплатен. Пожертвования идут на время разработки и тестовые устройства.",
+    ),
+    ("Ways to donate", "Способы поддержать"),
     ("Updates", "Обновления"),
     ("is available.", "доступен."),
     ("Up to date.", "Установлена последняя версия."),

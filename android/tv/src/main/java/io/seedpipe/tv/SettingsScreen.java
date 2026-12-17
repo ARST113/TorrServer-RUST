@@ -202,6 +202,8 @@ final class SettingsScreen {
                 LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         page.addView(actionRow(I18n.t("Privacy"), I18n.t("What stays on this TV and what others can see."), "", this::showPrivacy),
                 LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
+        page.addView(actionRow(I18n.t("Donate"), I18n.t("Seedpipe is free. Donations pay for development time and test devices."), "", app::showDonate),
+                LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
 
         scroll.addView(page, new FrameLayout.LayoutParams(-1, -2));
         app.settings.addView(scroll, new FrameLayout.LayoutParams(-1, -1));

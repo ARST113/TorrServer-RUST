@@ -1,0 +1,7 @@
+# GitHub's generated list of changes in a release's notes (release.yml passes
+# --generate-notes). Pull requests labelled "donations" (how to support the
+# project) are left out of it, as they are out of CHANGELOG.md.
+changelog:
+  exclude:
+    labels:
+      - donations

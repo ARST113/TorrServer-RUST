@@ -14,6 +14,8 @@ date when cutting the release.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-17
+
 ### Added
 
 - **Android TV: Settings > Phone and service > Keep running in the
@@ -22,9 +24,6 @@ date when cutting the release.
   the TV's accessibility settings, where turning Seedpipe on makes Android
   keep it running and start it again. The service asks for no events and
   cannot read the screen. Off by default.
-- **Web console and Android TV: Settings > About has a Donate row.** The
-  console links to the ways to support the project; the TV shows a QR code
-  that opens them on a phone.
 
 ### Changed
 

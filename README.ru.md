@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> | <strong>Русский</strong>
+  <a href="README.md">English</a> | <strong>Русский</strong> | <a href="#поддержать-проект">♥ Поддержать проект</a>
 </p>
 
 seedpipe превращает magnet-ссылку, файл `.torrent` или info-хеш в HTTP-поток, который VLC, mpv, IINA, MX Player, Vimu или браузер могут воспроизводить и перематывать, пока части ещё загружаются. Медиаданные не попадают на диск: они лежат в кеше в оперативной памяти с жёстким лимитом, который растёт, только пока поток качается на полной скорости и у системы есть свободная память, и память возвращается системе через несколько секунд после конца просмотра.
@@ -276,6 +276,27 @@ curl -s -H "Authorization: Bearer $SEEDPIPE_TOKEN" \
 ## Участие в разработке
 
 Мы рады сообщениям об ошибках, измерениям на новых устройствах и пул-реквестам. Вопросы, идеи и рассказы об устройствах, на которых у вас работает seedpipe, пишите в [Discussions](https://github.com/lieranderl/seedpipe/discussions). В [CONTRIBUTING.md](CONTRIBUTING.md) (на английском) описаны сборка, наборы тестов (модульные, детерминированная симуляция, loom, Miri и фаззинг) и основные правила. Об уязвимостях сообщайте приватно, как описано в [SECURITY.md](SECURITY.md) (на английском).
+
+## Поддержать проект
+
+seedpipe бесплатен и останется бесплатным: пожертвования идут на время разработки и тестовые устройства и не дают ни функций, ни привилегий.
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Y7A52CL4UC) [![Поддержать через ЮMoney](docs/images/donate/yoomoney-ru.svg)](https://yoomoney.ru/quickpay/fundraise/button?billNumber=1M7MNPHO2G2.261217)
+
+ЮMoney принимает карты российских банков и кошельки ЮMoney, в рублях; Ko-fi российские карты не принимает.
+
+| Актив | Сеть | Адрес |
+|---|---|---|
+| USDT, USDC | Solana | `CFb94YWnQLfRtDMFprseatHeCNHxKzPQcFzziQ9Yd6se` |
+| USDT, USDC | Ethereum | `0x53ff3d4ec99d3dd22a46a2a6797dac601a4b2396` |
+| USDT | TRON | `TL1VDkXFweLqYnERmuaAq8LMmrisUoevXD` |
+| BTC | Bitcoin | `bc1p22u2ntqevxjys6ppfu90qfgdc0d70sxhprc97syggrl3z2vq7mksaketht` |
+
+| USDT, USDC · Solana | USDT, USDC · Ethereum | USDT · TRON | BTC · Bitcoin |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/images/donate/usd-solana.png" width="170" alt="QR-код адреса в сети Solana"> | <img src="docs/images/donate/usd-ethereum.png" width="170" alt="QR-код адреса в сети Ethereum"> | <img src="docs/images/donate/usdt-tron.png" width="170" alt="QR-код адреса в сети TRON"> | <img src="docs/images/donate/btc.png" width="170" alt="QR-код адреса в сети Bitcoin"> |
+
+Отправляйте каждый актив только в той сети, которая указана для адреса: перевод в другой сети будет потерян.
 
 ## Правовая информация
 

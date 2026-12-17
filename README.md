@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> | <a href="README.ru.md">Русский</a>
+  <strong>English</strong> | <a href="README.ru.md">Русский</a> | <a href="#support-the-project">♥ Support the project</a>
 </p>
 
 seedpipe turns a magnet link, `.torrent` file or info hash into an HTTP stream that VLC, mpv, IINA, MX Player, Vimu or a browser can play and seek while the pieces are still arriving. Media never touches the disk: it lives in a RAM cache with a hard cap, which grows only while a stream downloads flat out and the system has memory to spare, and memory goes back to the system seconds after a stream ends.
@@ -286,6 +286,27 @@ In Russian: [README](README.ru.md), [Install](docs/install.ru.md), [Features](do
 ## Contributing
 
 Bug reports, measurements from new devices and pull requests are welcome. Questions, ideas and reports of the devices you run seedpipe on go to [Discussions](https://github.com/lieranderl/seedpipe/discussions). [CONTRIBUTING.md](CONTRIBUTING.md) covers the build, the test suites (unit, deterministic simulation, loom, Miri and fuzzing) and the ground rules. Report security issues privately as described in [SECURITY.md](SECURITY.md).
+
+## Support the project
+
+seedpipe is free and stays free: donations pay for development time and test devices, and buy no features or perks.
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Y7A52CL4UC) [![Donate with ЮMoney](docs/images/donate/yoomoney.svg)](https://yoomoney.ru/quickpay/fundraise/button?billNumber=1M7MNPHO2G2.261217)
+
+ЮMoney takes Russian bank cards and ЮMoney wallets, in roubles; Ko-fi does not take Russian cards.
+
+| Asset | Network | Address |
+|---|---|---|
+| USDT, USDC | Solana | `CFb94YWnQLfRtDMFprseatHeCNHxKzPQcFzziQ9Yd6se` |
+| USDT, USDC | Ethereum | `0x53ff3d4ec99d3dd22a46a2a6797dac601a4b2396` |
+| USDT | TRON | `TL1VDkXFweLqYnERmuaAq8LMmrisUoevXD` |
+| BTC | Bitcoin | `bc1p22u2ntqevxjys6ppfu90qfgdc0d70sxhprc97syggrl3z2vq7mksaketht` |
+
+| USDT, USDC · Solana | USDT, USDC · Ethereum | USDT · TRON | BTC · Bitcoin |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/images/donate/usd-solana.png" width="170" alt="QR code of the address on Solana"> | <img src="docs/images/donate/usd-ethereum.png" width="170" alt="QR code of the address on Ethereum"> | <img src="docs/images/donate/usdt-tron.png" width="170" alt="QR code of the address on TRON"> | <img src="docs/images/donate/btc.png" width="170" alt="QR code of the address on Bitcoin"> |
+
+Send each asset only on the network listed for its address: a transfer on another network is lost.
 
 ## Legal
 

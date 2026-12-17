@@ -281,7 +281,7 @@ curl -s -H "Authorization: Bearer $SEEDPIPE_TOKEN" \
 
 seedpipe бесплатен и останется бесплатным: пожертвования идут на время разработки и тестовые устройства и не дают ни функций, ни привилегий.
 
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Y7A52CL4UC) [![Поддержать через ЮMoney](docs/images/donate/yoomoney-ru.svg)](https://yoomoney.ru/quickpay/fundraise/button?billNumber=1M7MNPHO2G2.261217)
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Y7A52CL4UC) [![Поддержать через ЮMoney](docs/images/donate/yoomoney-ru.svg)](https://yoomoney.ru/fundraise/1M7MNPHO2G2.261217)
 
 ЮMoney принимает карты российских банков и кошельки ЮMoney, в рублях; Ko-fi российские карты не принимает.
 

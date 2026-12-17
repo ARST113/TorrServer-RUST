@@ -28,6 +28,7 @@
     style: "unit", unit: "second", unitDisplay: "narrow", signDisplay: "always",
   });
   const status = select("player-status");
+  const next = page.dataset.next;
   const route = page.dataset.playerRoute;
   const hls = Boolean(page.dataset.hlsStart);
   const usesHls = hls && window.Hls?.isSupported();
@@ -65,6 +66,8 @@
     "Torrent statistics unavailable.": "Статистика торрента недоступна.",
     "Reading media tracks…": "Чтение дорожек…",
     "Track details unavailable.": "Сведения о дорожках недоступны.",
+    "The next file starts in 5 seconds.": "Следующий файл начнётся через 5 секунд.",
+    "Cancel": "Отмена",
   };
   const t = (message) => document.documentElement.lang === "ru" ? russian[message] || message : message;
 
@@ -78,7 +81,8 @@
   let actualStart = 0;
   let mediaOrigin = 0;
   let duration = 0;
-  let keepPlaying = hls;
+  // HLS keeps playing across sessions; Play all starts each file on arrival.
+  let keepPlaying = hls || "playAll" in page.dataset;
   let idleTimer;
   let pauseTimer;
   let statusPoll;
@@ -98,6 +102,8 @@
   let previousSubtitle = "";
   let embeddedTrack;
   let renderedCues = new Set();
+  let nextTimer;
+  let countdown;
 
   function iconButton(control, icon, label) {
     const button = select(control);
@@ -341,6 +347,7 @@
   }
 
   async function open(seconds, autoplay = keepPlaying) {
+    cancelNext();
     void report();
     const request = ++epoch;
     desired = Math.max(0, seconds);
@@ -411,13 +418,28 @@
   }
 
   function seekTo(seconds) {
+    cancelNext();
     const target = duration ? Math.max(0, Math.min(duration, seconds)) : Math.max(0, seconds);
     if (hls || !ready) void open(target, keepPlaying && !media.ended);
     else media.currentTime = target;
     return target;
   }
 
+  function playNext() {
+    if (next) location.assign(next);
+  }
+
+  function cancelNext() {
+    if (!nextTimer) return;
+    clearTimeout(nextTimer);
+    nextTimer = undefined;
+    // Only the countdown goes: not a status shown since.
+    if (countdown?.isConnected) status.textContent = "";
+    countdown = undefined;
+  }
+
   function togglePlay() {
+    cancelNext();
     if (!ready) {
       if (status.textContent === t("Preparing playback…") || status.textContent === t("Loading…")) {
         keepPlaying = true;
@@ -664,6 +686,8 @@
   controls.hidden = false;
   media.controls = false;
   select("play").addEventListener("click", togglePlay);
+  select("next-file").hidden = !next;
+  select("next-file").addEventListener("click", playNext);
   select("mute").addEventListener("click", () => {
     if (media.volume === 0) {
       media.volume = lastAudibleVolume;
@@ -755,6 +779,10 @@
       case "l": seekTo(position() + 10); break;
       case "f": fullscreen(); break;
       case "m": media.muted = !media.muted; break;
+      case "n":
+        if (!event.shiftKey || !next) return;
+        playNext();
+        break;
       case "c":
         subtitles.value = subtitles.value ? "" : previousSubtitle || subtitles.options[1]?.value || "";
         setSubtitle();
@@ -769,6 +797,7 @@
     if (media.error && !usesHls) showError("Browser playback stopped. Try again or open the original stream.");
   });
   media.addEventListener("playing", () => {
+    cancelNext();
     if (!ready) return;
     keepPlaying = true;
     played = true;
@@ -797,6 +826,18 @@
     showControls();
     void close(session);
     session = undefined;
+    // A page restored by Back must not resume at the end and hop on again.
+    keepPlaying = false;
+    if (!next) return;
+    // Play all: on to the next file unless the viewer cancels.
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "underline";
+    cancel.textContent = t("Cancel");
+    cancel.addEventListener("click", cancelNext);
+    countdown = cancel;
+    status.replaceChildren(`${t("The next file starts in 5 seconds.")} `, cancel);
+    nextTimer = setTimeout(playNext, 5000);
   });
   media.addEventListener("volumechange", () => {
     const silent = media.muted || media.volume === 0;
@@ -845,6 +886,7 @@
     clearTimeout(gestureTimer);
     gesture.hidden = true;
     lastTap = undefined;
+    cancelNext();
     if (!event.persisted) {
       clearInterval(statsHeartbeat);
       clearInterval(heartbeat);

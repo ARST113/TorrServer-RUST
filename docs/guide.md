@@ -140,6 +140,17 @@ Space or K for play and pause, arrow keys for five-second seeks, J and L for
 ten-second seeks, F for fullscreen, M for mute, and C for subtitles. Browser
 resume positions are saved when daemon state is enabled.
 
+**Play all**, on the torrent's page and at the top of its file list when
+the browser can play two of its files or more, plays them one after
+another in episode order (E2 before E10). It starts where you left off:
+the file that stopped part-way most recently, else the one after the
+last episode you watched (in episode order, so rewatching an early one
+does not move it back), else the first. When a file ends, the player says the
+next one starts in 5 seconds, with **Cancel**; the page also links the
+next file (**Next:**), and the player's next button or Shift+N goes on at
+once. A watched file plays from the start, one stopped part-way from
+there.
+
 Install the [GStreamer companion](../packaging/hls/README.md) and start
 `seedpipe serve --web-ui --web-hls` to watch supported MKVs. The desktop
 daemon passes H.264 and HEVC video through and converts supported audio

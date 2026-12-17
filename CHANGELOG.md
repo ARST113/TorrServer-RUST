@@ -14,6 +14,17 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Added
+
+- **Play all** for a torrent with more than one playable file, on the TV and
+  in the web console. It starts where the main button would (the file stopped
+  part-way, else the one after the last watched, else the first) and plays the
+  files in order. On the TV, Vimu and MX Player get the whole list, as Lampa
+  sends it, and switch episodes themselves; VLC, Just Player and other players
+  get one file at a time, and the app starts the next when one plays to the
+  end. The browser player goes on to the next file after a 5-second countdown
+  you can cancel, and has a Next file button (Shift+N).
+
 ## [1.2.1] - 2026-12-17
 
 ### Added

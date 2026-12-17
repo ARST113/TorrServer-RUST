@@ -27,7 +27,7 @@ Everything seedpipe does, by area. The [README](../README.md) has the short list
 - Add, sort and search torrents.
 - Live per-stream statistics.
 - Engine settings, applied at once or with an in-place restart.
-- In-browser playback of MP4 and WebM, plus optional [desktop HLS playback](install.md#desktop-browser-playback-with-hls) for supported MKV files.
+- In-browser playback of MP4 and WebM, with **Play all** for a series (one file after another, from where you left off), plus optional [desktop HLS playback](install.md#desktop-browser-playback-with-hls) for supported MKV files.
 - Phone sign-in by QR code.
 - A notice when a newer seedpipe release is out (the daemon asks GitHub once a day; `--no-update-check` turns it off).
 

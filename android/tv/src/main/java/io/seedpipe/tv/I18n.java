@@ -205,6 +205,7 @@ final class I18n {
         "Resume", "Продолжить",
         "Play next", "Смотреть следующую",
         "Play episode 1", "Смотреть 1-ю серию",
+        "Play all", "Смотреть все",
         "Play", "Смотреть",
         "Send magnet to phone", "Magnet на телефон",
         "Edit", "Изменить",

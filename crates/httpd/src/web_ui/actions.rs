@@ -301,13 +301,19 @@ pub(super) struct WatchFile {
     file: u32,
     #[serde(default)]
     start_ms: Option<u64>,
+    /// `all=1` (Play all): go on to the next file the browser plays when
+    /// this one ends.
+    #[serde(default)]
+    all: u8,
 }
 
-/// `GET /ui/torrents/{ih}/watch?file=N[&start_ms=]`: play a file in the
-/// browser (WEB-1). The stream is same-origin and root-relative, so the
+/// `GET /ui/torrents/{ih}/watch?file=N[&start_ms=][&all=1]`: play a file in
+/// the browser (WEB-1). The stream is same-origin and root-relative, so the
 /// console's `media-src 'self'` admits it whatever playback address is
 /// set; its WebVTT subtitles come along as tracks. Without `start_ms` a
-/// file that stopped part-way resumes there.
+/// file that stopped part-way resumes there (a watched one starts over).
+/// With `all`, the page links the next file in episode order, and the
+/// player goes on to it when this one ends.
 pub(super) async fn watch(
     State(ui): State<Ui>,
     Extension(session): Extension<BrowserSession>,
@@ -380,6 +386,10 @@ pub(super) async fn watch(
             link: &format!("{}{}", settings.origin, link.path),
             tracks: &tracks,
             start_ms,
+            play_all: input.all != 0,
+            next: (input.all != 0)
+                .then(|| views::next_in_queue(&all, ui.has_hls(), input.file))
+                .flatten(),
         },
     );
     (

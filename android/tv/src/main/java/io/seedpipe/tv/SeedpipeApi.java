@@ -223,7 +223,12 @@ final class SeedpipeApi {
      * of its files, subtitles included; "" when the server needs none.
      */
     String torrentCredential(String hash) throws Exception {
-        byte[] payload = new JSONObject().put("ttl_seconds", 14400).toString().getBytes(StandardCharsets.UTF_8);
+        return torrentCredential(hash, 14400);
+    }
+
+    /** {@link #torrentCredential(String)} valid for {@code ttlSeconds} (the server takes up to 43200). */
+    String torrentCredential(String hash, int ttlSeconds) throws Exception {
+        byte[] payload = new JSONObject().put("ttl_seconds", ttlSeconds).toString().getBytes(StandardCharsets.UTF_8);
         String path = new JSONObject(request(torrent(hash) + "/playback", payload, "application/json"))
                 .getString("path");
         int query = path.indexOf('?');

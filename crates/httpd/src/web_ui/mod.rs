@@ -1914,6 +1914,16 @@ mod tests {
         let mkv = add("Big Buck Bunny.mkv");
         let mp4 = add("clip.mp4");
         let (mkv_hash, mp4_hash) = (mkv.info_hash().as_string(), mp4.info_hash().as_string());
+        // Two episodes: Play all and the player's next file.
+        let mut show = b"d4:infod5:filesld6:lengthi1048576e4:pathl6:E1.mp4eed6:lengthi1048576e4:pathl6:E2.mp4eee4:name4:show12:piece lengthi262144e6:pieces160:".to_vec();
+        show.extend_from_slice(&[3; 160]);
+        show.extend_from_slice(b"ee");
+        let show = seedpipe_engine::Meta::from_torrent(&show).expect("valid torrent");
+        let show = engine
+            .add(show, seedpipe_engine::AddOptions::default())
+            .expect("added")
+            .info_hash()
+            .as_string();
         mkv.prebuffer(seedpipe_types::FileIdx(0), 0, 5.0)
             .expect("buffering");
         let auth: Arc<dyn Authenticator> = Arc::new(crate::TokenAuth::new("k"));
@@ -1973,6 +1983,12 @@ mod tests {
             (Method::GET, format!("/ui/torrents/{mkv_hash}/watch?file=0")),
             (Method::GET, format!("/ui/torrents/{mp4_hash}/watch?file=0")),
             (Method::GET, format!("/ui/torrents/{mkv_hash}/files")),
+            (Method::GET, format!("/ui/torrents/{show}")),
+            (Method::GET, format!("/ui/torrents/{show}/files")),
+            (
+                Method::GET,
+                format!("/ui/torrents/{show}/watch?file=0&all=1"),
+            ),
             (Method::GET, format!("/ui/torrents/{mkv_hash}/edit")),
             (Method::GET, format!("/ui/torrents/{mkv_hash}/remove")),
             (Method::GET, format!("/ui/torrents/{mkv_hash}/magnet")),
@@ -2514,6 +2530,101 @@ mod tests {
         assert_eq!(
             get(format!("/ui/torrents/{}", "0".repeat(40))).await.0,
             StatusCode::NOT_FOUND
+        );
+        engine.shutdown().await;
+    }
+
+    /// Two episodes the browser plays: Play all on the torrent's page and in
+    /// the file list starts with the next one to watch, and each player page
+    /// links the episode after it, the last none.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn play_all_plays_the_episodes_in_order() {
+        use tower::ServiceExt;
+        let store: Arc<dyn MetaStore> = Arc::new(seedpipe_engine::MemStore::default());
+        let engine =
+            Engine::start_with_store(seedpipe_engine::EngineConfig::default(), store).await;
+        // E10.mp4, E2.mp4 and a subtitle, 1 MiB each: E2 (file 1) plays first.
+        let mut torrent = b"d4:infod5:filesld6:lengthi1048576e4:pathl7:E10.mp4eed6:lengthi1048576e4:pathl6:E2.mp4eed6:lengthi1048576e4:pathl6:E2.srteee4:name4:show12:piece lengthi262144e6:pieces240:".to_vec();
+        torrent.extend_from_slice(&[9; 240]);
+        torrent.extend_from_slice(b"ee");
+        // Through the store, so a resume mark can be kept.
+        let (torrent, _) = engine
+            .add_link_with_details(
+                &seedpipe_engine::Link::Torrent(torrent),
+                seedpipe_engine::AddOptions::default(),
+                seedpipe_engine::TorrentDetails::default(),
+            )
+            .await
+            .expect("added");
+        let hash = torrent.info_hash().as_string();
+        let auth: Arc<dyn Authenticator> = Arc::new(crate::TokenAuth::new("k"));
+        let app = with_web_ui(Router::new(), engine.clone(), auth, WebUiOptions::default())
+            .await
+            .unwrap_or_default()
+            .layer(Extension(LoopbackPeer(true)));
+        let get = |uri: String| {
+            let app = app.clone();
+            async move {
+                let request = axum::http::Request::builder()
+                    .uri(uri)
+                    .header(header::HOST, "127.0.0.1:7373")
+                    .body(axum::body::Body::empty())
+                    .unwrap_or_default();
+                let response = match app.oneshot(request).await {
+                    Ok(response) => response,
+                    Err(never) => match never {},
+                };
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+                    .await
+                    .unwrap_or_default();
+                (status, String::from_utf8_lossy(&body).into_owned())
+            }
+        };
+        let play_all =
+            |file: u32| format!(r#"href="/ui/torrents/{hash}/watch?file={file}&amp;all=1">"#);
+        let (_, page) = get(format!("/ui/torrents/{hash}")).await;
+        assert!(
+            page.contains(&play_all(1)) && page.contains("Play all</a>"),
+            "{page}"
+        );
+        let (_, list) = get(format!("/ui/torrents/{hash}/files")).await;
+        assert!(list.contains(&play_all(1)), "{list}");
+        // E2 watched: Play all starts with E10.
+        engine
+            .set_resume_time(torrent.info_hash(), 1, 990_000, Some(1_000_000))
+            .await
+            .expect("marked");
+        let (_, page) = get(format!("/ui/torrents/{hash}")).await;
+        assert!(page.contains(&play_all(0)), "{page}");
+
+        let (status, player) = get(format!("/ui/torrents/{hash}/watch?file=1&all=1")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            player.contains(&format!(
+                r#" data-next="/ui/torrents/{hash}/watch?file=0&amp;all=1">"#
+            )) && player.contains(&format!(
+                r#"<p>Next: <a class="underline" href="/ui/torrents/{hash}/watch?file=0&amp;all=1" translate="no">E10.mp4</a></p>"#
+            )),
+            "{player}"
+        );
+        // Watched, so it starts over rather than at the end; and it plays on
+        // arrival.
+        assert!(player.contains(r#"data-start-ms="0""#), "{player}");
+        assert!(player.contains(" data-play-all "), "{player}");
+        let (status, last) = get(format!("/ui/torrents/{hash}/watch?file=0&all=1")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            last.contains(" data-play-all>")
+                && !last.contains("data-next=")
+                && !last.contains("Next:"),
+            "{last}"
+        );
+        // Without all=1, one file only.
+        let (_, single) = get(format!("/ui/torrents/{hash}/watch?file=1")).await;
+        assert!(
+            !single.contains("data-next=") && !single.contains("data-play-all"),
+            "{single}"
         );
         engine.shutdown().await;
     }

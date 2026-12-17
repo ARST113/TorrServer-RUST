@@ -625,6 +625,7 @@ pub(super) fn files(
     let hash = entry.info_hash().as_string();
     let all = entry.files();
     let mut subtitles = crate::subtitles_of(&all);
+    let play_all = play_all(&hash, &all, record, hls);
     // Media files first, in episode order; the rest (.nfo, covers, subtitles)
     // after them under their own heading.
     let mut listed: Vec<(usize, seedpipe_engine::StoredFile, String, bool)> = all
@@ -641,7 +642,12 @@ pub(super) fn files(
     let mut heading = listed.first().is_some_and(|first| first.3);
     const LIST_OPEN: &str =
         r#"<ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">"#;
-    let mut html = format!(r#"<div data-ih="{hash}">{LIST_OPEN}"#);
+    let play_all = if play_all.is_empty() {
+        play_all
+    } else {
+        format!(r#"<p class="mb-3">{play_all}</p>"#)
+    };
+    let mut html = format!(r#"<div data-ih="{hash}">{play_all}{LIST_OPEN}"#);
     for (index, file, path, media) in listed {
         if heading && !media {
             heading = false;
@@ -750,6 +756,69 @@ pub(super) fn debug_unavailable(show_logout: bool, reason: &str) -> String {
 
 pub(super) fn can_watch_in_browser(name: &str, hls: bool) -> bool {
     browser_playable(name) || (hls && hls_candidate(name))
+}
+
+/// What "Play all" plays, in the order the file lists show it: the media
+/// files the browser plays, in episode order, as `(index, path)`.
+pub(super) fn watch_queue(files: &[seedpipe_engine::StoredFile], hls: bool) -> Vec<(u32, String)> {
+    crate::media_files_of(files)
+        .into_iter()
+        .filter(|(_, path)| can_watch_in_browser(path, hls))
+        .map(|(index, path)| (index.0, path))
+        .collect()
+}
+
+/// The file "Play all" moves on to after `file`, if any: `(index, path)`.
+pub(super) fn next_in_queue(
+    files: &[seedpipe_engine::StoredFile],
+    hls: bool,
+    file: u32,
+) -> Option<(u32, String)> {
+    let mut queue = watch_queue(files, hls);
+    let at = queue.iter().position(|(index, _)| *index == file)?;
+    (at + 1 < queue.len()).then(|| queue.swap_remove(at + 1))
+}
+
+/// "Play all", where the browser plays two files or more, starting where the
+/// TV app's main button does: the file stopped part-way most recently, else
+/// the one after the last file watched or finished in episode order (not the
+/// latest by time, so a rewatch of an early episode does not pull it back),
+/// else (the last one watched too) the first.
+fn play_all(
+    hash: &str,
+    files: &[seedpipe_engine::StoredFile],
+    record: Option<&seedpipe_engine::TorrentRecord>,
+    hls: bool,
+) -> String {
+    let queue: Vec<u32> = watch_queue(files, hls)
+        .into_iter()
+        .map(|(index, _)| index)
+        .collect();
+    if queue.len() < 2 {
+        return String::new();
+    }
+    let len = |index: u32| files.get(index as usize).map_or(0, |file| file.len);
+    let mark = |index: u32| record.and_then(|r| r.resume_of(index));
+    let stopped = queue
+        .iter()
+        .filter_map(|&i| mark(i).filter(|m| m.in_progress(len(i))).map(|m| (m.at, i)))
+        .max();
+    let finished = || {
+        let done = |i: u32| {
+            record.is_some_and(|r| r.watched_at(i).is_some())
+                || mark(i).is_some_and(|m| m.is_finished(len(i)))
+        };
+        let last = queue.iter().rposition(|&i| done(i))?;
+        queue.get(last + 1).copied()
+    };
+    let start = stopped
+        .map(|(_, i)| i)
+        .or_else(finished)
+        .unwrap_or(queue[0]);
+    format!(
+        r#"<a class="btn btn-sm btn-primary" href="/ui/torrents/{hash}/watch?file={start}&amp;all=1">{}Play all</a>"#,
+        icons::glyph("play", 20)
+    )
 }
 
 pub(super) fn hls_candidate(name: &str) -> bool {
@@ -882,6 +951,7 @@ pub(super) fn detail(show_logout: bool, page: &Detail) -> String {
         .unwrap_or_default();
 
     let all = entry.files();
+    let play_all = play_all(&hash, &all, page.record, page.hls);
     let mut subtitles = crate::subtitles_of(&all);
     let mut listed: Vec<(usize, &seedpipe_engine::StoredFile, String, bool)> = all
         .iter()
@@ -960,7 +1030,7 @@ pub(super) fn detail(show_logout: bool, page: &Detail) -> String {
         <dt>Added</dt><dd>{added}</dd>
         <dt>Info hash</dt><dd><code class="break-all">{hash}</code></dd>
       </dl>
-      <p class="flex flex-wrap gap-2">{playlist}{description}<a class="btn btn-sm" href="/ui/torrents/{hash}/debug">Debug report</a></p>
+      <p class="flex flex-wrap gap-2">{play_all}{playlist}{description}<a class="btn btn-sm" href="/ui/torrents/{hash}/debug">Debug report</a></p>
     </div>
   </section>
   <section class="flex flex-col gap-3" aria-labelledby="files-heading">
@@ -1008,6 +1078,10 @@ pub(super) struct Watch<'a> {
     pub tracks: &'a [(String, Option<&'static str>, String)],
     /// Where to start (a resume mark), in milliseconds.
     pub start_ms: Option<u64>,
+    /// Under "Play all": it starts playing on arrival.
+    pub play_all: bool,
+    /// Under "Play all", the file that plays after this one: `(index, path)`.
+    pub next: Option<(u32, String)>,
 }
 
 /// The in-browser player (WEB-1): an HTML5 `<video>` (or `<audio>`) of the
@@ -1071,9 +1145,24 @@ pub(super) fn watch(show_logout: bool, page: &Watch) -> String {
     } else {
         String::new()
     };
+    let (next_attr, next_link) = page
+        .next
+        .as_ref()
+        .map(|(file, path)| {
+            let url = format!("/ui/torrents/{hash}/watch?file={file}&amp;all=1");
+            (
+                format!(r#" data-next="{url}""#),
+                format!(
+                    r#"<p>Next: <a class="underline" href="{url}" translate="no">{}</a></p>"#,
+                    escape(path)
+                ),
+            )
+        })
+        .unwrap_or_default();
+    let play_all = if page.play_all { " data-play-all" } else { "" };
     let body = format!(
         r#"<main id="main" class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-5 sm:px-6 sm:py-8"
-  data-movie-player data-player-route="{player_route}" data-file="{}" data-start-ms="{start}" data-container="{container}"{source}>
+  data-movie-player data-player-route="{player_route}" data-file="{}" data-start-ms="{start}" data-container="{container}"{source}{play_all}{next_attr}>
   <p><a class="underline" href="/ui/torrents/{hash}" translate="no">{}</a></p>
   <h1 class="text-xl font-semibold wrap-anywhere" translate="no">{}</h1>
   <section class="movie-player" data-stage tabindex="0" aria-label="Media player">
@@ -1082,7 +1171,7 @@ pub(super) fn watch(show_logout: bool, page: &Watch) -> String {
     <p class="movie-loading" role="status" data-player-status></p>
   </section>
   {}
-  <p><a class="underline" href="{}">Open the original stream in an app</a></p>
+  {next_link}<p><a class="underline" href="{}">Open the original stream in an app</a></p>
   {hls_script}<script defer src="{}"></script>
 </main>"#,
         page.file,
@@ -2711,6 +2800,81 @@ mod tests {
         // The heading separates only media from the rest.
         assert!(!files_of(&["b.mkv", "a.mkv"]).contains("Other files"));
         assert!(!files_of(&["b.txt", "a.nfo"]).contains("Other files"));
+    }
+
+    /// Play all shows for two files the browser plays, and starts where the
+    /// TV app's main button does.
+    #[test]
+    fn play_all_starts_where_the_viewer_left_off() {
+        let id = Id20::new([0x06; 20]);
+        let hash = id.as_string();
+        let names = ["E10.mp4", "notes.txt", "E2.mp4", "E1.mp4", "extra.mkv"];
+        let Entry::Stored(mut record) = stored(id, &names, Vec::new()) else {
+            unreachable!()
+        };
+        let start = |record: &seedpipe_engine::TorrentRecord| {
+            let html = play_all(&hash, &record.files, Some(record), false);
+            let at = html
+                .find("watch?file=")
+                .unwrap_or_else(|| panic!("no Play all: {html}"));
+            assert!(html.contains("&amp;all=1\">"), "{html}");
+            html[at + 11..]
+                .split('&')
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        // Nothing watched: the first episode (E1, file 3). MKV only with HLS.
+        assert_eq!(start(&record), "3");
+        let html = files(
+            &Entry::Stored(record.clone()),
+            None,
+            &no_subtitles,
+            None,
+            false,
+        );
+        assert!(html.contains(">Play all</a></p>"), "{html}");
+        let mark = |file, position_ms, at| seedpipe_engine::Resume {
+            file,
+            offset: 0,
+            at,
+            position_ms: Some(position_ms),
+            duration_ms: Some(1_000_000),
+            container_duration_ms: None,
+        };
+        // E1 finished: E2 next.
+        record.resume = vec![mark(3, 990_000, 10)];
+        assert_eq!(start(&record), "2");
+        // E2 watched later (no mark left): E10 next.
+        record.watched = vec![seedpipe_engine::Watched { file: 2, at: 20 }];
+        assert_eq!(start(&record), "0");
+        // A file stopped part-way wins: the latest one.
+        record
+            .resume
+            .extend([mark(2, 300_000, 30), mark(0, 100_000, 25)]);
+        assert_eq!(start(&record), "2");
+        // The last episode watched: from the first again.
+        record.resume.clear();
+        record.watched = vec![seedpipe_engine::Watched { file: 0, at: 40 }];
+        assert_eq!(start(&record), "3");
+        // E1 and E2 watched, E1 again since: on with E10, in episode order.
+        record.watched = vec![seedpipe_engine::Watched { file: 2, at: 20 }];
+        record.resume = vec![mark(3, 990_000, 50)];
+        assert_eq!(start(&record), "0");
+        // The queue follows the lists; the last file has no next.
+        assert_eq!(
+            next_in_queue(&record.files, false, 2),
+            Some((0, "E10.mp4".to_owned()))
+        );
+        assert_eq!(next_in_queue(&record.files, false, 0), None);
+        assert_eq!(
+            next_in_queue(&record.files, true, 0),
+            Some((4, "extra.mkv".to_owned()))
+        );
+        // One file the browser plays: no Play all.
+        let one = stored(id, &["a.mp4", "b.mkv", "a.txt"], Vec::new());
+        assert!(play_all(&hash, &one.files(), None, false).is_empty());
+        assert!(!files(&one, None, &no_subtitles, None, false).contains("Play all"));
     }
 
     #[test]

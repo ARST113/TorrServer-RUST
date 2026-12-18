@@ -33,6 +33,10 @@ fn config() -> EngineConfig {
         listen: None,
         // Nothing streams here: stay awake (connected) for the whole test.
         sleep_after: Duration::from_secs(60),
+        // A route change on this machine (an IPv6 privacy address rotating, a
+        // CI runner's network settling) drops every peer, and the redial starts
+        // the 10 s that make a peer known over again.
+        watch_network: false,
         ..EngineConfig::default()
     }
 }
@@ -79,6 +83,34 @@ async fn wait_for_a_peer(
     .await
 }
 
+/// Waits until the connection the engine reported has been held for `held`;
+/// panics if it dropped or the peer was dialled again meanwhile. (The first dial
+/// may be two accepts, an encrypted attempt then plaintext, both before the
+/// peer counts as connected.)
+async fn hold_the_connection(
+    torrent: &seedpipe_engine::TorrentHandle,
+    log: &Mutex<Vec<Instant>>,
+    held: Duration,
+) {
+    let since = Instant::now();
+    let accepted = log.lock().unwrap().len();
+    while since.elapsed() < held {
+        assert_eq!(
+            log.lock().unwrap().len(),
+            accepted,
+            "the connection was redialled after {:?}",
+            since.elapsed()
+        );
+        assert_ne!(
+            torrent.counters().peers.load(Ordering::Relaxed),
+            0,
+            "the connection dropped after {:?}",
+            since.elapsed()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_peer_that_held_a_connection_is_redialled_after_restart() {
     let fx = Fixture::new(64 * 1024, &[1024 * 1024], 41);
@@ -101,8 +133,9 @@ async fn a_peer_that_held_a_connection_is_redialled_after_restart() {
     wait_for_a_peer(&torrent, Duration::from_secs(10))
         .await
         .expect("the given peer is dialled");
-    // Long enough to count as known (10 s), then a clean stop saves it.
-    tokio::time::sleep(Duration::from_secs(12)).await;
+    // Held long enough to count as known (10 s, with room for the connector to
+    // take in the dial it reported), then a clean stop saves it.
+    hold_the_connection(&torrent, &log, Duration::from_secs(11)).await;
     first.shutdown().await;
     let key = format!("peers/{}", fx.info_hash.as_string());
     let saved = store

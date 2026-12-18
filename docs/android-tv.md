@@ -30,6 +30,10 @@ A file named `seedpipe-tv-X.Y.Z-debug-signed.apk` comes from a pre-release built
 
 The same APK installs on an Android phone or tablet (Android 8.0 or later) in the same way, and Seedpipe appears among the device's apps. It shows the TV screens, scaled to fit, full screen and in landscape; a phone turns either way up but not upright, and a tablet on Android 16 or later also turns upright, as Android lets every app do on large screens. Tap where the TV uses OK, and touch and hold where it holds OK.
 
+### Yandex stations
+
+Yandex stations with a screen (YaOS) do not install apps that ask for permission to install other apps, which the in-app updater needs. Each release therefore also carries `seedpipe-tv-X.Y.Z-yaos.apk`: the same app without that permission. Install it through Я.Диалоги (Yandex Dialogs). **Check for updates** and the daily check then tell of a newer release but download nothing: they name the `seedpipe-tv-X.Y.Z-yaos.apk` to install the same way. Both APKs are signed with the release key, so each `-yaos` release installs over the last, and the plain APK and the `-yaos` one install over each other, keeping the library and settings. A copy signed with another key (your own build or one someone built for you) must be uninstalled once before the first release APK, which deletes its library.
+
 ## First run
 
 Opening the app starts the engine as an Android foreground service. If another app holds port `7373`, it uses the first free port from `7374` to `7380` and keeps it on later starts; the **Phone** screen shows the address in use.
@@ -149,6 +153,8 @@ This is reported to work on TCL TVs with other apps and is not confirmed on ever
 
 The offer's **Update** then downloads and installs as above; nothing is downloaded until you select it. Each check tells GitHub the TV's IP address and Seedpipe's version (see [PRIVACY.md](../PRIVACY.md)). Turn **Check automatically** off to stop the daily check and the notification; **Check for updates** still works when you select it.
 
+The `-yaos` APK for [Yandex stations](#yandex-stations) downloads and installs nothing: its check and notification name the release's `seedpipe-tv-X.Y.Z-yaos.apk` for you to install yourself.
+
 An app signed with another key than the release (a `-debug-signed` pre-release or your own build) cannot take a release update: the check finds it, but the update refuses it after the download, as Android would.
 
 Install a newer APK over the old one by hand the same way as the first time (`adb install -r seedpipe-tv-X.Y.Z.apk` over ADB). The library, settings and resume marks stay. Android accepts an update only when the new APK is signed with the same key as the installed one: a release APK cannot replace a build signed with another key (a `-debug-signed` pre-release or your own build), and the other way round. Android then refuses the install; the only way forward is to uninstall first, which deletes the library.
@@ -165,7 +171,7 @@ android/tv/build.sh
 adb install -r target/android-tv/seedpipe-tv.apk
 ```
 
-The build includes both ARM ABIs by default. Set `SEEDPIPE_TV_ABIS=armeabi-v7a` (or `arm64-v8a`) for a smaller APK with one. The script signs with a local development key kept at `~/.android/seedpipe-tv-debug.keystore`, outside `target/`, so `cargo clean` does not change the signature. Such a build cannot update a release install, nor a release update it (see [Updating and uninstalling](#updating-and-uninstalling)); to sign with your own key, set `SEEDPIPE_TV_KEYSTORE` (and `SEEDPIPE_TV_KEYSTORE_PASS`, `SEEDPIPE_TV_KEY_ALIAS`, `SEEDPIPE_TV_KEY_PASS`). The versionCode comes from the workspace version, so each release installs over the last; see [Releasing](release.md).
+The build includes both ARM ABIs by default. Set `SEEDPIPE_TV_ABIS=armeabi-v7a` (or `arm64-v8a`) for a smaller APK with one. The script signs with a local development key kept at `~/.android/seedpipe-tv-debug.keystore`, outside `target/`, so `cargo clean` does not change the signature. Such a build cannot update a release install, nor a release update it (see [Updating and uninstalling](#updating-and-uninstalling)); to sign with your own key, set `SEEDPIPE_TV_KEYSTORE` (and `SEEDPIPE_TV_KEYSTORE_PASS`, `SEEDPIPE_TV_KEY_ALIAS`, `SEEDPIPE_TV_KEY_PASS`). `android/tv/build.sh --yaos` builds the APK for [Yandex stations](#yandex-stations), `target/android-tv/seedpipe-tv-yaos.apk`, without the permission to install updates. The versionCode comes from the workspace version, so each release installs over the last; see [Releasing](release.md).
 
 ## Standalone binary
 

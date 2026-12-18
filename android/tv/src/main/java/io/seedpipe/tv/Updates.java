@@ -71,6 +71,14 @@ final class Updates {
         return "seedpipe-tv-" + version + ".apk";
     }
 
+    /**
+     * The APK for Yandex stations (android/tv/build.sh --yaos), which leaves out the permission
+     * to install updates: the app names this file for the viewer to install themselves.
+     */
+    static String yaosApkName(String version) {
+        return "seedpipe-tv-" + version + "-yaos.apk";
+    }
+
     /** The lowercase SHA-256 that a SHA256SUMS text gives {@code name}, or null when it lists none. */
     static String sha256For(String sums, String name) {
         if (sums == null || name == null) return null;

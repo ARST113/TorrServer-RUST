@@ -124,6 +124,7 @@ seedpipe — молодой проект: первый релиз вышел в 
 | Windows | `scoop bucket add seedpipe https://github.com/lieranderl/scoop-seedpipe`, затем `scoop install seedpipe` |
 | Docker (amd64, arm64, arm/v7) | `ghcr.io/lieranderl/seedpipe`; см. [Docker](docs/install.ru.md#docker) |
 | Android TV | `seedpipe-tv-X.Y.Z.apk` из [последнего релиза](https://github.com/lieranderl/seedpipe/releases/latest); см. [Android TV](docs/install.ru.md#android-tv) |
+| Станция Яндекса (YaOS) | `seedpipe-tv-X.Y.Z-yaos.apk` из [последнего релиза](https://github.com/lieranderl/seedpipe/releases/latest), установка через Я.Диалоги; см. [Станции Яндекса](docs/android-tv.ru.md#станции-яндекса) |
 | Linux (x86_64, aarch64, armv7, i686, riscv64), FreeBSD, Windows ARM64, командная строка Android | [Архивы релизов](docs/install.ru.md#архивы-релизов): статические файлы с контрольными суммами и аттестациями сборки |
 
 Чтобы воспроизводить MKV в браузере на компьютере, установите `seedpipe-hls` вместо `seedpipe` (команды те же, отличается только имя пакета); см. [Воспроизведение в браузере на компьютере через HLS](docs/install.ru.md#воспроизведение-в-браузере-на-компьютере-через-hls). Чтобы seedpipe работал в фоне, `seedpipe service install -- --web-ui` создаёт пользовательский юнит systemd или агент launchd.

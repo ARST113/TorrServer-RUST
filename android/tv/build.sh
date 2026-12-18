@@ -3,6 +3,12 @@
 # In CI, --unsigned writes seedpipe-tv-unsigned.apk to the output directory.
 # --sign-only consumes that file without running the compiler again.
 #
+# --yaos (with any of the above) builds the variant for Yandex stations (YaOS), which refuse
+# apps that ask for REQUEST_INSTALL_PACKAGES: the same app without that permission, so it tells
+# of new releases but does not install them (Updater.canInstall). Its files are
+# seedpipe-tv-yaos-unsigned.apk and seedpipe-tv-yaos.apk. Signed with the same key, it has the
+# same package and signature as the other APK, so either installs over the other.
+#
 # versionName is the workspace version and versionCode is derived from it
 # (.github/scripts/version.sh), so every release installs over the last one;
 # SEEDPIPE_TV_VERSION_CODE overrides the code. The manifest holds placeholders.
@@ -14,6 +20,16 @@
 # APK is signed with a per-machine debug key, which Android treats as another
 # publisher: such a build cannot update a release-signed install.
 set -euo pipefail
+
+mode='' yaos=''
+for arg in "$@"; do
+  case "$arg" in
+    --yaos) yaos=1 ;;
+    --unsigned|--sign-only) [[ -z "$mode" ]] || { echo "usage: build.sh [--unsigned|--sign-only] [--yaos]" >&2; exit 2; }; mode=$arg ;;
+    *) echo "usage: build.sh [--unsigned|--sign-only] [--yaos]" >&2; exit 2 ;;
+  esac
+done
+apk_name=seedpipe-tv${yaos:+-yaos}
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
@@ -54,8 +70,8 @@ if [[ ! "$version_code" =~ ^[1-9][0-9]{0,9}$ ]] || (( version_code > 2100000000 
 fi
 # Release CI separates compilation from the step that receives credentials.
 # Local builds still compile and sign in one invocation.
-case "${1:-}" in
-  --sign-only) mv "$output/seedpipe-tv-unsigned.apk" "$work/aligned.apk" ;;
+case "$mode" in
+  --sign-only) mv "$output/$apk_name-unsigned.apk" "$work/aligned.apk" ;;
   --unsigned|'')
     # The commit and date the library reports (seedpipe --version, Settings > About). Release CI
     # passes the tagged commit; a local build takes them from git, with -dirty for uncommitted
@@ -88,9 +104,19 @@ case "${1:-}" in
     fi
 
     app="$root/android/tv/src/main"
+    manifest="$app/AndroidManifest.xml"
+    if [[ -n "$yaos" ]]; then
+      # The manifest without its REQUEST_INSTALL_PACKAGES line; the build fails if none is left out.
+      manifest="$work/AndroidManifest.xml"
+      grep -v 'android:name="android.permission.REQUEST_INSTALL_PACKAGES"' "$app/AndroidManifest.xml" > "$manifest"
+      if cmp -s "$app/AndroidManifest.xml" "$manifest" || grep -q 'REQUEST_INSTALL_PACKAGES"' "$manifest"; then
+        echo "--yaos: no <uses-permission> line for REQUEST_INSTALL_PACKAGES to leave out of the manifest" >&2
+        exit 1
+      fi
+    fi
     mkdir -p "$work/gen" "$work/classes" "$work/dex"
     "$tools/aapt2" compile --dir "$app/res" -o "$work/resources.zip"
-    "$tools/aapt2" link -I "$platform" --manifest "$app/AndroidManifest.xml" \
+    "$tools/aapt2" link -I "$platform" --manifest "$manifest" \
       --version-code "$version_code" --version-name "$version_name" --replace-version \
       -A "$work/assets" --java "$work/gen" -o "$work/unsigned.apk" "$work/resources.zip"
     sources=()
@@ -155,12 +181,11 @@ case "${1:-}" in
       (cd "$work" && zip -q -0 unsigned.apk "$library")
     done
     "$tools/zipalign" -P 16 -f 4 "$work/unsigned.apk" "$work/aligned.apk"
-    if [[ "${1:-}" == --unsigned ]]; then
-      mv "$work/aligned.apk" "$output/seedpipe-tv-unsigned.apk"
+    if [[ "$mode" == --unsigned ]]; then
+      mv "$work/aligned.apk" "$output/$apk_name-unsigned.apk"
       exit 0
     fi
     ;;
-  *) echo "usage: build.sh [--unsigned|--sign-only]" >&2; exit 2 ;;
 esac
 # Keep the debug key outside target/: `cargo clean` must not change the
 # signature, or Android refuses updates and the app has to be reinstalled.
@@ -204,5 +229,15 @@ if [[ -n "$deflated" ]]; then
   echo "Compressed native libraries in the APK: $deflated" >&2
   exit 1
 fi
-mv "$work/seedpipe-tv.apk" "$output/seedpipe-tv.apk"
-printf '%s\n' "$output/seedpipe-tv.apk"
+# The installer permission is what tells the two variants apart (Updater.canInstall).
+permissions=$("$tools/aapt2" dump permissions "$work/seedpipe-tv.apk")
+if grep -q "android.permission.REQUEST_INSTALL_PACKAGES" <<< "$permissions"; then can_install=1; else can_install=; fi
+if [[ -n "$yaos" && -n "$can_install" ]]; then
+  echo "$apk_name.apk asks for REQUEST_INSTALL_PACKAGES, which Yandex stations refuse" >&2
+  exit 1
+elif [[ -z "$yaos" && -z "$can_install" ]]; then
+  echo "$apk_name.apk does not ask for REQUEST_INSTALL_PACKAGES: it could not install updates" >&2
+  exit 1
+fi
+mv "$work/seedpipe-tv.apk" "$output/$apk_name.apk"
+printf '%s\n' "$output/$apk_name.apk"

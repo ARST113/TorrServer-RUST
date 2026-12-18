@@ -567,7 +567,7 @@ public final class SeedpipeService extends Service {
         try {
             manager.notify(UPDATE_NOTIFICATION, new Notification.Builder(this, UPDATES_CHANNEL)
                     .setSmallIcon(R.drawable.ic_notification).setContentTitle(I18n.f("Seedpipe %s is available", version))
-                    .setContentText(I18n.t("Select to update.")).setContentIntent(open).setAutoCancel(true)
+                    .setContentText(I18n.t(Updater.canInstall(this) ? "Select to update." : "Select to see how to update.")).setContentIntent(open).setAutoCancel(true)
                     .build());
             prefs.edit().putString(Updater.NOTIFIED, version).apply();
         } catch (SecurityException refused) {

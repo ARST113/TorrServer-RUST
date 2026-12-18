@@ -141,7 +141,7 @@ For Docker Compose, copy [`packaging/docker/compose.yaml`](../packaging/docker/c
 
 ## Android TV
 
-Download `seedpipe-tv-X.Y.Z.apk` from the latest release and sideload it: copy it to the TV and open it with a file manager, or from a computer on the same network with network debugging on, run `adb connect <tv-ip>` and `adb install -r seedpipe-tv-X.Y.Z.apk`. Later releases install from the app itself (**Settings > About > Check for updates**). [Android TV](android-tv.md#install) has the details, the app's settings and how to build the APK yourself.
+Download `seedpipe-tv-X.Y.Z.apk` from the latest release and sideload it: copy it to the TV and open it with a file manager, or from a computer on the same network with network debugging on, run `adb connect <tv-ip>` and `adb install -r seedpipe-tv-X.Y.Z.apk`. Later releases install from the app itself (**Settings > About > Check for updates**). A Yandex station takes `seedpipe-tv-X.Y.Z-yaos.apk` instead, installed through Я.Диалоги, and its updates are installed the same way ([Yandex stations](android-tv.md#yandex-stations)). [Android TV](android-tv.md#install) has the details, the app's settings and how to build the APK yourself.
 
 ## Android command line (Termux, adb)
 
@@ -158,7 +158,7 @@ Prebuilt downloads start with version 0.1.0. Every release on the [Releases page
 | Windows | x86_64, ARM64 | `seedpipe-X.Y.Z-windows-x86_64.zip`, `-windows-arm64.zip`: `seedpipe.exe`, C runtime linked in |
 | FreeBSD | x86_64 | `seedpipe-X.Y.Z-freebsd-x86_64.tar.gz` |
 | Desktop HLS (optional) | macOS universal; Linux x86_64, aarch64; Windows x86_64, ARM64 | `seedpipe-X.Y.Z-NAME-hls.tar.gz` (Windows: `.zip`): `seedpipe` plus `seedpipe-hls-worker`, for [browser playback of MKV](#desktop-browser-playback-with-hls); needs GStreamer |
-| Android TV | arm64-v8a, armeabi-v7a | `seedpipe-tv-X.Y.Z.apk`: the TV app with the engine built in |
+| Android TV | arm64-v8a, armeabi-v7a | `seedpipe-tv-X.Y.Z.apk`: the TV app with the engine built in; `seedpipe-tv-X.Y.Z-yaos.apk`: the same for Yandex stations |
 | Android (command line) | arm64-v8a, armeabi-v7a | `seedpipe-X.Y.Z-android-arm64-v8a.tar.gz`, `-android-armeabi-v7a.tar.gz`: a standalone binary for Termux or adb |
 | Docker | amd64, arm64, arm/v7 | `ghcr.io/lieranderl/seedpipe:X.Y.Z`, and `latest` for the newest stable release |
 

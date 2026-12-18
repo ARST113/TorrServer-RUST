@@ -36,6 +36,7 @@ final class UpdatesTest {
 
     static void testTheReleaseApkIsOffered() {
         eq("seedpipe-tv-0.2.0.apk", Updates.apkName("0.2.0"));
+        eq("seedpipe-tv-0.2.0-yaos.apk", Updates.yaosApkName("0.2.0"));
     }
 
     static void testChecksumsAreFoundByExactName() {

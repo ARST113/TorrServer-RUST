@@ -187,6 +187,10 @@ final class UpdateFlow {
     }
 
     private void offer(Updater.Release release) {
+        if (!Updater.canInstall(app)) {
+            tell(release);
+            return;
+        }
         String size = release.apkSize > 0 ? String.format(Locale.ROOT, " (%.0f MiB)", release.apkSize / (1024.0 * 1024.0)) : "";
         AlertDialog ask = new AlertDialog.Builder(app)
                 .setTitle(I18n.f("Seedpipe %s is available", release.version))
@@ -199,6 +203,23 @@ final class UpdateFlow {
         // It may open by itself over whatever the viewer was doing: a stray OK must not start it.
         Button later = ask.getButton(DialogInterface.BUTTON_NEGATIVE);
         if (later != null) later.requestFocus();
+    }
+
+    /**
+     * The offer in the build for Yandex stations, which may not install apps
+     * ({@link Updater#canInstall}): which file to install, and how.
+     */
+    private void tell(Updater.Release release) {
+        AlertDialog told = new AlertDialog.Builder(app)
+                .setTitle(I18n.f("Seedpipe %s is available", release.version))
+                .setMessage(I18n.f("This device has %1$s. Seedpipe for Yandex stations cannot install updates itself:"
+                        + " download %2$s from the Releases page on GitHub and install it through Yandex Dialogs,"
+                        + " as the first time. It installs over this copy; the library and settings stay.",
+                        Updater.installedName(app), Updates.yaosApkName(release.version)))
+                .setPositiveButton(I18n.t("Close"), null)
+                .show();
+        Button ok = told.getButton(DialogInterface.BUTTON_POSITIVE);
+        if (ok != null) ok.requestFocus();
     }
 
     private void download(Updater.Release release) {

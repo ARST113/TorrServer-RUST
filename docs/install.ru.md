@@ -103,7 +103,7 @@ docker run -d --name seedpipe --restart unless-stopped \
 
 ## Android TV
 
-Скачайте `seedpipe-tv-X.Y.Z.apk` из последнего релиза и установите его вручную: скопируйте на телевизор и откройте файловым менеджером либо, включив отладку по сети, выполните на компьютере в той же сети `adb connect <tv-ip>` и `adb install -r seedpipe-tv-X.Y.Z.apk`. Следующие релизы ставятся из самого приложения (**Настройки > О приложении > Проверить обновления**). Подробности, настройки приложения и самостоятельная сборка APK описаны в руководстве [Android TV](android-tv.ru.md#установка).
+Скачайте `seedpipe-tv-X.Y.Z.apk` из последнего релиза и установите его вручную: скопируйте на телевизор и откройте файловым менеджером либо, включив отладку по сети, выполните на компьютере в той же сети `adb connect <tv-ip>` и `adb install -r seedpipe-tv-X.Y.Z.apk`. Следующие релизы ставятся из самого приложения (**Настройки > О приложении > Проверить обновления**). На Станцию Яндекса ставится `seedpipe-tv-X.Y.Z-yaos.apk` через Я.Диалоги, и обновления к ней ставятся так же ([Станции Яндекса](android-tv.ru.md#станции-яндекса)). Подробности, настройки приложения и самостоятельная сборка APK описаны в руководстве [Android TV](android-tv.ru.md#установка).
 
 ## Командная строка Android (Termux, adb)
 
@@ -120,7 +120,7 @@ docker run -d --name seedpipe --restart unless-stopped \
 | Windows | x86_64, ARM64 | `seedpipe-X.Y.Z-windows-x86_64.zip`, `-windows-arm64.zip`: `seedpipe.exe` со встроенной библиотекой времени выполнения C |
 | FreeBSD | x86_64 | `seedpipe-X.Y.Z-freebsd-x86_64.tar.gz` |
 | HLS на компьютере (необязательно) | macOS (универсальный); Linux x86_64, aarch64; Windows x86_64, ARM64 | `seedpipe-X.Y.Z-NAME-hls.tar.gz` (Windows: `.zip`): `seedpipe` и `seedpipe-hls-worker` для [воспроизведения MKV в браузере](#воспроизведение-в-браузере-на-компьютере-через-hls); нужен GStreamer |
-| Android TV | arm64-v8a, armeabi-v7a | `seedpipe-tv-X.Y.Z.apk`: приложение для ТВ со встроенным движком |
+| Android TV | arm64-v8a, armeabi-v7a | `seedpipe-tv-X.Y.Z.apk`: приложение для ТВ со встроенным движком; `seedpipe-tv-X.Y.Z-yaos.apk`: то же для Станций Яндекса |
 | Android (командная строка) | arm64-v8a, armeabi-v7a | `seedpipe-X.Y.Z-android-arm64-v8a.tar.gz`, `-android-armeabi-v7a.tar.gz`: отдельный исполняемый файл для Termux или adb |
 | Docker | amd64, arm64, arm/v7 | `ghcr.io/lieranderl/seedpipe:X.Y.Z` и `latest` для самого нового стабильного релиза |
 

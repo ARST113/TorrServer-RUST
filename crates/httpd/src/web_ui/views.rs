@@ -420,7 +420,7 @@ pub(super) fn update_notice(release: Option<&crate::update::Release>) -> String 
     format!(
         r#"<div id="update-notice" role="status" class="alert alert-info alert-soft hidden" data-version="{version}" data-class:hidden="localStorage.getItem('{UPDATE_DISMISSED}') === el.dataset.version">
   <div><p><span>seedpipe <span class="font-mono" translate="no">{version}</span> is out.</span> <a class="link" href="{url}" target="_blank" rel="noopener noreferrer">What's new</a></p>
-  <p class="text-sm">Update it the way you installed it; the TV app updates itself from Settings &gt; About.</p></div>
+  <p class="text-sm">Update it the way you installed it; on the TV, Settings &gt; About &gt; Check for updates installs it or names the file to install.</p></div>
   <button class="btn btn-sm btn-ghost" type="button" data-on:click="const notice = el.closest('[data-version]'); localStorage.setItem('{UPDATE_DISMISSED}', notice.dataset.version); notice.remove()">Dismiss</button>
 </div>"#,
         url = escape(&release.url),

@@ -14,6 +14,15 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Added
+
+- Each release carries `seedpipe-tv-X.Y.Z-yaos.apk` for Yandex stations
+  (YaOS), which refuse apps that may install other apps: the TV app without
+  that permission, installed through Я.Диалоги. Its **Check for updates** and
+  daily check tell of a newer release and name the `-yaos` APK to install
+  instead of downloading it. It is signed with the release key, so it installs
+  over earlier `-yaos` releases and over the plain APK, and the other way round.
+
 ## [1.3.0] - 2026-12-18
 
 ### Added

@@ -24,7 +24,8 @@
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
     <!-- Settings > About > Check for updates: hands a downloaded, checked release APK to the
          package installer (Updater). Android still asks the viewer to allow it once, and to
-         confirm every install. -->
+         confirm every install. The Yandex station build (build.sh, yaos option) leaves this line out (Yandex stations refuse apps
+         that ask for it); that APK tells of updates and does not install them. Keep it one line. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- The notification of a newer release the engine's daily check found (SeedpipeService).
          Android 13+ asks the viewer once, only when there is first a release to tell of. -->

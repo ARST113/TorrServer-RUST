@@ -610,6 +610,8 @@ final class I18n {
         "Check for updates", "Проверить обновления",
         "Looks for a newer Seedpipe on GitHub and installs it once you confirm.",
         "Ищет более новую версию Seedpipe на GitHub и устанавливает её после вашего подтверждения.",
+        "Looks for a newer Seedpipe on GitHub and names the file to install.",
+        "Ищет более новую версию Seedpipe на GitHub и называет файл, который нужно установить.",
         "%s available", "Доступна %s",
         "Check automatically", "Проверять автоматически",
         "Once a day, ask GitHub for a newer Seedpipe and offer it here and in the phone console. On by default.",
@@ -619,6 +621,13 @@ final class I18n {
         "Seedpipe %s is available", "Доступна версия Seedpipe %s",
         "Updates", "Обновления",
         "Select to update.", "Выберите, чтобы обновить.",
+        "Select to see how to update.", "Выберите, чтобы узнать, как обновить.",
+        "This device has %1$s. Seedpipe for Yandex stations cannot install updates itself:"
+                + " download %2$s from the Releases page on GitHub and install it through Yandex Dialogs,"
+                + " as the first time. It installs over this copy; the library and settings stay.",
+        "На устройстве установлена %1$s. Seedpipe для Станций Яндекса не может сам устанавливать обновления:"
+                + " скачайте %2$s со страницы релизов на GitHub и установите его через Я.Диалоги,"
+                + " как в первый раз. Он встанет поверх этой копии; библиотека и настройки сохранятся.",
         "This TV has %1$s. Update downloads the new version from GitHub%2$s, checks it,"
                 + " and Android asks you to confirm the install. Seedpipe closes while it installs, so playback"
                 + " stops for a moment; the library and settings stay.",

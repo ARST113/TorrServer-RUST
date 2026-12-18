@@ -192,7 +192,9 @@ final class SettingsScreen {
                 LibraryActivity.margins(-1, app.dp(76), 0, 0, 0, 0));
         String available = app.updates.available();
         View check = actionRow(I18n.t("Check for updates"),
-                I18n.t("Looks for a newer Seedpipe on GitHub and installs it once you confirm."),
+                Updater.canInstall(app)
+                        ? I18n.t("Looks for a newer Seedpipe on GitHub and installs it once you confirm.")
+                        : I18n.t("Looks for a newer Seedpipe on GitHub and names the file to install."),
                 available == null ? "" : I18n.f("%s available", available), app.updates::checkNow);
         page.addView(check, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         View autoCheck = actionRow(I18n.t("Check automatically"),

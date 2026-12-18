@@ -604,10 +604,15 @@ jobs:
           name: third-party-licenses
       - name: Run TV JVM tests
         run: bash android/tv/test.sh
-      - name: Build the aligned APK without signing credentials
+      # The second APK is for Yandex stations, without REQUEST_INSTALL_PACKAGES
+      # (build.sh --yaos); the Rust libraries are built once and reused.
+      - name: Build the aligned APKs without signing credentials
         shell: bash
-        run: android/tv/build.sh --unsigned
-      - name: Sign and check the APK
+        run: |
+          set -euo pipefail
+          android/tv/build.sh --unsigned
+          android/tv/build.sh --unsigned --yaos
+      - name: Sign and check the APKs
         env:
           TV_KEYSTORE_BASE64: ${{ secrets.TV_KEYSTORE_BASE64 }}
           SEEDPIPE_TV_KEYSTORE_PASS: ${{ secrets.TV_KEYSTORE_PASSWORD }}
@@ -633,57 +638,66 @@ jobs:
             export SEEDPIPE_TV_KEYSTORE="$RUNNER_TEMP/release.keystore"
             trap 'rm -f "$SEEDPIPE_TV_KEYSTORE"' EXIT
             base64 --decode > "$SEEDPIPE_TV_KEYSTORE" <<< "$TV_KEYSTORE_BASE64"
-            name="seedpipe-tv-$VERSION.apk"
+            signed=
           else
-            echo "::warning::TV_KEYSTORE_BASE64 is not set: the APK is signed with a throwaway debug key, so it cannot update an install of a release-signed APK (and the next release cannot update it)"
-            name="seedpipe-tv-$VERSION-debug-signed.apk"
+            echo "::warning::TV_KEYSTORE_BASE64 is not set: the APKs are signed with a throwaway debug key, so they cannot update an install of a release-signed APK (and the next release cannot update them)"
+            signed=-debug-signed
           fi
+          # Both with the same key, so either installs over the other and over
+          # its own earlier releases.
           apk=$(android/tv/build.sh --sign-only | tail -n 1)
+          yaos_apk=$(android/tv/build.sh --sign-only --yaos | tail -n 1)
           if [[ -n "${SEEDPIPE_TV_KEYSTORE:-}" ]]; then
             rm -f "$SEEDPIPE_TV_KEYSTORE"
           fi
-          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
-          if [[ -n "$TV_KEYSTORE_BASE64" && -n "$TV_CERT_SHA256" ]]; then
-            # Accepts the bare digest, with colons, or keytool's whole "SHA256: ..." line.
-            want=$(tr '[:upper:]' '[:lower:]' <<< "$TV_CERT_SHA256")
-            want=$(tr -cd '0-9a-f' <<< "${want##*sha256:}")
-            if (( ${#want} != 64 )); then
-              echo "::error::TV_RELEASE_CERT_SHA256 is not a SHA-256 digest (64 hex digits, colons allowed)"
+          mkdir -p dist
+          check_apk() {
+            local apk=$1 name=$2 badging apk_entries asset want got
+            echo "== $name"
+            "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
+            if [[ -n "$TV_KEYSTORE_BASE64" && -n "$TV_CERT_SHA256" ]]; then
+              # Accepts the bare digest, with colons, or keytool's whole "SHA256: ..." line.
+              want=$(tr '[:upper:]' '[:lower:]' <<< "$TV_CERT_SHA256")
+              want=$(tr -cd '0-9a-f' <<< "${want##*sha256:}")
+              if (( ${#want} != 64 )); then
+                echo "::error::TV_RELEASE_CERT_SHA256 is not a SHA-256 digest (64 hex digits, colons allowed)"
+                exit 1
+              fi
+              # apksigner names signers "Signer #1" or, from build-tools 37,
+              # "V3.0 Signer:"; every signer certificate must be the release one.
+              got=$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer:) certificate SHA-256 digest: //p' \
+                "$RUNNER_TEMP/certs.txt" | sort -u)
+              if [[ -z "$got" ]]; then
+                echo "::error::apksigner printed no signer certificate digest"
+                exit 1
+              fi
+              if [[ "$got" != "$want" ]]; then
+                echo "::error::$name is signed by certificate $got, not the release certificate $want"
+                exit 1
+              fi
+            fi
+            badging=$("$tools/aapt2" dump badging "$apk" | head -n 1)
+            echo "$badging"
+            if [[ "$badging" != *"versionCode='$VERSION_CODE' versionName='$VERSION'"* ]]; then
+              echo "::error::$name does not carry versionCode $VERSION_CODE and versionName $VERSION"
               exit 1
             fi
-            # apksigner names signers "Signer #1" or, from build-tools 37,
-            # "V3.0 Signer:"; every signer certificate must be the release one.
-            got=$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer:) certificate SHA-256 digest: //p' \
-              "$RUNNER_TEMP/certs.txt" | sort -u)
-            if [[ -z "$got" ]]; then
-              echo "::error::apksigner printed no signer certificate digest"
-              exit 1
-            fi
-            if [[ "$got" != "$want" ]]; then
-              echo "::error::the APK is signed by certificate $got, not the release certificate $want"
-              exit 1
-            fi
-          fi
-          badging=$("$tools/aapt2" dump badging "$apk" | head -n 1)
-          echo "$badging"
-          if [[ "$badging" != *"versionCode='$VERSION_CODE' versionName='$VERSION'"* ]]; then
-            echo "::error::the APK does not carry versionCode $VERSION_CODE and versionName $VERSION"
-            exit 1
-          fi
-          # Settings > About > Open-source licenses reads these; build.sh
-          # packs the third-party file only when it is there.
-          apk_entries=$(unzip -Z1 "$apk")
-          for asset in LICENSE NOTICE THIRD-PARTY-LICENSES.txt; do
-            if ! grep -qxF "assets/$asset" <<< "$apk_entries"; then
-              echo "::error::the APK does not carry assets/$asset"
-              exit 1
-            fi
-          done
+            # Settings > About > Open-source licenses reads these; build.sh
+            # packs the third-party file only when it is there.
+            apk_entries=$(unzip -Z1 "$apk")
+            for asset in LICENSE NOTICE THIRD-PARTY-LICENSES.txt; do
+              if ! grep -qxF "assets/$asset" <<< "$apk_entries"; then
+                echo "::error::$name does not carry assets/$asset"
+                exit 1
+              fi
+            done
+            cp "$apk" "dist/$name"
+          }
+          check_apk "$apk" "seedpipe-tv-$VERSION$signed.apk"
+          check_apk "$yaos_apk" "seedpipe-tv-$VERSION-yaos$signed.apk"
           for target in aarch64-linux-android armv7-linux-androideabi; do
             bash .github/scripts/size-gate.sh --require "libseedpipe.so/$target" "target/$target/release/libseedpipe.so"
           done
-          mkdir -p dist
-          cp "$apk" "dist/$name"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tv-apk

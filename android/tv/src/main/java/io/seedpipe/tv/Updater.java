@@ -62,7 +62,33 @@ final class Updater {
     /** Leave this much free space besides the APK (and the install's copy of it). */
     private static final long SPARE_BYTES = 32L * 1024 * 1024;
 
+    /** {@link #canInstall}, read once: the permissions an install asks for change only with an update. */
+    private static volatile Boolean canInstall;
+
     private Updater() {}
+
+    /**
+     * Whether this APK may hand updates to the package installer: false for the build for Yandex
+     * stations (android/tv/build.sh --yaos), which leaves REQUEST_INSTALL_PACKAGES out, since YaOS
+     * refuses apps that ask for it. That build tells of a newer release and names its APK
+     * ({@link Updates#yaosApkName}) instead of downloading it.
+     */
+    static boolean canInstall(Context context) {
+        Boolean known = canInstall;
+        if (known == null) {
+            boolean asks = false;
+            try {
+                String[] requested = context.getPackageManager()
+                        .getPackageInfo(context.getPackageName(), PackageManager.GET_PERMISSIONS).requestedPermissions;
+                asks = requested != null && Arrays.asList(requested).contains(android.Manifest.permission.REQUEST_INSTALL_PACKAGES);
+            } catch (PackageManager.NameNotFoundException impossible) {
+                // Unknown: offer the download; the installer then answers for itself.
+                asks = true;
+            }
+            canInstall = known = asks;
+        }
+        return known;
+    }
 
     /** A published release: its version, and the release files the update needs (null when missing). */
     static final class Release {

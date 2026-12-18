@@ -122,19 +122,27 @@ jobs:
       # 16 KB LOAD alignment, then signs, runs `apksigner verify` and checks that
       # every .so is stored uncompressed and 16 KB aligned in the APK.
       # Exercise the same unsigned handoff as releases with a debug key.
-      - name: Build the aligned APK
+      # Releases also build the APK for Yandex stations (--yaos), without the
+      # permission to install updates; build.sh checks which has it.
+      - name: Build the aligned APKs
         shell: bash
-        run: android/tv/build.sh --unsigned
-      - name: Sign and verify the APK
+        run: |
+          set -euo pipefail
+          android/tv/build.sh --unsigned
+          android/tv/build.sh --unsigned --yaos
+      - name: Sign and verify the APKs
         shell: bash
         run: |
           set -euo pipefail
           apk=$(android/tv/build.sh --sign-only | tail -n 1)
+          yaos_apk=$(android/tv/build.sh --sign-only --yaos | tail -n 1)
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose "$yaos_apk"
           {
             echo '| File | Bytes |'
             echo '| --- | ---: |'
             echo "| seedpipe-tv.apk | $(stat -c %s "$apk") |"
+            echo "| seedpipe-tv-yaos.apk | $(stat -c %s "$yaos_apk") |"
             for so in target/*/release/libseedpipe.so; do
               echo "| $so | $(stat -c %s "$so") |"
             done

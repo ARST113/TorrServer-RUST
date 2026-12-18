@@ -443,8 +443,8 @@ pub(super) const UI: &[(&str, &str)] = &[
     ("is out.", "вышел."),
     ("What's new", "Что нового"),
     (
-        "Update it the way you installed it; the TV app updates itself from Settings &gt; About.",
-        "Обновите его тем же способом, каким устанавливали; приложение для TV обновляется само в разделе «Настройки &gt; О приложении».",
+        "Update it the way you installed it; on the TV, Settings &gt; About &gt; Check for updates installs it or names the file to install.",
+        "Обновите его тем же способом, каким устанавливали; на телевизоре «Настройки &gt; О приложении &gt; Проверить обновления» установит его или назовёт файл для установки.",
     ),
     ("Dismiss", "Скрыть"),
     ("Drop a", "Перетащите файл"),

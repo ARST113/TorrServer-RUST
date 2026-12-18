@@ -489,6 +489,55 @@ pub(super) async fn save_edit(
     }
 }
 
+/// What Keep says once done, in the console and (in its own words table) the TV app.
+pub(super) const KEPT: &str = "Kept in the library.";
+
+/// `POST /ui/torrents/{ih}/keep`: keep a temporary torrent (added from Lampa
+/// with "Keep torrents in Seedpipe" off). As `POST /api/v1/torrents` without
+/// `temporary`, which is what the TV app sends: its magnet link added again,
+/// which keeps it. From the library's menu (a Datastar request) it says so in
+/// the page's message; from the torrent's page (a form) it goes back there.
+pub(super) async fn keep(
+    State(ui): State<Ui>,
+    Path(ih): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let datastar = headers.contains_key("datastar-request");
+    let result = match api::get_entry(&ui.engine, &ih) {
+        Ok(entry) => match seedpipe_engine::Link::parse(&api::magnet_uri(&entry)) {
+            Ok(link) => api::resolve(
+                &ui.engine,
+                link,
+                TorrentDetails::default(),
+                api::ADD_WAIT,
+                api::Keeping::Keep,
+            )
+            .await
+            .map(|(torrent, _)| torrent.info_hash()),
+            Err(_) => Err(api::NOT_FOUND),
+        },
+        Err(problem) => Err(problem),
+    };
+    match (result, datastar) {
+        (Ok(_), true) => patches(views::message(KEPT, false), None),
+        (Ok(hash), false) => {
+            axum::response::Redirect::to(&format!("/ui/torrents/{}", hash.as_string()))
+                .into_response()
+        }
+        (Err(problem), true) => toast_error(problem.detail()),
+        (Err(problem), false) => (
+            problem.status(),
+            [(header::CACHE_CONTROL, "no-store")],
+            axum::response::Html(views::notice(
+                ui.session_key.is_some(),
+                "Could not keep the torrent",
+                problem.detail(),
+            )),
+        )
+            .into_response(),
+    }
+}
+
 pub(super) async fn confirm_remove(State(ui): State<Ui>, Path(ih): Path<String>) -> Response {
     dialog(api::get_entry(&ui.engine, &ih).map(|entry| views::confirm_remove(&entry)))
 }

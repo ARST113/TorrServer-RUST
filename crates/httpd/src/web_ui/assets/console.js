@@ -118,6 +118,9 @@
           return request("get", `${base}/edit`, true);
         case "remove":
           return request("get", `${base}/remove`, true);
+        case "keep":
+          // A temporary torrent's magnet link added again, which keeps it.
+          return request("post", `${base}/keep`, false);
         case "forget":
           return file === null ? null : request("post", `${base}/resume${query}`, false);
         case "dismiss":
@@ -185,6 +188,8 @@
       const description = list.querySelector("[data-menu='description']");
       if (card.dataset.description) description.firstElementChild.href = card.dataset.description;
       else description.remove();
+      // Keep only for a temporary torrent (added from Lampa without keeping).
+      if (!("temporary" in card.dataset)) list.querySelector("[data-menu='keep']").remove();
       list.querySelector("[data-menu='debug'] a").href = `/ui/torrents/${card.id.slice(8)}/debug`;
     },
     true,

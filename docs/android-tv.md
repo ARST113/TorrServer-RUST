@@ -46,6 +46,8 @@ Opening the app starts the engine as an Android foreground service. If another a
 
 A torrent's detail screen has **Edit** for its category and display title; Back or **Cancel** in either editor returns to the Edit list. The poster and original title are set from the web console. Posters are kept on disk as small thumbnails (up to 8 MiB, least recently used first out, in the app's cache, which Android may clear), so they show without the network after a restart; a torrent changing state (Ready, Asleep, Slow) updates its card in place.
 
+A torrent added from [Lampa](lampa.md) with **Keep torrents in Seedpipe** off is temporary: Home's line above the rows and its detail screen say **Temporary · removed when idle**. It is not saved in the library, saves no positions, and is removed 5 minutes after nothing plays from it. **Keep** on its detail screen saves it as an ordinary torrent and the marker goes, as **Keep** does in the web console.
+
 ### Playing
 
 Select a video with the remote and choose an installed player that accepts HTTP video URLs. Pick **Always** to make it the default or **Just once**; **Cancel** or Back drops the buffered video at once instead of holding it until its lease lapses. Change the default later under **Settings > Playback > Video player** (**Ask every time** clears it). Android TV's placeholder package `com.android.tv.frameworkpackagestubs` is not offered as a player.

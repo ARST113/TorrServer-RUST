@@ -1400,6 +1400,12 @@ public final class LibraryActivity extends Activity {
     private CharSequence meta(JSONObject torrent) {
         var text = new SpannableStringBuilder(CATEGORY_NAMES[categoryIndex(torrent.optString("category"))]);
         text.append("  ·  ").append(size(torrent.optLong("size_bytes")));
+        if (temporary(torrent)) {
+            text.append("  ·  ");
+            int start = text.length();
+            text.append(I18n.t(TEMPORARY));
+            text.setSpan(new ForegroundColorSpan(WARNING_SOFT), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         String health = switch (torrent.optString("health")) {
             case "ok" -> I18n.t("Speed OK");
             case "marginal" -> I18n.t("Marginal speed");
@@ -2104,6 +2110,12 @@ public final class LibraryActivity extends Activity {
         heading.setMaxLines(2);
         heading.setEllipsize(TextUtils.TruncateAt.END);
         body.addView(heading, margins(-1, -2, 0, dp(6), 0, 0));
+        String magnet = str(torrent, "magnet_uri");
+        boolean temporary = temporary(torrent);
+        if (temporary) {
+            // As the console says it: not in the library until kept.
+            body.addView(label(I18n.t(TEMPORARY), 17, WARNING_SOFT), margins(-1, -2, 0, dp(6), 0, 0));
+        }
 
         // A long Resume label or longer words can outgrow the column: the buttons then wrap.
         ButtonRows actions = new ButtonRows(this, dp(12), dp(48));
@@ -2133,7 +2145,7 @@ public final class LibraryActivity extends Activity {
             actions.add(play);
             if (videos.size() > 1) actions.add(button(I18n.t("Play all"), SECONDARY, () -> playAll(hash, start, name, resume, videos)));
         }
-        String magnet = str(torrent, "magnet_uri");
+        if (temporary && magnet != null) actions.add(button(I18n.t("Keep"), SECONDARY, () -> keep(hash, magnet)));
         if (magnet != null) {
             actions.add(button(I18n.t("Send magnet to phone"), SECONDARY, () -> showMagnet(name, magnet)));
         }
@@ -2479,6 +2491,22 @@ public final class LibraryActivity extends Activity {
         request(I18n.t("Saving…"), () -> {
             SeedpipeApi client = api();
             client.edit(hash, new JSONObject().put(key, value));
+            return client.torrents();
+        }, list -> {
+            showLibrary(list);
+            JSONObject torrent = byHash.get(hash);
+            if (torrent != null && hash.equals(detailHash) && detailFiles != null && detail.getVisibility() == View.VISIBLE) {
+                renderDetail(torrent, detailFiles);
+                if (detailEdit != null) detailEdit.requestFocus();
+            }
+        });
+    }
+
+    /** Keeps a temporary torrent: an add of its magnet without the temporary flag keeps it. */
+    private void keep(String hash, String magnet) {
+        request(I18n.t("Keeping torrent…"), () -> {
+            SeedpipeApi client = api();
+            client.addLink(magnet);
             return client.torrents();
         }, list -> {
             showLibrary(list);
@@ -4343,6 +4371,14 @@ public final class LibraryActivity extends Activity {
         String title = str(torrent, "title");
         if (title == null) title = str(torrent, "name");
         return title == null ? I18n.t("Untitled") : title;
+    }
+
+    /** The marker of a temporary torrent, the same words as the web console's. */
+    static final String TEMPORARY = "Temporary · removed when idle";
+
+    /** Added without keeping (Lampa with "Keep torrents in Seedpipe" off): removed when idle. */
+    static boolean temporary(JSONObject torrent) {
+        return torrent.optBoolean("temporary", false);
     }
 
     private static int state(JSONObject torrent) {

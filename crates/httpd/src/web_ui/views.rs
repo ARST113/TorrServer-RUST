@@ -915,6 +915,18 @@ pub(super) fn detail(show_logout: bool, page: &Detail) -> String {
         ),
     };
     let (state, dot, explanation) = card_state(&status, entry);
+    let (temporary, keep) = if entry.is_temporary() {
+        (
+            format!(
+                r#"<p class="text-sm font-semibold text-warning">{TEMPORARY}</p><p class="text-sm text-base-content/75">{TEMPORARY_NOTE}</p>"#
+            ),
+            format!(
+                r#"<form method="post" action="/ui/torrents/{hash}/keep"><button class="btn btn-sm btn-primary">Keep</button></form>"#
+            ),
+        )
+    } else {
+        (String::new(), String::new())
+    };
     let peers = match entry {
         Entry::Active(_) => format!(
             "<dt>Peers</dt><dd>{} connected, {} seeding, {} known</dd>",
@@ -1024,13 +1036,14 @@ pub(super) fn detail(show_logout: bool, page: &Detail) -> String {
       {original}
       <p class="flex items-center gap-2 font-semibold"><span class="status {dot}" aria-hidden="true"></span>{state}</p>
       <p class="text-sm text-base-content/75">{explanation}</p>
+      {temporary}
       <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm [&_dt]:text-base-content/70">
         <dt>Size</dt><dd>{size} in {count} file{plural}</dd>
         {peers}
         <dt>Added</dt><dd>{added}</dd>
         <dt>Info hash</dt><dd><code class="break-all">{hash}</code></dd>
       </dl>
-      <p class="flex flex-wrap gap-2">{play_all}{playlist}{description}<a class="btn btn-sm" href="/ui/torrents/{hash}/debug">Debug report</a></p>
+      <div class="flex flex-wrap gap-2">{keep}{play_all}{playlist}{description}<a class="btn btn-sm" href="/ui/torrents/{hash}/debug">Debug report</a></div>
     </div>
   </section>
   <section class="flex flex-col gap-3" aria-labelledby="files-heading">
@@ -2026,6 +2039,7 @@ fn card_key(entry: &Entry, details: &TorrentDetails, file: Option<&SingleFile>, 
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     new.hash(&mut hasher);
+    entry.is_temporary().hash(&mut hasher);
     entry.name().hash(&mut hasher);
     details.category.as_str().hash(&mut hasher);
     details.title.hash(&mut hasher);
@@ -2041,6 +2055,12 @@ fn card_key(entry: &Entry, details: &TorrentDetails, file: Option<&SingleFile>, 
     .hash(&mut hasher);
     hasher.finish()
 }
+
+/// The marker of a temporary torrent (added from Lampa with "Keep torrents in
+/// Seedpipe" off), in the same words as the TV app's.
+pub(super) const TEMPORARY: &str = "Temporary · removed when idle";
+/// What the marker means, and what Keep does about it.
+const TEMPORARY_NOTE: &str = "Not saved in the library and saves no positions: removed 5 minutes after nothing plays from it. Keep saves it.";
 
 /// What a card says the torrent is doing, in the viewer's terms, the dot's
 /// colour, and a tooltip that explains it.
@@ -2195,9 +2215,18 @@ fn card_parts(
     } else {
         ""
     };
+    // A temporary torrent says so, and its menu offers Keep (console.js).
+    let (temporary, marked) = if entry.is_temporary() {
+        (
+            " data-temporary",
+            format!(r#"<p class="sp-sub text-warning" title="{TEMPORARY_NOTE}">{TEMPORARY}</p>"#),
+        )
+    } else {
+        ("", String::new())
+    };
     [
         format!(
-            r#"<li id="torrent-{hash}" class="sp-card" data-category="{category}" data-search="{search}" data-magnet="{magnet}"{description} data-preserve-attr="hidden data-new"><button type="button" class="sp-cover" aria-label="{action_label}" data-act="files">{cover}<span class="sp-veil" aria-hidden="true"><span class="btn btn-circle btn-primary btn-sm pointer-events-none sm:btn-lg">{files}</span></span></button><div class="sp-body"><div class="sp-text"><p class="sp-title"><a href="/ui/torrents/{hash}" translate="no">{name}</a>{new}</p>{original}<p class="sp-meta">"#,
+            r#"<li id="torrent-{hash}" class="sp-card" data-category="{category}" data-search="{search}" data-magnet="{magnet}"{description}{temporary} data-preserve-attr="hidden data-new"><button type="button" class="sp-cover" aria-label="{action_label}" data-act="files">{cover}<span class="sp-veil" aria-hidden="true"><span class="btn btn-circle btn-primary btn-sm pointer-events-none sm:btn-lg">{files}</span></span></button><div class="sp-body"><div class="sp-text"><p class="sp-title"><a href="/ui/torrents/{hash}" translate="no">{name}</a>{new}</p>{original}{marked}<p class="sp-meta">"#,
             files = icons::glyph_in_hidden("file", 20),
         ),
         // The status has its own line, so no separator dot is needed after it.

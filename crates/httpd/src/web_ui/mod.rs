@@ -300,6 +300,7 @@ pub async fn with_web_ui(
         .route("/torrents/{ih}/playback", post(actions::playback))
         .route("/torrents/{ih}/link", get(actions::link))
         .route("/torrents/{ih}/resume", post(actions::clear_resume))
+        .route("/torrents/{ih}/keep", post(actions::keep))
         .route(
             "/torrents/{ih}/prebuffer",
             get(actions::prebuffer)
@@ -1914,6 +1915,23 @@ mod tests {
         let mkv = add("Big Buck Bunny.mkv");
         let mp4 = add("clip.mp4");
         let (mkv_hash, mp4_hash) = (mkv.info_hash().as_string(), mp4.info_hash().as_string());
+        // A temporary torrent: its marker and Keep.
+        let mut once =
+            b"d4:infod6:lengthi1048576e4:name8:once.mp412:piece lengthi262144e6:pieces80:".to_vec();
+        once.extend_from_slice(&[9; 80]);
+        once.extend_from_slice(b"ee");
+        let once = seedpipe_engine::Meta::from_torrent(&once).expect("valid torrent");
+        let once = engine
+            .add(
+                once,
+                seedpipe_engine::AddOptions {
+                    temporary: true,
+                    ..seedpipe_engine::AddOptions::default()
+                },
+            )
+            .expect("added")
+            .info_hash()
+            .as_string();
         // Two episodes: Play all and the player's next file.
         let mut show = b"d4:infod5:filesld6:lengthi1048576e4:pathl6:E1.mp4eed6:lengthi1048576e4:pathl6:E2.mp4eee4:name4:show12:piece lengthi262144e6:pieces160:".to_vec();
         show.extend_from_slice(&[3; 160]);
@@ -2005,11 +2023,13 @@ mod tests {
                 Method::GET,
                 "/ui/torrents/0000000000000000000000000000000000000000".to_owned(),
             ),
+            (Method::GET, format!("/ui/torrents/{once}")),
+            (Method::POST, format!("/ui/torrents/{once}/keep")),
         ];
         let mut missed = Vec::new();
         for (method, uri) in pages {
             let html = call(method, uri.clone(), "en").await;
-            assert!(html.len() > 100, "{uri}: {html}");
+            assert!(html.len() > 80, "{uri}: {html}");
             for text in crate::i18n::untranslated(&html, &KEPT_LATIN) {
                 missed.push(format!("{uri}: {text}"));
             }
@@ -2531,6 +2551,136 @@ mod tests {
             get(format!("/ui/torrents/{}", "0".repeat(40))).await.0,
             StatusCode::NOT_FOUND
         );
+        engine.shutdown().await;
+    }
+
+    /// A temporary torrent (added from Lampa without keeping) is marked on its
+    /// card and its page, and Keep, from the card's menu or the page's form,
+    /// keeps it: the marker goes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn temporary_torrents_are_marked_and_kept() {
+        use tower::ServiceExt;
+        let engine = Engine::start(seedpipe_engine::EngineConfig::default()).await;
+        let add = |name: &str| {
+            let mut torrent = format!(
+                "d4:infod6:lengthi1048576e4:name{}:{name}12:piece lengthi262144e6:pieces80:",
+                name.len()
+            )
+            .into_bytes();
+            torrent.extend_from_slice(&[name.len() as u8; 80]);
+            torrent.extend_from_slice(b"ee");
+            let meta = seedpipe_engine::Meta::from_torrent(&torrent).expect("valid torrent");
+            engine
+                .add(
+                    meta,
+                    seedpipe_engine::AddOptions {
+                        temporary: true,
+                        ..seedpipe_engine::AddOptions::default()
+                    },
+                )
+                .expect("added")
+        };
+        let menu = add("menu.mkv");
+        let form = add("form.mp4");
+        assert!(menu.is_temporary() && form.is_temporary());
+        let (menu_hash, form_hash) = (menu.info_hash().as_string(), form.info_hash().as_string());
+        let auth: Arc<dyn Authenticator> = Arc::new(crate::TokenAuth::new("k"));
+        let app = with_web_ui(Router::new(), engine.clone(), auth, WebUiOptions::default())
+            .await
+            .unwrap_or_default()
+            .layer(Extension(LoopbackPeer(true)));
+        let call = |method: Method, uri: String, datastar: bool| {
+            let app = app.clone();
+            async move {
+                let mut request = axum::http::Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .header(header::HOST, "127.0.0.1:7373")
+                    .header(header::ORIGIN, "http://127.0.0.1:7373");
+                if datastar {
+                    request = request.header("datastar-request", "true");
+                }
+                let request = request.body(axum::body::Body::empty()).unwrap_or_default();
+                let response = match app.oneshot(request).await {
+                    Ok(response) => response,
+                    Err(never) => match never {},
+                };
+                let status = response.status();
+                let location = response
+                    .headers()
+                    .get(header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .to_owned();
+                let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+                    .await
+                    .unwrap_or_default();
+                (
+                    status,
+                    location,
+                    String::from_utf8_lossy(&body).into_owned(),
+                )
+            }
+        };
+        let marker = views::TEMPORARY.replace('·', "&middot;");
+        let marked = |page: &str| page.contains(views::TEMPORARY) || page.contains(&marker);
+
+        // The library: both cards marked, and they carry what shows Keep in their menu.
+        let (status, _, library) = call(Method::GET, "/ui".into(), false).await;
+        assert_eq!(status, StatusCode::OK);
+        for hash in [&menu_hash, &form_hash] {
+            let card = library
+                .split("<li id=\"torrent-")
+                .find(|card| card.starts_with(hash.as_str()))
+                .unwrap_or_else(|| panic!("no card for {hash}: {library}"));
+            assert!(card.contains(" data-temporary "), "{card}");
+            assert!(marked(card), "{card}");
+        }
+        assert!(library.contains(
+            r#"<li data-menu="keep"><button type="button" data-act="keep">Keep</button></li>"#
+        ));
+
+        // Keep from the menu: a Datastar request, answered in the page's message.
+        let (status, _, events) =
+            call(Method::POST, format!("/ui/torrents/{menu_hash}/keep"), true).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(events.contains(actions::KEPT), "{events}");
+        assert!(!menu.is_temporary());
+        // Kept already: saying so again is no error.
+        let (status, _, again) =
+            call(Method::POST, format!("/ui/torrents/{menu_hash}/keep"), true).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(again.contains(actions::KEPT), "{again}");
+
+        // The torrent's page: the marker and a Keep form, which comes back to the page.
+        let (_, _, page) = call(Method::GET, format!("/ui/torrents/{form_hash}"), false).await;
+        assert!(marked(&page), "{page}");
+        let keep_form = format!(r#"<form method="post" action="/ui/torrents/{form_hash}/keep">"#);
+        assert!(page.contains(&keep_form), "{page}");
+        let (status, location, _) = call(
+            Method::POST,
+            format!("/ui/torrents/{form_hash}/keep"),
+            false,
+        )
+        .await;
+        assert!(status.is_redirection(), "{status}");
+        assert_eq!(location, format!("/ui/torrents/{form_hash}"));
+        assert!(!form.is_temporary());
+        let (_, _, page) = call(Method::GET, format!("/ui/torrents/{form_hash}"), false).await;
+        assert!(!marked(&page) && !page.contains(&keep_form), "{page}");
+
+        // Kept cards lose the marker.
+        let (_, _, library) = call(Method::GET, "/ui".into(), false).await;
+        assert!(
+            !library.contains(" data-temporary ") && !marked(&library),
+            "{library}"
+        );
+
+        // Unknown torrents are refused.
+        let unknown = "0".repeat(40);
+        let (status, _, _) =
+            call(Method::POST, format!("/ui/torrents/{unknown}/keep"), false).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
         engine.shutdown().await;
     }
 

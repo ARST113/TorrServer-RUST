@@ -24,6 +24,12 @@ date when cutting the release.
   and torrent summaries carry `temporary: true` for such torrents; an add
   without the flag keeps the torrent from then on.
 
+- Temporary torrents (added from Lampa with **Keep torrents in Seedpipe** off)
+  say **Temporary · removed when idle** in the web console (card and page) and
+  the TV app (Home and the detail screen). **Keep**, in the card's menu and on
+  the page in the console and on the TV's detail screen, saves one as an
+  ordinary torrent, as an add of its magnet link without `"temporary"` does.
+
 - Each release carries `seedpipe-tv-X.Y.Z-yaos.apk` for Yandex stations
   (YaOS), which refuse apps that may install other apps: the TV app without
   that permission, installed through Я.Диалоги. Its **Check for updates** and

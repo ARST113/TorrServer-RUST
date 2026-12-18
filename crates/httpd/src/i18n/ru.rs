@@ -553,6 +553,17 @@ pub(super) const UI: &[(&str, &str)] = &[
     ),
     ("Not started", "Не запущен"),
     (
+        "Temporary · removed when idle",
+        "Временный · удалится при простое",
+    ),
+    (
+        "Not saved in the library and saves no positions: removed 5 minutes after nothing plays from it. Keep saves it.",
+        "Не сохранён в библиотеке и не запоминает позиции: удалится через 5 минут после окончания просмотра. «Оставить» сохранит его.",
+    ),
+    ("Keep", "Оставить"),
+    ("Kept in the library.", "Оставлен в библиотеке."),
+    ("Could not keep the torrent", "Не удалось оставить торрент"),
+    (
         "Saved in the library. It starts when you press play.",
         "Сохранён в библиотеке. Запустится, когда вы начнёте просмотр.",
     ),

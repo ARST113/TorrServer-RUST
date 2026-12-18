@@ -59,11 +59,17 @@
         <!-- The layout is built in code with fixed colors and no per-configuration resources, so
              handle configuration changes in place rather than recreating the activity (which
              would drop a running buffering dialog and its prebuffer). -->
+        <!-- sensorLandscape: the TV layout needs a landscape screen. A TV is one already; a phone
+             turns either way round but never upright. Android 16+ lets large screens (tablets,
+             unfolded foldables) rotate regardless: LibraryActivity fits the layout to those. -->
         <activity android:name=".LibraryActivity" android:exported="true"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="keyboard|keyboardHidden|navigation|uiMode|screenSize|smallestScreenSize|screenLayout|orientation|locale|layoutDirection|density|fontScale">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                <!-- The same APK installs on phones and tablets: their launchers list only LAUNCHER. -->
+                <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
         <!-- What other apps and the launcher hand over: magnet links, .torrent files, searches,

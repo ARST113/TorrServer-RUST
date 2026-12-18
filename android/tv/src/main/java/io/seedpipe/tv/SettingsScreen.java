@@ -77,6 +77,10 @@ final class SettingsScreen {
 
     /** Rebuild the screen; focus the row for `focusKey`, or the first row. */
     void render(String focusKey) {
+        // A touch screen focuses nothing, so the page would start at the top again after every
+        // change: keep where it was scrolled (a remote's focus brings its row into view itself).
+        View old = app.settings.getChildCount() > 0 ? app.settings.getChildAt(0) : null;
+        int scrolled = old == null || !app.settings.isInTouchMode() ? 0 : old.getScrollY();
         app.settings.removeAllViews();
         ScrollView scroll = new ScrollView(app);
         scroll.setFocusable(false);
@@ -207,6 +211,7 @@ final class SettingsScreen {
 
         scroll.addView(page, new FrameLayout.LayoutParams(-1, -2));
         app.settings.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        if (scrolled > 0) scroll.post(() -> scroll.scrollTo(0, scrolled));
         View target = focus != null ? focus : "actions".equals(focusKey) ? save : first;
         if (target != null) target.requestFocus();
     }

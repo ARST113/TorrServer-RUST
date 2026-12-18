@@ -25,6 +25,11 @@ date when cutting the release.
   end. The browser player goes on to the next file after a 5-second countdown
   you can cancel, and has a Next file button (Shift+N).
 
+- The TV app installs and runs on Android phones and tablets: the same APK
+  shows up among the device's apps and fits the TV screens to the display,
+  full screen and in landscape. Buttons react to touch, lists keep their place
+  after a change, and hints say "Touch and hold" instead of "Hold OK".
+
 ## [1.2.1] - 2026-12-17
 
 ### Added

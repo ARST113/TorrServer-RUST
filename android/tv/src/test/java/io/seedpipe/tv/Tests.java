@@ -15,6 +15,7 @@ import java.util.Objects;
 public final class Tests {
     private static final Class<?>[] SUITES = {
         BufferChoiceTest.class,
+        CanvasTest.class,
         CacheBurstTest.class,
         EpisodesTest.class,
         ExitReasonsTest.class,

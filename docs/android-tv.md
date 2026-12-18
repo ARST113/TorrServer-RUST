@@ -26,6 +26,10 @@ To run only the command-line `seedpipe` on an Android device, see [Standalone bi
 
 A file named `seedpipe-tv-X.Y.Z-debug-signed.apk` comes from a pre-release built without the release key: it installs, but it cannot update a release-signed install, and the next release cannot update it (see [Updating and uninstalling](#updating-and-uninstalling)).
 
+### Phones and tablets
+
+The same APK installs on an Android phone or tablet (Android 8.0 or later) in the same way, and Seedpipe appears among the device's apps. It shows the TV screens, scaled to fit, full screen and in landscape; a phone turns either way up but not upright, and a tablet on Android 16 or later also turns upright, as Android lets every app do on large screens. Tap where the TV uses OK, and touch and hold where it holds OK.
+
 ## First run
 
 Opening the app starts the engine as an Android foreground service. If another app holds port `7373`, it uses the first free port from `7374` to `7380` and keeps it on later starts; the **Phone** screen shows the address in use.

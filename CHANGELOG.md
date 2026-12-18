@@ -14,6 +14,8 @@ date when cutting the release.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-18
+
 ### Added
 
 - **Play all** for a torrent with more than one playable file, on the TV and

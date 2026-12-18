@@ -4,7 +4,7 @@ members = ["crates/types", "crates/sched", "crates/testkit", "crates/wire", "cra
 exclude = ["vendor/librqbit-bencode", "vendor/librqbit-dht", "vendor/librqbit-dualstack-sockets"]
 
 [workspace.package]
-version = "1.2.1"
+version = "1.3.0"
 edition = "2024"
 # 1.95: Atomic*::try_update (engine), and the highest any locked dependency
 # needs (leaky-bucket 1.1.4 with parking_lot 0.13; windows-core 0.100 on

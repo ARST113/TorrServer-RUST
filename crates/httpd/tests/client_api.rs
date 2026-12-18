@@ -1240,3 +1240,60 @@ async fn playlist_links_follow_the_public_origin_and_trusted_proxies() {
     assert_eq!(first_link(public), "https://tv.example:8443");
     engine.shutdown().await;
 }
+
+/// `"temporary": true` adds a torrent to play without keeping it; an add
+/// without the flag keeps it from then on. Anything but a boolean is refused.
+#[tokio::test]
+async fn a_json_add_can_be_temporary() {
+    let fx = Fixture::new(16 * 1024, &[100_000], 34);
+    let torrent = [b"d4:info", fx.meta_info.as_slice(), b"e"].concat();
+    let hash = fx.info_hash.as_string();
+    let site = indexer(torrent, format!("magnet:?xt=urn:btih:{hash}")).await;
+    let engine = Engine::start(fetching_private()).await;
+    let auth = Arc::new(seedpipe_httpd::TokenAuth::new("temp-token"));
+    let addr = serve(seedpipe_httpd::router_with(engine.clone(), auth)).await;
+    let headers = [
+        ("Authorization", "Bearer temp-token"),
+        ("Content-Type", "application/json"),
+    ];
+    let add = |extra: &str| format!(r#"{{"link":"http://{site}/dl/hop"{extra}}}"#);
+    let refused = request(
+        addr,
+        "POST",
+        "/api/v1/torrents",
+        &headers,
+        add(r#","temporary":"yes""#).as_bytes(),
+    )
+    .await;
+    assert_eq!(refused.status, 400);
+    assert_eq!(
+        refused.json()["type"],
+        "urn:seedpipe:problem:invalid-temporary"
+    );
+    let created = request(
+        addr,
+        "POST",
+        "/api/v1/torrents",
+        &headers,
+        add(r#","temporary":true"#).as_bytes(),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        201,
+        "{}",
+        String::from_utf8_lossy(&created.body)
+    );
+    assert_eq!(created.json()["temporary"], true);
+    let kept = request(
+        addr,
+        "POST",
+        "/api/v1/torrents",
+        &headers,
+        add("").as_bytes(),
+    )
+    .await;
+    assert_eq!(kept.status, 200);
+    assert!(kept.json().get("temporary").is_none());
+    engine.shutdown().await;
+}

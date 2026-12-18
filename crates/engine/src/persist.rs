@@ -29,9 +29,9 @@ const DHT_SAVE_EVERY: u32 = 150; // samples: 5 min
 
 /// Since when a loaded torrent has been idle, and its reader count then: a
 /// stream opened in between (even one that closed again) restarts the wait.
-struct Idle {
-    since: Instant,
-    opened: u64,
+pub(crate) struct Idle {
+    pub(crate) since: Instant,
+    pub(crate) opened: u64,
 }
 /// A stream counts for resume once it has been open this long and served this much:
 /// players probe the index and the tail with short reads that must not move it.
@@ -93,6 +93,11 @@ pub enum Entry {
 }
 
 impl Entry {
+    /// Whether the torrent is loaded and temporary ([`TorrentHandle::is_temporary`]).
+    pub fn is_temporary(&self) -> bool {
+        matches!(self, Self::Active(t) if t.is_temporary())
+    }
+
     pub fn info_hash(&self) -> Id20 {
         match self {
             Self::Active(t) => t.info_hash(),
@@ -487,6 +492,7 @@ impl Engine {
             AddOptions {
                 peers: Vec::new(),
                 sources,
+                temporary: false,
             },
             details,
         ) {
@@ -513,7 +519,7 @@ impl Engine {
 
     /// Save a newly added torrent (durable before this returns, unless it fails).
     pub(crate) async fn persist_new(&self, t: &TorrentHandle) {
-        if !self.inner.persistent {
+        if !self.inner.persistent || t.is_temporary() {
             return;
         }
         let ih = t.info_hash();
@@ -565,7 +571,8 @@ impl Engine {
     ) -> Result<Entry, EngineError> {
         let _lifecycle = self.inner.wake.lock().await;
         let active = self.get(&info_hash);
-        if !self.inner.persistent {
+        // A temporary torrent's details live as long as it does.
+        if !self.inner.persistent || active.as_ref().is_some_and(TorrentHandle::is_temporary) {
             let t = active.ok_or(EngineError::NotFound)?;
             edit(&mut lock(&t.inner.details));
             return Ok(Entry::Active(t));
@@ -733,6 +740,9 @@ impl Engine {
             return Err(EngineError::Store(StoreError(
                 "persistence is off, so resume positions are not kept".into(),
             )));
+        }
+        if self.get(&info_hash).is_some_and(|t| t.is_temporary()) {
+            return Err(EngineError::Temporary);
         }
         // Owned, and moved into the write: a caller that goes away mid-write
         // must not let a newer update start (and finish) before this write does.
@@ -1023,6 +1033,30 @@ impl Engine {
         let Some(handle) = handle else { return };
         tracing::info!(torrent = %handle.meta().name, "idle torrent unloaded");
         handle.stop().await;
+    }
+
+    /// Keep `t` from now on if it was temporary: store it as a new add would.
+    /// False when `t` was temporary and is no longer registered (the idle
+    /// sweep removed it first): nothing was kept.
+    pub(crate) async fn keep(&self, t: &TorrentHandle) -> bool {
+        if !t.is_temporary() {
+            return true;
+        }
+        let _lifecycle = self.inner.wake.lock().await;
+        let current = self.get(&t.info_hash());
+        if !current.is_some_and(|c| Arc::ptr_eq(&c.inner, &t.inner)) {
+            return !t.is_temporary();
+        }
+        if !t
+            .inner
+            .temporary
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return true;
+        }
+        tracing::info!(torrent = %t.meta().name, "temporary torrent kept");
+        self.persist_new(t).await;
+        true
     }
 
     /// Run a store call on a blocking thread.

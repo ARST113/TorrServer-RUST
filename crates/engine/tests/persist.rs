@@ -686,3 +686,96 @@ async fn a_stream_racing_an_idle_unload_reloads() {
     assert!(got == fx.data[..], "bytes differ after reload");
     eng.shutdown().await;
 }
+
+/// A temporary torrent plays like any other but is never stored, and it is
+/// removed once idle for `temporary_linger`; an open stream keeps it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_temporary_torrent_is_not_stored_and_goes_once_idle() {
+    let fx = Fixture::new(64 * 1024, &[512 * 1024 + 3], 41);
+    let link = Link::Torrent(swarm(&fx).await);
+    let eng = Engine::start_with_store(
+        EngineConfig {
+            sleep_after: Duration::from_millis(100),
+            temporary_linger: Duration::from_millis(100),
+            ..cfg()
+        },
+        Arc::new(MemStore::default()),
+    )
+    .await;
+    let temporary = seedpipe_engine::AddOptions {
+        temporary: true,
+        ..Default::default()
+    };
+    let (t, created) = eng
+        .add_link_with_details(&link, temporary, Default::default())
+        .await
+        .unwrap();
+    assert!(created && t.is_temporary());
+    assert_eq!(eng.stored_count(), 0);
+    assert_eq!(eng.persisted(&fx.info_hash), None);
+    assert!(matches!(
+        eng.set_resume_time(fx.info_hash, 0, 1000, None).await,
+        Err(EngineError::Temporary)
+    ));
+
+    let mut open = t.open(FileIdx(0), 0).unwrap();
+    open.next().await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert!(
+        eng.get(&fx.info_hash).is_some(),
+        "removed under an open stream"
+    );
+    drop(open);
+    drop(t);
+    eventually("the idle temporary torrent stayed", 15, || {
+        eng.entry(&fx.info_hash).is_none()
+    })
+    .await;
+    assert_eq!(eng.stored_count(), 0);
+    eng.shutdown().await;
+}
+
+/// An add without the flag keeps a temporary torrent: it is stored from then
+/// on and stays when idle. A temporary add leaves a kept torrent kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_ordinary_add_keeps_a_temporary_torrent() {
+    let fx = Fixture::new(64 * 1024, &[256 * 1024], 42);
+    let link = Link::Torrent(swarm(&fx).await);
+    let eng = Engine::start_with_store(
+        EngineConfig {
+            sleep_after: Duration::from_millis(100),
+            temporary_linger: Duration::from_millis(100),
+            ..cfg()
+        },
+        Arc::new(MemStore::default()),
+    )
+    .await;
+    let temporary = || seedpipe_engine::AddOptions {
+        temporary: true,
+        ..Default::default()
+    };
+    let (t, _) = eng
+        .add_link_with_details(&link, temporary(), Default::default())
+        .await
+        .unwrap();
+    assert!(t.is_temporary());
+    let (kept, created) = eng
+        .add_link_with_details(&link, Default::default(), Default::default())
+        .await
+        .unwrap();
+    assert!(!created && !kept.is_temporary());
+    assert_eq!(eng.persisted(&fx.info_hash), Some(true));
+
+    let (again, _) = eng
+        .add_link_with_details(&link, temporary(), Default::default())
+        .await
+        .unwrap();
+    assert!(!again.is_temporary());
+    drop((t, kept, again));
+    tokio::time::sleep(Duration::from_secs(7)).await;
+    assert!(
+        eng.entry(&fx.info_hash).is_some(),
+        "a kept torrent was removed"
+    );
+    eng.shutdown().await;
+}

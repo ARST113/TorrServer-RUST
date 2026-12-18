@@ -149,6 +149,7 @@ async fn a_panicking_peer_source_does_not_stop_the_torrent() {
                     Arc::new(PanickingSource { in_start: true }),
                     Arc::new(PanickingSource { in_start: false }),
                 ],
+                ..AddOptions::default()
             },
         )
         .unwrap();

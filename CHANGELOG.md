@@ -16,6 +16,14 @@ date when cutting the release.
 
 ### Added
 
+- **Keep torrents in Seedpipe** in the Lampa plugin's settings. Turned off, a
+  torrent picked in Lampa plays without being saved: you still choose the
+  file, but it stays off the Torrents page, is gone after a restart and is
+  removed 5 minutes after nothing streams or prepares it. Behind it, the API
+  takes `"temporary": true` in `POST /api/v1/torrents` and `POST /api/v1/play`,
+  and torrent summaries carry `temporary: true` for such torrents; an add
+  without the flag keeps the torrent from then on.
+
 - Each release carries `seedpipe-tv-X.Y.Z-yaos.apk` for Yandex stations
   (YaOS), which refuse apps that may install other apps: the TV app without
   that permission, installed through Я.Диалоги. Its **Check for updates** and

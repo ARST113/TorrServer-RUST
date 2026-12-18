@@ -45,6 +45,8 @@ Selecting a torrent in Lampa's search results then plays it through seedpipe: ma
 
 **Open search results in Seedpipe** off keeps Lampa's own playback, with **Play with Seedpipe** in a torrent's long-press menu. Lampa's **Torrents** page lists seedpipe's torrents as posters, what you are watching first (it opens on that file); a long press opens the movie's card or removes the torrent. With **Show in My torrents** off, Lampa's own page comes back and seedpipe's gets its own **Seedpipe** menu entry just before it.
 
+With **Keep torrents in Seedpipe** off, a torrent you pick in Lampa plays without being saved: you still choose the file, but the torrent does not appear on the **Torrents** page or under **Continue watching**, it is gone after Seedpipe restarts, and Seedpipe removes it 5 minutes after nothing streams or prepares it. Lampa keeps its own watch marks either way. Adding a torrent to **My torrents** from its long-press menu (with **Show in My torrents** on) still keeps it, as does picking it again with the setting on.
+
 Torrents added from Lampa keep a link to the card's page in that Lampa (its address with `?card=ID&media=movie&source=SOURCE`, or `media=tv` for a series, where SOURCE is the card's catalog source such as `tmdb` or `cub`; for TMDB and CUB cards, the TMDB page where Lampa has no web address, as in an app) as their description link, shown by the console and the TV app, which is also how a poster finds its card again.
 
 ### Continue from another release

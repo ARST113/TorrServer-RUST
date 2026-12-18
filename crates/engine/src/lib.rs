@@ -51,6 +51,7 @@ mod smartban;
 mod store;
 mod supervisor;
 mod telemetry;
+mod temporary;
 mod upnp;
 
 use std::{
@@ -207,6 +208,9 @@ pub struct EngineConfig {
     pub idle_unload: Option<Duration>,
     /// A prebuffer session ends this long after its last prebuffer or status call.
     pub prebuffer_lease: Duration,
+    /// How long a temporary torrent ([`AddOptions::temporary`]) stays asleep
+    /// with no stream or prebuffer before it is removed.
+    pub temporary_linger: Duration,
     /// Why the state store could not be opened when persistence was wanted: the
     /// engine then runs without one and reports this (status, `/metrics`).
     pub store_error: Option<String>,
@@ -329,6 +333,7 @@ impl Default for EngineConfig {
             keep_warm: Duration::from_secs(300),
             idle_unload: Some(Duration::from_secs(30 * 60)),
             prebuffer_lease: Duration::from_secs(60),
+            temporary_linger: Duration::from_secs(5 * 60),
             upnp: true,
             natpmp: true,
             lsd: true,
@@ -384,6 +389,9 @@ pub enum EngineError {
     /// [`Engine::cancel_add`] stopped this magnet add.
     #[error("the add was cancelled")]
     Cancelled,
+    /// The torrent is temporary ([`AddOptions::temporary`]): nothing about it is kept.
+    #[error("the torrent is temporary, so nothing about it is kept")]
+    Temporary,
 }
 
 /// How to reach peers for a torrent.
@@ -393,6 +401,11 @@ pub struct AddOptions {
     pub peers: Vec<SocketAddr>,
     /// Extra discovery sources (DHT, trackers).
     pub sources: Vec<Arc<dyn PeerSource>>,
+    /// Play without keeping: the torrent is never written to the store and is
+    /// removed once idle for [`EngineConfig::temporary_linger`]. An add without
+    /// this flag keeps a temporary torrent from then on; an add with it leaves
+    /// a kept torrent kept.
+    pub temporary: bool,
 }
 
 /// Drops a magnet's `adding` entry when its task ends, however it ends. A
@@ -542,6 +555,7 @@ impl EngineError {
             &Self::PieceTooLarge { piece_len, limit } => Self::PieceTooLarge { piece_len, limit },
             &Self::Internal(why) => Self::Internal(why),
             Self::Cancelled => Self::Cancelled,
+            Self::Temporary => Self::Temporary,
         }
     }
 }
@@ -734,6 +748,7 @@ impl Engine {
         if bursts {
             tokio::spawn(burst::run(Arc::downgrade(&inner), cancel.clone()));
         }
+        tokio::spawn(temporary::run(Arc::downgrade(&inner), cancel.clone()));
         let sweeper = tokio::spawn(async move {
             let mut every = tokio::time::interval(Duration::from_secs(1));
             loop {
@@ -1287,17 +1302,64 @@ impl Engine {
             .await
     }
 
-    /// Register a torrent with display information. Existing registrations are unchanged.
+    /// Register a torrent with display information. Existing registrations are
+    /// unchanged, except that an add without [`AddOptions::temporary`] keeps a
+    /// temporary torrent.
     ///
     /// A magnet resolves in a detached task (bounded by `metadata_timeout`):
     /// dropping this future does not cancel it, and concurrent or retried calls for
     /// the same info hash join it (all of them see its `created` flag and the
-    /// first caller's details).
+    /// first caller's details and options, except that a joining add that keeps
+    /// makes it keep). Keeping a registered torrent runs detached too, so a
+    /// caller that stops waiting still keeps it.
     pub async fn add_link_with_details(
         &self,
         link: &Link,
         opts: AddOptions,
         details: TorrentDetails,
+    ) -> Result<(TorrentHandle, bool), EngineError> {
+        if opts.temporary {
+            return self.add_link_as_is(link, opts, details).await;
+        }
+        let (t, created) = self
+            .add_link_joining(link, opts.clone(), details.clone(), true)
+            .await?;
+        if !t.is_temporary() {
+            return Ok((t, created));
+        }
+        let engine = self.clone();
+        let link = link.clone();
+        tokio::spawn(async move {
+            if engine.keep(&t).await {
+                return Ok((t, created));
+            }
+            // Removed while idle before it could be kept: add it again, kept.
+            let (t, created) = engine.add_link_as_is(&link, opts, details).await?;
+            engine.keep(&t).await;
+            Ok((t, created))
+        })
+        .await
+        .map_err(|_| EngineError::Busy)?
+    }
+
+    /// As [`Engine::add_link_with_details`], but a registered torrent stays as
+    /// it is: a temporary one is not kept.
+    pub async fn add_link_as_is(
+        &self,
+        link: &Link,
+        opts: AddOptions,
+        details: TorrentDetails,
+    ) -> Result<(TorrentHandle, bool), EngineError> {
+        self.add_link_joining(link, opts, details, false).await
+    }
+
+    /// Add `link`; `keep`: a magnet add this joins keeps what it registers.
+    async fn add_link_joining(
+        &self,
+        link: &Link,
+        opts: AddOptions,
+        details: TorrentDetails,
+        keep: bool,
     ) -> Result<(TorrentHandle, bool), EngineError> {
         let Link::Magnet { info_hash, .. } = link else {
             return self.add_resolved(link, opts, details, None).await;
@@ -1308,11 +1370,16 @@ impl Engine {
         if self.is_stored(info_hash) {
             return self.torrent(info_hash).await.map(|t| (t, false));
         }
-        let adding = lock(&self.inner.adding)
-            .entry(*info_hash)
-            .or_insert_with(|| self.spawn_add(*info_hash, link.clone(), opts, details))
-            .task
-            .clone();
+        let adding = {
+            let mut adding = lock(&self.inner.adding);
+            let entry = adding
+                .entry(*info_hash)
+                .or_insert_with(|| self.spawn_add(*info_hash, link.clone(), opts, details));
+            if keep {
+                entry.keep();
+            }
+            entry.task.clone()
+        };
         adding.await.map_err(|e| e.duplicate())
     }
 
@@ -1369,6 +1436,13 @@ impl Engine {
             if let Some(outcome) = outcome {
                 engine.inner.metrics.magnet_resolutions.inc(outcome);
             }
+            // A joining add asked to keep it: done here, as its caller may
+            // have stopped waiting.
+            if let Ok((t, _)) = &result
+                && counter.keep.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                engine.keep(t).await;
+            }
             result.map_err(Arc::new)
         });
         let abort = task.abort_handle();
@@ -1415,6 +1489,7 @@ impl Engine {
         let opts = AddOptions {
             peers: Vec::new(),
             sources,
+            temporary: opts.temporary,
         };
         if !self.inner.persistent {
             return self.register(meta, opts, details).await;
@@ -1473,6 +1548,7 @@ impl Engine {
         }
         let meta = Arc::new(meta);
         let ih = meta.info_hash;
+        let temporary = Arc::new(AtomicBool::new(opts.temporary));
         let mut registry = self.registry_mut();
         if registry.contains_key(&ih) {
             return Err(EngineError::Exists);
@@ -1558,6 +1634,7 @@ impl Engine {
                 counters: counters.clone(),
                 dials: self.inner.cfg.dial_concurrency,
                 store: self.inner.persistent.then(|| self.inner.store.clone()),
+                temporary: temporary.clone(),
                 banned: banned.clone(),
                 blocklist: self.inner.blocklist.clone(),
                 poke,
@@ -1588,6 +1665,7 @@ impl Engine {
                 prebuffers: std::sync::Mutex::new(Vec::new()),
                 min_window: self.inner.cfg.sched.min_window,
                 engine: Arc::downgrade(&self.inner),
+                temporary,
                 added_at: persist::unix_now(),
                 prebuffer_lease: self
                     .inner
@@ -1742,6 +1820,10 @@ struct TorrentInner {
     /// The engine, for its cache burst: whether a prebuffer's cache can grow
     /// any further ([`PrebufferStatus::memory_limited`]).
     engine: std::sync::Weak<EngineInner>,
+    /// Added to play without keeping ([`AddOptions::temporary`]): not in the
+    /// store, and removed once idle. Cleared (under `wake`) when an add keeps it.
+    /// Shared with the connector, which saves no known peers while it is set.
+    temporary: Arc<AtomicBool>,
     /// When this process registered the torrent, in Unix seconds.
     added_at: u64,
 }
@@ -1962,6 +2044,18 @@ impl TorrentHandle {
                     .upgrade()
                     .is_none_or(|st| st.prebuffer && st.is_gone())
             })
+    }
+
+    /// Whether the torrent was added to play without keeping
+    /// ([`AddOptions::temporary`]): it is not stored and goes once idle.
+    pub fn is_temporary(&self) -> bool {
+        self.inner.temporary.load(Ordering::SeqCst)
+    }
+
+    /// Count a use that opens no stream yet (a play link handed out): the
+    /// idle unload and the temporary sweep start their wait again.
+    pub fn touch(&self) {
+        self.inner.next_reader.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Streams and prebuffers opened so far (a reader id counter).
@@ -2217,6 +2311,8 @@ struct Connector {
     dials: usize,
     /// Where peers that held a connection are remembered across restarts.
     store: Option<Arc<dyn MetaStore>>,
+    /// The torrent's [`TorrentInner::temporary`]: nothing is saved while set.
+    temporary: Arc<AtomicBool>,
     banned: Arc<std::sync::Mutex<banlist::BanList>>,
     blocklist: Option<Arc<blocklist::PeerBlocklist>>,
     /// The scheduler's `Discover`: a stream is starving.
@@ -2385,14 +2481,14 @@ async fn load_known(store: Option<Arc<dyn MetaStore>>, info_hash: Id20) -> known
 /// Save the known peers if they changed, leaving out banned ones. `wait`: block
 /// until written (at most a second; on sleep and stop). Otherwise the write runs on
 /// its own so the dial loop never waits on the disk. A failed save is retried later.
-async fn save_known(
-    store: &Option<Arc<dyn MetaStore>>,
-    info_hash: Id20,
-    known: &mut known_peers::KnownPeers,
-    banned: &std::sync::Mutex<banlist::BanList>,
-    wait: bool,
-) {
-    let Some(store) = store.clone() else { return };
+async fn save_known(c: &Connector, known: &mut known_peers::KnownPeers, wait: bool) {
+    let Some(store) = c.store.clone() else { return };
+    // A temporary torrent leaves nothing behind; its changes wait, so they
+    // are saved once an add keeps it.
+    if c.temporary.load(Ordering::SeqCst) {
+        return;
+    }
+    let (info_hash, banned) = (c.info_hash, &c.banned);
     {
         let banned = banned
             .lock()
@@ -2538,7 +2634,7 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
                 }
                 // Removed or shutting down: leave the swarm (trackers' `stopped`).
                 let leave = futures::future::join_all(c.sources.iter().map(|s| s.stop()));
-                let save = save_known(&c.store, c.info_hash, &mut known, &c.banned, true);
+                let save = save_known(&c, &mut known, true);
                 futures::future::join(leave, save).await;
                 return;
             }
@@ -2556,7 +2652,7 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
                 noted.clear();
                 if active.is_none() {
                     // Asleep: a good moment to save, nothing else is going on.
-                    save_known(&c.store, c.info_hash, &mut known, &c.banned, true).await;
+                    save_known(&c, &mut known, true).await;
                     last_save = now;
                 }
                 for (addr, _) in live.drain() {
@@ -2699,7 +2795,7 @@ async fn connect(mut c: Connector, mut closed: mpsc::Receiver<(SocketAddr, actor
                 }
                 if now.duration_since(last_save) >= SAVE_KNOWN_EVERY {
                     last_save = now;
-                    save_known(&c.store, c.info_hash, &mut known, &c.banned, false).await;
+                    save_known(&c, &mut known, false).await;
                 }
             }
         }

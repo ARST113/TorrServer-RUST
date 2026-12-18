@@ -81,6 +81,12 @@
             ru: 'Торрент, выбранный в результатах поиска фильма, добавляется в Seedpipe и воспроизводится из него. Выкл.: Lampa открывает его как без плагина; Seedpipe остаётся в меню долгого нажатия.',
             uk: 'Торент, вибраний у результатах пошуку фільму, додається до Seedpipe і відтворюється з нього. Вимк.: Lampa відкриває його як без плагіна; Seedpipe лишається в меню довгого натискання.'
         },
+        seedpipe_keep: { en: 'Keep torrents in Seedpipe', ru: 'Сохранять раздачи в Seedpipe', uk: 'Зберігати роздачі в Seedpipe' },
+        seedpipe_keep_descr: {
+            en: 'A torrent you play stays in Seedpipe with its poster and position. Off: it plays without being saved and is removed 5 minutes after you stop watching.',
+            ru: 'Раздача, которую вы смотрите, остаётся в Seedpipe с постером и позицией просмотра. Выкл.: раздача воспроизводится без сохранения и удаляется через 5 минут после окончания просмотра.',
+            uk: 'Роздача, яку ви дивитеся, лишається в Seedpipe з постером і позицією перегляду. Вимк.: роздача відтворюється без збереження й видаляється через 5 хвилин після завершення перегляду.'
+        },
         seedpipe_prebuffer: { en: 'Buffer before playing', ru: 'Буфер перед воспроизведением', uk: 'Буфер перед відтворенням' },
         seedpipe_resume_release: { en: 'Continue from another release', ru: 'Продолжить с позиции другой раздачи', uk: 'Продовжити з позиції іншої роздачі' },
         seedpipe_same_cut: { en: 'Use only with the same cut of the film', ru: 'Только для той же монтажной версии фильма', uk: 'Лише для тієї самої монтажної версії фільму' },
@@ -214,6 +220,11 @@
 
     function intercepting() {
         return Lampa.Storage.field('seedpipe_intercept') !== false;
+    }
+
+    /** Whether a torrent played from Lampa is kept, or added as temporary. */
+    function keeping() {
+        return Lampa.Storage.field('seedpipe_keep') !== false;
     }
 
     /** 'auto' (the server sizes the buffer from the download rate) or seconds, 0 for Off. */
@@ -560,6 +571,7 @@
 
     function register(ctx, link, done) {
         var body = addBody(link, ctx.movie);
+        if (ctx.temporary) body.temporary = true;
         var started = Date.now();
         var attempt = function () {
             if (ctx.cancelled) return;
@@ -621,7 +633,7 @@
             return null;
         }
         closeSession();
-        var ctx = { movie: movie || {}, back: back, opened: opened || null, cancelled: false, prepare: !!prepare };
+        var ctx = { movie: movie || {}, back: back, opened: opened || null, cancelled: false, prepare: !!prepare, temporary: !keeping(), link: link };
         session = ctx;
         loadingModal(ctx);
         register(ctx, link, function (hash) {
@@ -906,28 +918,55 @@
             Lampa.Loading.stop();
         });
         var body = { link: ctx.hash, file: item.file.index, prebuffer_seconds: prebufferSeconds(), ttl_seconds: LINK_TTL };
+        var source = String(ctx.link || '');
+        if (ctx.temporary) {
+            // Removed after a long stop at the file list: added again, still
+            // not kept, from the magnet with its trackers when there is one.
+            body.temporary = true;
+            if (/^magnet:/i.test(source)) body.link = source;
+        }
         if (resume && item.file.bytes > 0) {
             body.start_bytes = Math.min(item.file.bytes - 1, Math.floor(item.file.bytes * resume.time / resume.duration));
         }
-        api('POST', '/api/v1/play', body, function (play) {
-            if (attempt.aborted) {
-                if (play && play.prebuffer) cancelWarm(ctx, item);
-                return;
-            }
-            Lampa.Loading.stop();
-            if (ctx.cancelled) return release();
-            var start = function () {
-                release();
-                launch(ctx, item, play, resume);
-            };
-            if (play.prebuffer && !play.prebuffer.ready) buffer(ctx, item, play, start, release);
-            else start();
-        }, function (problem) {
+        var failed = function (problem) {
             if (attempt.aborted) return;
             Lampa.Loading.stop();
             release();
             notify(problem);
-        }, 90000);
+        };
+        var send = function () {
+            api('POST', '/api/v1/play', body, function (play) {
+                if (attempt.aborted) {
+                    if (play && play.prebuffer) cancelWarm(ctx, item);
+                    return;
+                }
+                Lampa.Loading.stop();
+                if (ctx.cancelled) return release();
+                var start = function () {
+                    release();
+                    launch(ctx, item, play, resume);
+                };
+                if (play.prebuffer && !play.prebuffer.ready) buffer(ctx, item, play, start, release);
+                else start();
+            }, failed, 90000);
+        };
+        // A .torrent URL is fetched again only when the temporary torrent
+        // was removed: its hash alone would lose the file's trackers.
+        if (ctx.temporary && /^https?:/i.test(source)) {
+            api('GET', '/api/v1/torrents/' + ctx.hash, undefined, function () {
+                if (!attempt.aborted) send();
+            }, function (problem) {
+                if (attempt.aborted) return;
+                if (problem.status !== 404) return send();
+                var add = addBody(source, ctx.movie);
+                add.temporary = true;
+                api('POST', '/api/v1/torrents', add, function () {
+                    if (!attempt.aborted) send();
+                }, failed, 60000);
+            });
+        } else {
+            send();
+        }
     }
 
     function buffer(ctx, item, play, done, release) {
@@ -1186,7 +1225,7 @@
                         (resume || []).forEach(function (entry) {
                             add(byHash[entry.info_hash] || entry, entry.file_index);
                         });
-                        (torrents || []).forEach(function (torrent) { add(torrent); });
+                        (torrents || []).forEach(function (torrent) { if (!torrent.temporary) add(torrent); });
                         if (cards.length) self.build({ results: cards });
                         else self.empty();
                     }, failed);
@@ -1275,7 +1314,7 @@
     function torrentList() {
         var enabled = Lampa.Controller.enabled().name;
         api('GET', '/api/v1/torrents?sort=added&order=desc&limit=200', undefined, function (torrents) {
-            var items = (torrents || []).map(function (torrent) {
+            var items = (torrents || []).filter(function (torrent) { return !torrent.temporary; }).map(function (torrent) {
                 // Lampa renders Select items through a template: markup.
                 return { title: escapeHtml(torrent.title || torrent.name), subtitle: escapeHtml(Lampa.Utils.bytesToSize(torrent.size_bytes)), torrent: torrent };
             });
@@ -1346,6 +1385,11 @@
             param: { name: 'seedpipe_mytorrents', type: 'trigger', default: true },
             field: { name: t('seedpipe_mytorrents'), description: t('seedpipe_mytorrents_descr') },
             onChange: function () { placePages(); }
+        });
+        Lampa.SettingsApi.addParam({
+            component: 'seedpipe',
+            param: { name: 'seedpipe_keep', type: 'trigger', default: true },
+            field: { name: t('seedpipe_keep'), description: t('seedpipe_keep_descr') }
         });
         migratePrebuffer();
         var seconds = { auto: t('seedpipe_prebuffer_auto'), off: t('seedpipe_prebuffer_off') };

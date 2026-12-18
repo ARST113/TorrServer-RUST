@@ -377,6 +377,60 @@ check('continue a manually selected release after confirming its cut', function 
     routes['POST /api/v1/torrents'] = add;
 });
 
+(function () {
+    var files = routes['GET /api/v1/torrents/aa/files'];
+    var add = routes['POST /api/v1/torrents'];
+    routes['POST /api/v1/torrents'] = { json: { info_hash: 'aa' } };
+    routes['GET /api/v1/torrents/aa/files'] = { json: [{ index: 0, path: ['Film.mkv'], bytes: 1 }] };
+    var ajax = $.ajax;
+    var sent = {};
+    $.ajax = function (options) {
+        if (options.data) sent[options.url.replace(store.seedpipe_url, '')] = JSON.parse(options.data);
+        ajax(options);
+    };
+    var watch = function () {
+        sent = {};
+        Lampa.Torrent.start({ InfoHash: 'aa' }, { id: 7, title: 'Film' });
+        rows[rows.length - 1].handlers['hover:enter']();
+        return [sent['/api/v1/torrents'].temporary, sent['/api/v1/play'].temporary];
+    };
+    assert.deepStrictEqual(watch(), [undefined, undefined]);
+    store.seedpipe_keep = false;
+    assert.deepStrictEqual(watch(), [true, true]);
+    sent = {};
+    Lampa.Torrent.start({ MagnetUri: 'magnet:?xt=urn:btih:aa&tr=udp://t' }, { id: 7, title: 'Film' });
+    rows[rows.length - 1].handlers['hover:enter']();
+    assert.strictEqual(sent['/api/v1/play'].link, 'magnet:?xt=urn:btih:aa&tr=udp://t');
+    // A .torrent URL: fetched again only once the temporary torrent is gone.
+    var calls = [];
+    var record = $.ajax;
+    $.ajax = function (options) {
+        calls.push(options.type + ' ' + options.url.replace(store.seedpipe_url, ''));
+        record(options);
+    };
+    routes['GET /api/v1/torrents/aa'] = { json: { info_hash: 'aa' } };
+    Lampa.Torrent.start({ Link: 'http://indexer/dl/1' }, { id: 7, title: 'Film' });
+    calls = [];
+    rows[rows.length - 1].handlers['hover:enter']();
+    assert.deepStrictEqual(calls, ['GET /api/v1/torrents/aa', 'POST /api/v1/play']);
+    routes['GET /api/v1/torrents/aa'] = { status: 404, problem: { type: 'urn:seedpipe:problem:not-found' } };
+    calls = [];
+    sent = {};
+    rows[rows.length - 1].handlers['hover:enter']();
+    assert.deepStrictEqual(calls, ['GET /api/v1/torrents/aa', 'POST /api/v1/torrents', 'POST /api/v1/play']);
+    assert.strictEqual(sent['/api/v1/torrents'].link, 'http://indexer/dl/1');
+    assert.strictEqual(sent['/api/v1/torrents'].temporary, true);
+    assert.strictEqual(sent['/api/v1/play'].link, 'aa');
+    $.ajax = record;
+    delete routes['GET /api/v1/torrents/aa'];
+    delete store.seedpipe_keep;
+    $.ajax = ajax;
+    routes['GET /api/v1/torrents/aa/files'] = files;
+    routes['POST /api/v1/torrents'] = add;
+    checks++;
+    console.log('ok - with Keep torrents off, the add and the play are temporary, and a removed one comes back from its link');
+}());
+
 check('error from the server', function () {
     Lampa.Torrent.start({ MagnetUri: 'magnet:?xt=urn:btih:bb' }, { title: HOSTILE });
     var shown = markup[markup.length - 1];

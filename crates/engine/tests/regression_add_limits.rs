@@ -129,3 +129,38 @@ async fn a_cancelled_add_leaves_a_newer_add_of_its_hash_alone() {
     drop(silent);
     eng.shutdown().await;
 }
+
+/// An add that keeps, joining a temporary magnet add and giving up before the
+/// metadata arrives, still has the torrent kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_keeping_add_that_gives_up_still_keeps_a_joined_temporary_add() {
+    let fx = Fixture::new(64 * 1024, &[300_000], 6);
+    let peers = vec![seeder(&fx, Faults::default()).await];
+    let eng = engine(8 * MIB).await;
+    let link = Link::parse(&fx.info_hash.as_string()).unwrap();
+    let temporary = AddOptions {
+        peers,
+        temporary: true,
+        ..AddOptions::default()
+    };
+    let first = tokio::spawn({
+        let eng = eng.clone();
+        let link = link.clone();
+        async move {
+            eng.add_link_with_details(&link, temporary, Default::default())
+                .await
+        }
+    });
+    while !eng.is_resolving(&fx.info_hash) {
+        tokio::task::yield_now().await;
+    }
+    let gave_up = futures::FutureExt::now_or_never(eng.add_link_with_details(
+        &link,
+        AddOptions::default(),
+        Default::default(),
+    ));
+    assert!(gave_up.is_none(), "metadata resolved without any I/O");
+    let (t, _) = first.await.unwrap().unwrap();
+    assert!(!t.is_temporary(), "the joining add's keep was lost");
+    eng.shutdown().await;
+}

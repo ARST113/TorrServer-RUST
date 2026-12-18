@@ -160,3 +160,32 @@ async fn a_peer_that_held_a_connection_is_redialled_after_restart() {
     stop.store(true, Ordering::Release);
     second.shutdown().await;
 }
+
+/// A temporary torrent saves no known peers, not even on a clean stop: it
+/// leaves nothing in the store.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_temporary_torrent_saves_no_known_peers() {
+    let fx = Fixture::new(64 * 1024, &[1024 * 1024], 43);
+    let stop = Arc::new(AtomicBool::new(false));
+    let (addr, _log) = holding_peer(fx.info_hash, stop.clone()).await;
+    let store = Arc::new(MemStore::default());
+    let engine = Engine::start_with_store(config(), store.clone()).await;
+    let torrent = engine
+        .add(
+            fx.meta(),
+            AddOptions {
+                peers: vec![addr],
+                temporary: true,
+                ..AddOptions::default()
+            },
+        )
+        .unwrap();
+    wait_for_a_peer(&torrent, Duration::from_secs(10))
+        .await
+        .expect("the given peer is dialled");
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    engine.shutdown().await;
+    stop.store(true, Ordering::SeqCst);
+    let key = format!("peers/{}", fx.info_hash.as_string());
+    assert_eq!(store.get_value(&key).unwrap(), None);
+}

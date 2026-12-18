@@ -1096,6 +1096,7 @@ async fn it_replaces_choking_peers_at_the_target() {
             AddOptions {
                 peers: chokers,
                 sources: vec![std::sync::Arc::new(Late(good))],
+                ..AddOptions::default()
             },
         )
         .unwrap();
@@ -1180,6 +1181,7 @@ async fn it_replaces_slow_peers_with_a_fast_seeder_at_the_target() {
             AddOptions {
                 peers: slows,
                 sources: vec![std::sync::Arc::new(Late(fast))],
+                ..AddOptions::default()
             },
         )
         .unwrap();
@@ -1246,6 +1248,7 @@ async fn it_dials_past_the_target_while_a_reader_starves() {
             AddOptions {
                 peers: chokers,
                 sources: vec![std::sync::Arc::new(Late(good))],
+                ..AddOptions::default()
             },
         )
         .unwrap();
@@ -1379,6 +1382,7 @@ async fn it_rechokes_in_favour_of_peers_that_upload_to_us() {
             AddOptions {
                 peers,
                 sources: vec![std::sync::Arc::new(Late(trader))],
+                ..AddOptions::default()
             },
         )
         .unwrap();
@@ -1534,6 +1538,7 @@ async fn dials_are_counted_by_the_source_that_named_the_peer() {
             AddOptions {
                 peers: Vec::new(),
                 sources: vec![std::sync::Arc::new(Dht(good))],
+                ..AddOptions::default()
             },
         )
         .unwrap();

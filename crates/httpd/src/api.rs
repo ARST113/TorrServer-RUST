@@ -137,6 +137,9 @@ struct TorrentSummary {
     /// while a failed save waits for its retry.
     #[serde(skip_serializing_if = "Option::is_none")]
     persisted: Option<bool>,
+    /// Added to play without keeping: never stored, removed once idle.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    temporary: bool,
     peers: usize,
     /// Peer addresses discovery has named so far, connected or not.
     known_peers: usize,
@@ -205,6 +208,7 @@ fn summary(engine: &Engine, entry: &Entry) -> TorrentSummary {
         asleep: status.asleep,
         loaded: entry.is_loaded(),
         persisted: engine.persisted(&status.info_hash),
+        temporary: entry.is_temporary(),
         peers: status.peers,
         known_peers: status.known_peers,
         pieces_resident: status.pieces_resident,
@@ -993,6 +997,12 @@ const INVALID_WAIT: Problem = Problem::new(
     "wait_seconds must be a whole number from 0 to 120, given once",
 );
 
+const INVALID_TEMPORARY: Problem = Problem::new(
+    StatusCode::BAD_REQUEST,
+    "invalid-temporary",
+    "temporary must be true or false",
+);
+
 #[derive(Deserialize)]
 struct AddQuery {
     wait_seconds: Option<u64>,
@@ -1028,6 +1038,17 @@ const BAD_TORRENT: Problem = Problem::new(
     "the torrent file is not valid BitTorrent v1 metainfo",
 );
 
+/// How an add treats the temporary flag ([`AddOptions::temporary`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Keeping {
+    /// Kept, and keeps a temporary torrent already registered.
+    Keep,
+    /// A new torrent is temporary; a registered one stays as it is.
+    Temporary,
+    /// A new torrent is kept; a registered one stays as it is.
+    AsIs,
+}
+
 /// Add `link`, waiting at most `wait` for a new magnet's metadata ([`ADD_WAIT`]
 /// for anything else). A magnet keeps resolving in the engine after that (up
 /// to its metadata timeout), and a retry joins it, so slow metadata answers
@@ -1039,6 +1060,7 @@ pub(crate) async fn resolve(
     link: Link,
     details: TorrentDetails,
     wait: Duration,
+    keeping: Keeping,
 ) -> Result<(TorrentHandle, bool), Problem> {
     let details = normalize_details(details)?;
     let magnet = matches!(link, Link::Magnet { .. });
@@ -1047,12 +1069,18 @@ pub(crate) async fn resolve(
         Link::Magnet { info_hash, .. } if engine.entry(info_hash).is_none() => wait,
         _ => ADD_WAIT,
     };
-    match tokio::time::timeout(
-        wait,
-        engine.add_link_with_details(&link, AddOptions::default(), details),
-    )
-    .await
-    {
+    let opts = AddOptions {
+        temporary: keeping == Keeping::Temporary,
+        ..AddOptions::default()
+    };
+    let add = async {
+        if keeping == Keeping::Keep {
+            engine.add_link_with_details(&link, opts, details).await
+        } else {
+            engine.add_link_as_is(&link, opts, details).await
+        }
+    };
+    match tokio::time::timeout(wait, add).await {
         Ok(Ok(torrent)) => Ok(torrent),
         Ok(Err(error)) => Err(add_problem(&error, magnet)),
         Err(_) => Err(STILL_RESOLVING),
@@ -1235,6 +1263,7 @@ async fn add(State(engine): State<Engine>, req: Request) -> Result<Response, Pro
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split(';').next())
         .map(str::trim);
+    let mut temporary = false;
     let (link, details) = match content_type {
         Some(t) if t.eq_ignore_ascii_case("multipart/form-data") => {
             let form = Multipart::from_request(req, &engine)
@@ -1266,6 +1295,9 @@ async fn add(State(engine): State<Engine>, req: Request) -> Result<Response, Pro
                 wait = metadata_wait(Some(seconds.ok_or(INVALID_WAIT)?), ADD_WAIT)
                     .ok_or(INVALID_WAIT)?;
             }
+            if let Some(value) = input.get("temporary").filter(|v| !v.is_null()) {
+                temporary = value.as_bool().ok_or(INVALID_TEMPORARY)?;
+            }
             let link = add_link(&engine, link).await?;
             if let Some(category) = input.get("category") {
                 TorrentCategory::deserialize(category).map_err(|_| INVALID_CATEGORY)?;
@@ -1286,7 +1318,19 @@ async fn add(State(engine): State<Engine>, req: Request) -> Result<Response, Pro
         Link::Magnet { info_hash, .. } => Some(*info_hash),
         _ => None,
     };
-    let (torrent, created) = match resolve(&engine, link, details, wait).await {
+    let (torrent, created) = match resolve(
+        &engine,
+        link,
+        details,
+        wait,
+        if temporary {
+            Keeping::Temporary
+        } else {
+            Keeping::Keep
+        },
+    )
+    .await
+    {
         Ok(added) => added,
         Err(problem) => return Ok(with_add_job(&engine, problem, job)),
     };
@@ -1808,7 +1852,7 @@ const BAD_RESUME: Problem = Problem::new(
 const RESUME_UNAVAILABLE: Problem = Problem::new(
     StatusCode::CONFLICT,
     "resume-unavailable",
-    "resume positions are kept only with persistence on",
+    "resume positions are kept only with persistence on, and never for a temporary torrent",
 );
 const RESUME_NOT_SAVED: Problem = Problem::new(
     StatusCode::SERVICE_UNAVAILABLE,
@@ -1896,6 +1940,7 @@ fn resume_result(engine: &Engine, result: Result<(), EngineError>) -> Result<Sta
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(EngineError::NotFound) => Err(NOT_FOUND),
         Err(EngineError::NoSuchFile) => Err(FILE_NOT_FOUND),
+        Err(EngineError::Temporary) => Err(RESUME_UNAVAILABLE),
         Err(_) if !engine.is_persistent() => Err(RESUME_UNAVAILABLE),
         // A real store failure (full disk, I/O): the client should retry, not
         // conclude persistence is off.

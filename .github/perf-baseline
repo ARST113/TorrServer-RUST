@@ -1,0 +1,19 @@
+# Nightly benchmark costs, checked by .github/scripts/perf-gate.py: one
+# "metric<TAB>value" line each, larger is slower. Nightly fails when a run is
+# more than 1.5x its line, and when a metric listed here was not measured.
+# A metric without a line is recorded in the perf history but not gated.
+#
+# Raise a line in the same change as the slowdown and say why in the commit;
+# lower it when a change makes the benchmark faster. Take the median of several
+# nightly runs: GitHub's ubuntu-24.04 runners come in faster and slower
+# machines, about 1.3x apart on the same code.
+#
+# The median of the four nightlies of 2026-12-16 to 2026-12-19, all on faster
+# machines. The worst values of the 16 nightlies before this file were 702, 326
+# and 819330, up to 1.43x these lines, all on slower machines.
+#
+# Not gated: cache_hit_ttfb, whose median varied 2.7x between runs (its test
+# fails at a p99 over 2 ms), and the p99 tails.
+fill_128p_4r.turn_p50_ns	499
+fill_128p_4r.fill_peer_p50_ns	254
+loopback_throughput.ns_per_mib	572800

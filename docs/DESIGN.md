@@ -766,7 +766,7 @@ Gate levels:
 - **N:** nightly.
 - **M:** manual or lab box.
 
-The levels below are the plan. What runs today: CI (`.github/workflows/ci.yml`) runs strict clippy and `cargo test --locked --workspace --all-features` on every push to main, every pull request and every release tag, on Linux, macOS and Windows, so every test that `cargo test` runs without `--ignored` is G; CI also runs cargo-deny. The nightly workflow (`.github/workflows/nightly.yml`) is N: loom, Miri on the store's unsafe-path tests, 300 fresh simulation seeds in release mode, the ignored release gates with a perf history, 15 minutes of fuzzing per target, and the advisory scan. Its first hosted run is still to come.
+The levels below are the plan. What runs today: CI (`.github/workflows/ci.yml`) runs strict clippy and `cargo test --locked --workspace --all-features` on every push to main, every pull request and every release tag, on Linux, macOS and Windows, so every test that `cargo test` runs without `--ignored` is G; CI also runs cargo-deny. The nightly workflow (`.github/workflows/nightly.yml`) is N: loom, Miri on the store's unsafe-path tests, 300 fresh simulation seeds in release mode, the ignored release gates with a perf history, 15 minutes of fuzzing per target, and the advisory scan.
 
 | Section | Status | What exists |
 |---|---|---|
@@ -779,7 +779,7 @@ The levels below are the plan. What runs today: CI (`.github/workflows/ci.yml`) 
 | 13.5 Interop | manual | `wire/tests/interop.rs` is `#[ignore]`d and needs external seeders or a leecher. |
 | 13.6 Real swarm | manual | `bench/ab.sh`, results under `bench/history/`; there is no `seedpipe bench`. |
 | 13.7 Soak | planned | None. |
-| 13.8 Micro-benchmarks | partial | No criterion benches. Nightly runs `fill_128p_4r` (`sched/src/tests/bench.rs`) and the loopback throughput and cache-hit TTFB gates in release mode, keeps their numbers as a history artifact, and fails when a median is 1.5x the last accepted run (`.github/scripts/perf-gate.py`); tails are recorded only. |
+| 13.8 Micro-benchmarks | partial | No criterion benches. Nightly runs `fill_128p_4r` (`sched/src/tests/bench.rs`) and the loopback throughput and cache-hit TTFB gates in release mode, keeps their numbers as a history artifact, and fails when a scheduler median or the loopback cost is over 1.5x its line in `.github/perf-baseline` (`.github/scripts/perf-gate.py`); cache-hit TTFB, which has its own 2 ms p99 limit, and the tails are recorded only. |
 | 13.9 Player matrix | manual, partial | Desktop players and the RT-G2 by hand; no recorded matrix. The TV install, upgrade, D-pad and hand-off checklist is in [Releasing](release.md). |
 | Release gate | partial | `bin/seedpipe/tests/release_gate.rs`: reopening committed state (the only fixture is the current format) and previous-release state once one exists, auth, network recovery, an absolute idle-RSS ceiling with OS metrics (no growth gate). Runs in `cargo test`; against shipped archives only in the release workflow, which has not yet run on GitHub. |
 

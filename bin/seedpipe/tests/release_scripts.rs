@@ -1,5 +1,6 @@
 //! The release workflow's helper scripts (.github/scripts): the version and
-//! Android versionCode every artefact carries, and the binary-size gate.
+//! Android versionCode every artefact carries, the binary-size gate, and the
+//! nightly perf gate.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -559,4 +560,78 @@ fn package_manifests_render_from_the_release_sums() {
         String::from_utf8_lossy(&missing.stderr).contains("seedpipe-1.2.3-windows-x86_64.zip"),
         "{missing:?}"
     );
+}
+
+/// Runs the perf gate on `current` against `baseline` (None: no such file);
+/// also returns the history it wrote.
+fn perf_gate(baseline: Option<&str>, current: &str) -> (Output, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("perf-baseline");
+    if let Some(text) = baseline {
+        std::fs::write(&base, text).unwrap();
+    }
+    let bench = dir.path().join("bench.tsv");
+    let history = dir.path().join("history.tsv");
+    std::fs::write(&bench, current).unwrap();
+    let out = Command::new("python3")
+        .arg(root().join(".github/scripts/perf-gate.py"))
+        .args([&base, &bench, &history])
+        .output()
+        .unwrap();
+    let rows = std::fs::read_to_string(&history).unwrap_or_default();
+    (out, rows)
+}
+
+#[test]
+fn perf_gate_fails_over_the_limit_and_records_every_run() {
+    let baseline = "# comment\na.p50_ns\t100\n";
+    // b has no baseline line: recorded, never gated.
+    let (out, history) = perf_gate(Some(baseline), "a.p50_ns\t150\nb.p99_ns\t9999\n");
+    assert!(out.status.success(), "1.5x is allowed: {out:?}");
+    assert_eq!(history.lines().count(), 2, "{history}");
+
+    let (out, history) = perf_gate(Some(baseline), "a.p50_ns\t151\nb.p99_ns\t9999\n");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        stdout(&out).contains("::error::perf-gate: a.p50_ns is 1.51x"),
+        "{out:?}"
+    );
+    assert_eq!(history.lines().count(), 2, "a failed run is recorded too");
+}
+
+#[test]
+fn perf_gate_never_passes_without_a_baseline_or_a_gated_metric() {
+    let bad = [
+        None,
+        Some(""),
+        Some("# only a comment\n"),
+        Some("a.p50_ns 10\n"),
+        Some("a.p50_ns\t0\n"),
+    ];
+    for baseline in bad {
+        let (out, _) = perf_gate(baseline, "a.p50_ns\t10\n");
+        assert_eq!(out.status.code(), Some(2), "{baseline:?}: {out:?}");
+    }
+    let (out, _) = perf_gate(Some("a.p50_ns\t10\nb.p50_ns\t10\n"), "a.p50_ns\t10\n");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        stdout(&out).contains("b.p50_ns was not measured"),
+        "{out:?}"
+    );
+}
+
+/// The committed baseline parses and gates these metrics. Its values are not
+/// repeated here, so a new baseline needs no change to this test.
+#[test]
+fn the_committed_perf_baseline_gates_the_benchmarks() {
+    let baseline = std::fs::read_to_string(root().join(".github/perf-baseline")).unwrap();
+    let (out, _) = perf_gate(Some(&baseline), &baseline);
+    assert!(out.status.success(), "{out:?}");
+    for metric in [
+        "fill_128p_4r.turn_p50_ns",
+        "fill_128p_4r.fill_peer_p50_ns",
+        "loopback_throughput.ns_per_mib",
+    ] {
+        assert!(baseline.contains(&format!("\n{metric}\t")), "{metric}");
+    }
 }

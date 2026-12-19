@@ -8,11 +8,6 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
-    inputs:
-      accept_perf:
-        description: "Save this run's benchmark numbers as the perf baseline even when slower"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -121,11 +116,11 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
           rustup default "$RUST_VERSION"
-      - name: Restore the perf baseline and history
+      - name: Restore the perf history
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: perf
-          key: perf-${{ runner.os }}-${{ github.run_id }}
+          key: perf-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: perf-${{ runner.os }}-
       # The ignored release gates (DESIGN §12) and the scheduler benchmark;
       # each appends its numbers to SEEDPIPE_BENCH_OUT.
@@ -137,30 +132,26 @@ jobs:
           cargo test --locked --release -p seedpipe-sched bench_fill -- --ignored --nocapture
           cargo test --locked --release -p seedpipe-engine --test swarm it_loopback_throughput -- --ignored --nocapture
           cargo test --locked --release -p seedpipe-httpd --test http it_cache_hit_ttfb -- --ignored --nocapture
-      # The baseline moves only on the first run or when accepted by hand, so a
-      # slow creep of small regressions still trips the gate.
-      - name: Perf gate (fails when a median is 1.5x the baseline)
-        id: gate
-        continue-on-error: ${{ inputs.accept_perf == true }}
+      # The baseline is committed, so it moves only in a reviewed change; a lost
+      # cache costs history rows, not the gate.
+      - name: Perf gate (fails when a cost is over 1.5x .github/perf-baseline)
         run: |
           mkdir -p perf
-          python3 .github/scripts/perf-gate.py perf/baseline.tsv "$RUNNER_TEMP/bench.tsv" perf/history.tsv
-      - name: Keep these numbers as the baseline
-        if: ${{ steps.bench.outcome == 'success' && (hashFiles('perf/baseline.tsv') == '' || inputs.accept_perf == true) }}
-        run: cp "$RUNNER_TEMP/bench.tsv" perf/baseline.tsv
-      - name: Save the perf baseline and history
-        if: ${{ steps.bench.outcome == 'success' && (steps.gate.outcome == 'success' || inputs.accept_perf == true) }}
+          python3 .github/scripts/perf-gate.py .github/perf-baseline "$RUNNER_TEMP/bench.tsv" perf/history.tsv
+      # Also after a failed gate: the slow run belongs in the history.
+      - name: Save the perf history
+        if: ${{ !cancelled() && steps.bench.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: perf
-          key: perf-${{ runner.os }}-${{ github.run_id }}
+          key: perf-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload the perf history
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-${{ github.run_id }}
           path: |
-            perf/
+            perf/history.tsv
             ${{ runner.temp }}/bench.tsv
           retention-days: 90
 

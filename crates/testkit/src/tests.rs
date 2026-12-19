@@ -276,6 +276,68 @@ fn retry_after_a_silent_cancel_is_a_live_request() {
     assert_eq!(rep.bytes.cancelled_arrived, 0);
 }
 
+/// A peer without Fast drops a cancelled request silently. When the piece is reset
+/// and the block asked for again, the block that arrives answers the new request,
+/// not the old one.
+#[test]
+fn a_block_after_a_silent_cancel_and_a_reset_answers_the_new_request() {
+    let key = BlockKey::new(0, 1);
+    let scn = base(256 * KIB as u32, MIB)
+        .peer(PeerSpec::seeder(RATE_100MS, ticks::ms(100)).fast(false))
+        .player(PlaySpec::download())
+        .at(
+            ticks::secs(3),
+            Action::Open {
+                player: 0,
+                file: 0,
+                off: 0,
+            },
+        );
+    let mut cancelled = false;
+    let (rep, ev) = run_fn(&scn, move |ev, _, b, out| match ev {
+        Event::PeerJoined { peer, .. } => out.push(Command::Interest {
+            peer: *peer,
+            on: true,
+        }),
+        Event::Unchoked(_) => {
+            reserve(b, 1);
+            out.extend([req(0, 0, 0), req(0, 0, 1)]);
+        }
+        Event::Sent { key: sent, .. } if *sent == key && !cancelled => {
+            cancelled = true;
+            out.push(Command::Cancel {
+                peer: PeerSlot(0),
+                key,
+            });
+        }
+        Event::ReaderOpen { .. } => {
+            out.push(Command::Reset {
+                piece: PieceIdx(0),
+                new_generation: Gen(1),
+                strike: Default::default(),
+            });
+            out.push(Command::Request {
+                peer: PeerSlot(0),
+                key,
+                generation: Gen(1),
+                critical: false,
+            });
+        }
+        _ => {}
+    });
+    rep.assert_clean();
+    assert_eq!(rep.peers[0].cancels_honored, 1);
+    assert!(
+        ev.iter().any(|(_, e)| matches!(
+            e,
+            Event::BlockDone { key: k, generation: Gen(1), dup: false, .. } if *k == key
+        )),
+        "{:?}",
+        block_done_times(&ev)
+    );
+    assert_eq!(rep.bytes.stale, 0);
+}
+
 #[test]
 fn reader_reports_its_move_before_waiting_at_a_piece_boundary() {
     let mut scn = base(32 * KIB as u32, 128 * KIB)

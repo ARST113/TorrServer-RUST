@@ -730,8 +730,9 @@ fn sim_long_tail_tv() {
 /// rate-mixed runs (heterogeneous peers, seeks, a flat-out download) matches,
 /// byte for byte, the report the 0.7.0 scheduler gave (`tests/legacy_0_7_0/`,
 /// recorded with `sim_run <scenario> <seed> 1 --json` on 0.7.0, less the later
-/// "throughput" key). If the report format changes, record them again from a
-/// 0.7.0 checkout with the new report code.
+/// "throughput" key). If the report format or the simulator changes, record them
+/// again from a 0.7.0 checkout with the new code (done for `random_mix_7` when the
+/// simulator began to match blocks to requests as the engine does).
 #[test]
 fn legacy_switches_reproduce_0_7_0() {
     type Make = fn(u64) -> Scenario;

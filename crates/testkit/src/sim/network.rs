@@ -114,13 +114,7 @@ impl<D: Driver> Sim<'_, D> {
         let last = items.last().map(|(k, _)| *k);
         for (key, generation) in items {
             let peer = &mut self.peers[i];
-            let wire = peer.l_wire.entry(key).or_default();
-            if !peer.spec.fast {
-                // A peer without Fast sends no Reject for an honored Cancel. A retry
-                // in the same generation replaces that request's wire record.
-                wire.retain(|w| !w.cancelled || w.generation != generation);
-            }
-            wire.push_back(Wire {
+            peer.l_wire.entry(key).or_default().push_back(Wire {
                 generation,
                 cancelled: false,
             });
@@ -307,7 +301,31 @@ impl<D: Driver> Sim<'_, D> {
         self.try_serve(i);
     }
 
-    pub(super) fn pop_wire(&mut self, i: usize, key: BlockKey) -> Option<Wire> {
+    /// A block for `key` arrived: the request it answers, matched as the engine does
+    /// (`Inflight::take_for_piece`). The oldest live request comes first, whatever
+    /// its generation: a peer without Fast that honored our Cancel says nothing, so
+    /// the cancelled request before it may never be answered.
+    fn take_wire(&mut self, i: usize, key: BlockKey) -> Option<Wire> {
+        let p = &mut self.peers[i];
+        let q = p.l_wire.get_mut(&key)?;
+        let w = match q.iter().position(|w| !w.cancelled) {
+            Some(at) => {
+                let w = q.remove(at);
+                if !p.spec.fast {
+                    q.drain(..at);
+                }
+                w
+            }
+            None => q.pop_front(),
+        };
+        if q.is_empty() {
+            p.l_wire.remove(&key);
+        }
+        w
+    }
+
+    /// The peer rejected the oldest request for `key`.
+    fn pop_wire(&mut self, i: usize, key: BlockKey) -> Option<Wire> {
         let wire = &mut self.peers[i].l_wire;
         let q = wire.get_mut(&key)?;
         let w = q.pop_front();
@@ -323,7 +341,7 @@ impl<D: Driver> Sim<'_, D> {
         match msg {
             Down::Block { key, corrupt } => {
                 let size = self.geom.block_size(key) as u64;
-                let Some(w) = self.pop_wire(i, key) else {
+                let Some(w) = self.take_wire(i, key) else {
                     self.rep.bytes.unsolicited += size;
                     return;
                 };

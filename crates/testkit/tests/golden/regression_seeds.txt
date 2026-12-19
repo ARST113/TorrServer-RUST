@@ -17,3 +17,8 @@
 59
 72
 180  # parole: an owner whose request timed out kept the piece (failed on an early tuning, not on main)
+8186
+14215  # simulator: credited a block to a request the peer had silently cancelled
+15057  # a verified piece kept the unused emergency slabs from readers a few slabs short
+# 15256 is left out: it still waits 19.4 s (limit 19 s). Corrupt blocks leave a 16 MiB
+# piece to one peer, which serves the nearer blocks of newer readers first.

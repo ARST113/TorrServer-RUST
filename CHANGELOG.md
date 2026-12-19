@@ -37,6 +37,12 @@ date when cutting the release.
   instead of downloading it. It is signed with the release key, so it installs
   over earlier `-yaos` releases and over the plain APK, and the other way round.
 
+### Fixed
+
+- Several players at once could all stop for many seconds when the cache was
+  full: a finished piece kept the spare memory from players that needed only a
+  little more to finish theirs. It showed with large pieces and a small cache.
+
 ## [1.3.0] - 2026-12-18
 
 ### Added

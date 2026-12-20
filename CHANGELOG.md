@@ -45,6 +45,10 @@ date when cutting the release.
   the page in the console and on the TV's detail screen, saves one as an
   ordinary torrent, as an add of its magnet link without `"temporary"` does.
 
+- `seedpipe play SOURCE --temporary` and `seedpipe add SOURCE --temporary` play
+  or add a torrent without keeping it in the library, and `seedpipe ls` marks
+  such torrents `(temporary)`.
+
 - Each release carries `seedpipe-tv-X.Y.Z-yaos.apk` for Yandex stations
   (YaOS), which refuse apps that may install other apps: the TV app without
   that permission, installed through Я.Диалоги. Its **Check for updates** and

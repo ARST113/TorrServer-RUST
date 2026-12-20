@@ -429,6 +429,114 @@ async fn add_takes_torrent_urls_and_base32_hashes() {
     );
 }
 
+/// [`series`] from a daemon that takes `temporary`.
+fn temporary_series(request: &str) -> (u16, String) {
+    if request == "POST /api/v1/torrents" {
+        let body = format!(
+            r#"{{"info_hash":"{HASH}","name":"Show.S01","peers":0,"asleep":false,"temporary":true}}"#
+        );
+        return (201, body);
+    }
+    series(request)
+}
+
+/// What v1.3 answers to a form field it does not know.
+fn old_daemon(request: &str) -> (u16, String) {
+    if request == "POST /api/v1/torrents" {
+        return (400, r#"{"detail":"expected a v1 magnet, info hash, http(s) link to a .torrent file, or torrent body"}"#.to_owned());
+    }
+    series(request)
+}
+
+/// A daemon that refuses the file itself.
+fn bad_torrent(request: &str) -> (u16, String) {
+    if request == "POST /api/v1/torrents" {
+        return (400, r#"{"detail":"not valid metainfo"}"#.to_owned());
+    }
+    series(request)
+}
+
+/// `--temporary` reaches the daemon with a magnet and with a file, and a
+/// torrent that is kept after all is reported, even with --quiet.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn temporary_sources_are_not_kept() {
+    let magnet = format!("magnet:?xt=urn:btih:{HASH}");
+    let (server, seen) = fake_daemon(temporary_series).await;
+    let file = format!("{server}/file.torrent");
+    for args in [
+        ["play", &magnet, "--temporary", "--prebuffer=0"],
+        ["play", HASH, "--temporary", "--prebuffer=0"],
+        ["add", &file, "--temporary", "--human"],
+    ] {
+        let out = seedpipe(&[&args[..], &["--server", &server]].concat()).await;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{stderr}");
+        assert!(!stderr.contains("warning"), "{stderr}");
+        assert_eq!(stdout.contains("(temporary)"), args[0] == "add", "{stdout}");
+    }
+    let posts: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(request, _)| request == "POST /api/v1/torrents")
+        .map(|(_, body)| body.clone())
+        .collect();
+    assert_eq!(posts.len(), 3, "{posts:?}");
+    for json in &posts[..2] {
+        assert!(json.contains(r#""temporary":true"#), "{json}");
+    }
+    assert!(
+        posts[2].contains("name=\"temporary\"\r\n\r\ntrue\r\n"),
+        "{}",
+        posts[2]
+    );
+
+    let (server, seen) = fake_daemon(series).await;
+    let out = seedpipe(&["add", &magnet, "--temporary", "-q", "--server", &server]).await;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("stays in the library"), "{stderr}");
+    // Nothing to add: refused before anything is asked of the daemon.
+    let asked = seen.lock().unwrap().len();
+    let out = seedpipe(&["play", "show", "--temporary", "--server", &server]).await;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("--temporary needs a source"), "{stderr}");
+    assert_eq!(seen.lock().unwrap().len(), asked);
+
+    let (server, _) = fake_daemon(old_daemon).await;
+    let file = format!("{server}/file.torrent");
+    let out = seedpipe(&["add", &file, "--temporary", "--server", &server]).await;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("up to 1.3"), "{stderr}");
+    let (server, _) = fake_daemon(bad_torrent).await;
+    let file = format!("{server}/file.torrent");
+    let out = seedpipe(&["add", &file, "--temporary", "--server", &server]).await;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("not valid metainfo"), "{stderr}");
+    assert!(!stderr.contains("up to 1.3"), "{stderr}");
+}
+
+/// While its player runs, `play --temporary` keeps telling the daemon that the
+/// torrent is in use; an ordinary play does not.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_running_player_holds_a_temporary_torrent() {
+    let magnet = format!("magnet:?xt=urn:btih:{HASH}");
+    for (flag, links) in [("--temporary", 2), ("--start-over", 1)] {
+        let (server, seen) = fake_daemon(temporary_series).await;
+        let args = ["play", &magnet, flag, "--prebuffer=0", "--server", &server];
+        let out = seedpipe(&[&args[..], &["--exec", "sh -c 'sleep 1' {url}"]].concat()).await;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{stderr}");
+        let seen = seen.lock().unwrap();
+        let asked = seen.iter().filter(|(r, _)| r.ends_with("/playback"));
+        assert_eq!(asked.count(), links, "{flag}: {seen:?}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn info_reads_a_torrent_from_standard_input() {
     let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_seedpipe"))

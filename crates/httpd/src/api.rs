@@ -1341,6 +1341,8 @@ async fn add(State(engine): State<Engine>, req: Request) -> Result<Response, Pro
             Ok(added) => added,
             Err(problem) => return Ok(with_add_job(&engine, problem, job)),
         };
+    // An idle temporary torrent added again gets its whole wait again.
+    torrent.touch();
     let entry = Entry::Active(torrent.clone());
     let body = Json(summary(&engine, &entry));
     Ok(if created {
@@ -1471,6 +1473,11 @@ async fn playback(
         input.file,
         input.ttl_seconds.unwrap_or(DEFAULT_PLAYBACK_TTL_SECS),
     )?;
+    // The link counts as use, as in `POST /play`. Not in `playback_link`: an
+    // open console page makes links too, and must not hold a torrent.
+    if let Ok(Entry::Active(torrent)) = get_entry(&engine, &ih) {
+        torrent.touch();
+    }
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(link)).into_response())
 }
 

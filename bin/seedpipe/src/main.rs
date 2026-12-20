@@ -287,6 +287,14 @@ enum Cmd {
         /// HTTP(S) URL of a .torrent, or - to read one from standard input.
         #[arg(value_name = "SOURCE")]
         link: String,
+        /// Add it to play without keeping it.
+        ///
+        /// The daemon never saves it or its resume positions, and removes it
+        /// 5 minutes after its last use. A player paused for about 10 minutes
+        /// no longer counts as use. Add it again without this option to keep
+        /// it. A torrent already in the library stays there.
+        #[arg(long)]
+        temporary: bool,
         #[command(flatten)]
         details: daemon::AddDetails,
         #[command(flatten)]
@@ -443,7 +451,8 @@ enum Cmd {
     #[command(after_long_help = "Examples
   seedpipe play 'the show' E03 --exec mpv
   seedpipe play 3fa9 --start-over --exec 'vlc --fullscreen {url}'
-  seedpipe play movie --exec 'open -a IINA'")]
+  seedpipe play movie --exec 'open -a IINA'
+  seedpipe play 'magnet:?xt=urn:btih:…' --temporary --exec mpv")]
     Play {
         /// The torrent: an info hash, a unique prefix of one, or part of its
         /// title; or a source to add first (a magnet, a .torrent file or URL, or -).
@@ -452,6 +461,16 @@ enum Cmd {
         /// A file index from seedpipe files, or a unique part of the file's name.
         #[arg(value_name = "FILE")]
         file: Option<String>,
+        /// Play a source without keeping it in the library.
+        ///
+        /// The daemon never saves it or its resume positions, and removes it
+        /// 5 minutes after its last use. While a player started with --exec
+        /// runs, even paused, it stays; with a printed URL, or a command that
+        /// exits at once, a pause of about 10 minutes loses it. TORRENT must
+        /// be a source to add, which here includes an info hash. A torrent
+        /// already in the library stays there.
+        #[arg(long)]
+        temporary: bool,
         /// Play from the beginning instead of where the file stopped.
         #[arg(long)]
         start_over: bool,
@@ -922,10 +941,16 @@ async fn run(cmd: Cmd) -> Result<(), daemon::Failure> {
         Cmd::Serve(options) => daemon::serve(*options).await.map_err(Into::into),
         Cmd::Add {
             link,
+            temporary,
             details,
             remote,
             output,
-        } => remote.connect()?.add(link, details, output).await,
+        } => {
+            remote
+                .connect()?
+                .add(link, details, temporary, output)
+                .await
+        }
         Cmd::Edit {
             torrent,
             details,
@@ -1026,6 +1051,7 @@ async fn run(cmd: Cmd) -> Result<(), daemon::Failure> {
         Cmd::Play {
             torrent,
             file,
+            temporary,
             start_over,
             exec,
             ttl,
@@ -1039,6 +1065,7 @@ async fn run(cmd: Cmd) -> Result<(), daemon::Failure> {
                 .play(play::Play {
                     torrent,
                     file,
+                    temporary,
                     start_over,
                     exec,
                     ttl,

@@ -13,6 +13,8 @@ const ESTIMATE_REWIND_MS: u64 = 10_000;
 pub(crate) struct Play {
     pub(crate) torrent: String,
     pub(crate) file: Option<String>,
+    /// Add the source without keeping it.
+    pub(crate) temporary: bool,
     pub(crate) start_over: bool,
     pub(crate) exec: Option<String>,
     pub(crate) ttl: Option<u64>,
@@ -116,14 +118,17 @@ pub(crate) fn player_argv(
 
 impl Remote {
     /// Register a source given to `play` (a magnet, file, URL or stdin; a
-    /// torrent already registered is kept as it is) and return its hash.
-    async fn add_for_play(&self, source: &str) -> Result<Id20, Failure> {
+    /// torrent already registered is kept as it is) and return its hash. With
+    /// `temporary` a new one is not kept.
+    async fn add_for_play(&self, source: &str, temporary: bool) -> Result<Id20, Failure> {
         #[derive(serde::Deserialize)]
         struct Added {
             info_hash: String,
             name: String,
         }
-        let body = self.register(source, crate::daemon::no_details()).await?;
+        let body = self
+            .register(source, crate::daemon::no_details(), temporary)
+            .await?;
         let added: Added = serde_json::from_str(&body).map_err(|e| e.to_string())?;
         if !self.quiet() {
             eprintln!("added {} ({})", added.name, added.info_hash);
@@ -141,8 +146,15 @@ impl Remote {
         if let Some(cmd) = &play.exec {
             player_argv(cmd, "", 0, crate::POSIX_WORDS)?;
         }
-        let hash = if crate::source::is_source(&play.torrent) {
-            self.add_for_play(&play.torrent).await?
+        // An info hash names a registered torrent, or with --temporary one to add.
+        let source = crate::source::is_source(&play.torrent)
+            || (play.temporary && crate::source::info_hash(&play.torrent).is_some());
+        let hash = if source {
+            self.add_for_play(&play.torrent, play.temporary).await?
+        } else if play.temporary {
+            return Err(
+                "--temporary needs a source to add: a magnet, an info hash, a .torrent file or URL, or -".into(),
+            );
         } else {
             self.resolve(&play.torrent, crate::select::Naming::Loose)
                 .await?
@@ -193,11 +205,16 @@ impl Remote {
             );
         }
         let (program, args) = argv.split_first().ok_or("empty --exec command")?;
-        let status = tokio::process::Command::new(program)
-            .args(args)
-            .status()
-            .await
-            .map_err(|e| format!("cannot run {program}: {e}"))?;
+        let player = tokio::process::Command::new(program).args(args).status();
+        let status = if play.temporary {
+            tokio::select! {
+                status = player => status,
+                never = self.hold(hash) => match never {},
+            }
+        } else {
+            player.await
+        };
+        let status = status.map_err(|e| format!("cannot run {program}: {e}"))?;
         if status.success() {
             Ok(())
         } else {

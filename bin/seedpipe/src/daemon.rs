@@ -1893,6 +1893,8 @@ struct TorrentSummary {
     peers: usize,
     asleep: bool,
     persisted: Option<bool>,
+    #[serde(default)]
+    temporary: bool,
 }
 
 impl TorrentSummary {
@@ -1900,6 +1902,8 @@ impl TorrentSummary {
         let state = if self.asleep { " (asleep)" } else { "" };
         let persistence = if self.persisted == Some(false) {
             " (save pending)"
+        } else if self.temporary {
+            " (temporary)"
         } else {
             ""
         };
@@ -2135,18 +2139,21 @@ impl Remote {
         &self,
         link: String,
         details: AddDetails,
+        temporary: bool,
         output: Output,
     ) -> Result<(), Failure> {
-        let body = self.register(&link, details.fields()).await?;
+        let body = self.register(&link, details.fields(), temporary).await?;
         Ok(output.print_torrent(&body)?)
     }
 
     /// Register a torrent from `source` (see [`crate::source`]) with the
-    /// details in `fields`, and return the daemon's summary.
+    /// details in `fields`, and return the daemon's summary. With `temporary`
+    /// a new torrent is not kept; one that stays in the library is reported.
     pub(crate) async fn register(
         &self,
         source: &str,
         fields: [(&'static str, Option<String>); 5],
+        temporary: bool,
     ) -> Result<String, Failure> {
         let client = Self::client()?;
         let crate::source::Source { link: parsed, text } =
@@ -2161,6 +2168,9 @@ impl Remote {
                         payload.insert((*key).to_owned(), value.clone().into());
                     }
                 }
+                if temporary {
+                    payload.insert("temporary".to_owned(), true.into());
+                }
                 serde_json::Value::Object(payload).to_string()
             }
             Link::Torrent(_) => String::new(),
@@ -2168,7 +2178,9 @@ impl Remote {
         let build = || -> Result<reqwest::RequestBuilder, String> {
             let request = self.request_with_client(&client, reqwest::Method::POST, TORRENTS)?;
             Ok(match &parsed {
-                Link::Torrent(bytes) if fields.iter().any(|(_, value)| value.is_some()) => {
+                Link::Torrent(bytes)
+                    if temporary || fields.iter().any(|(_, value)| value.is_some()) =>
+                {
                     let form = reqwest::multipart::Form::new().part(
                         "torrent",
                         reqwest::multipart::Part::bytes(bytes.clone()).file_name("upload.torrent"),
@@ -2177,6 +2189,11 @@ impl Remote {
                         Some(value) => form.text(*name, value.clone()),
                         None => form,
                     });
+                    let form = if temporary {
+                        form.text("temporary", "true")
+                    } else {
+                        form
+                    };
                     request.multipart(form)
                 }
                 Link::Torrent(bytes) => request
@@ -2201,7 +2218,27 @@ impl Remote {
             ));
         }
         if !status.is_success() {
-            return Err(Failure::response(status, &body));
+            let mut failure = Failure::response(status, &body);
+            // What daemons up to 1.3 answer to a form field they do not know;
+            // a current one says it of no form made here.
+            if temporary
+                && matches!(parsed, Link::Torrent(_))
+                && body.contains("expected a v1 magnet")
+            {
+                failure
+                    .message
+                    .push_str("; a daemon up to 1.3 cannot add a .torrent file with --temporary");
+            }
+            return Err(failure);
+        }
+        if temporary {
+            let added: TorrentSummary = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+            if !added.temporary {
+                eprintln!(
+                    "warning: {} stays in the library: it was there already, or the daemon is too old for --temporary (up to 1.3)",
+                    added.info_hash
+                );
+            }
         }
         Ok(body)
     }
@@ -2546,6 +2583,25 @@ impl Remote {
             url = sign().await?;
         }
         Ok(url)
+    }
+
+    /// Count `hash` as in use every minute, for as long as this is polled: a
+    /// player paused for long loses its connection, and the daemon would remove
+    /// a temporary torrent 5 minutes later. Best effort.
+    pub(crate) async fn hold(&self, hash: Id20) -> std::convert::Infallible {
+        let path = format!("{TORRENTS}/{}/playback", hash.as_string());
+        let mut every = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            every.tick().await;
+            if let Ok(request) = self.request(reqwest::Method::POST, &path) {
+                let request = request
+                    .header(reqwest::header::CONTENT_TYPE, "application/json")
+                    .body("{}");
+                if let Err(error) = self.send(request).await {
+                    tracing::debug!(error = %error.message, "cannot hold the torrent");
+                }
+            }
+        }
     }
 
     /// Best-effort `DELETE` of a prebuffer session (its lease ends it anyway).

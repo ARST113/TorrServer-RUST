@@ -608,6 +608,50 @@ async fn web_ui_manages_torrents_with_a_browser_session() {
     d.sigterm();
 }
 
+/// `add --temporary` is marked in `ls` and gone after a restart; adding the
+/// torrent again without the flag keeps it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn temporary_adds_are_kept_only_once_added_again() {
+    let state = state_dir("temporary-add");
+    let (_, body) = torrent(27).await;
+    let d = Daemon::start(&state, TOKEN);
+    let file = state.join("fixture.torrent");
+    std::fs::write(&file, body).unwrap();
+    let file = file.to_str().unwrap();
+    let run = async |d: &Daemon, args: &[&str]| {
+        let out = tokio::process::Command::new(env!("CARGO_BIN_EXE_seedpipe"))
+            .envs(isolated::env())
+            .args(args)
+            .args(["--human", "--server", &d.base])
+            .env("SEEDPIPE_TOKEN", TOKEN)
+            .output()
+            .await
+            .unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success(), "{stderr}");
+        (String::from_utf8(out.stdout).unwrap(), stderr)
+    };
+    let (_, stderr) = run(&d, &["add", file, "--temporary"]).await;
+    assert!(!stderr.contains("warning"), "{stderr}");
+    let (listed, _) = run(&d, &["ls"]).await;
+    assert!(listed.contains("(temporary)"), "{listed}");
+    d.sigterm();
+
+    let d = Daemon::start(&state, TOKEN);
+    assert!(list(&d).await.is_empty(), "never saved");
+    run(&d, &["add", file, "--temporary"]).await;
+    run(&d, &["add", file]).await;
+    let (listed, _) = run(&d, &["ls"]).await;
+    assert!(!listed.contains("(temporary)"), "{listed}");
+    let (_, stderr) = run(&d, &["add", file, "--temporary"]).await;
+    assert!(stderr.contains("stays in the library"), "{stderr}");
+    d.sigterm();
+
+    let d = Daemon::start(&state, TOKEN);
+    assert_eq!(list(&d).await.len(), 1, "kept");
+    d.sigterm();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn add_flags_persist_torrent_details_and_list_sizes() {
     let state = state_dir("torrent-details");

@@ -1285,6 +1285,54 @@ async fn an_uploaded_torrent_can_be_temporary() {
     engine.shutdown().await;
 }
 
+/// Adding a temporary torrent again and asking for its playback link count as
+/// use: each starts the idle wait again. One left alone goes.
+#[tokio::test]
+async fn adds_and_playback_links_hold_a_temporary_torrent() {
+    let fixtures = [36, 37, 38].map(|seed| Fixture::new(16 * 1024, &[100_000], seed));
+    let engine = Engine::start(EngineConfig {
+        temporary_linger: Duration::from_secs(3),
+        ..config()
+    })
+    .await;
+    let auth = Arc::new(seedpipe_httpd::TokenAuth::new("temp-token"));
+    let addr = serve(seedpipe_httpd::router_with(engine.clone(), auth)).await;
+    let add = async |fx: &Fixture| {
+        let body = [
+            b"--fixture\r\nContent-Disposition: form-data; name=\"temporary\"\r\n\r\ntrue\r\n--fixture\r\nContent-Disposition: form-data; name=\"torrent\"; filename=\"f.torrent\"\r\n\r\nd4:info".as_slice(),
+            &fx.meta_info,
+            b"e\r\n--fixture--\r\n",
+        ]
+        .concat();
+        let headers = [
+            ("Authorization", "Bearer temp-token"),
+            ("Content-Type", "multipart/form-data; boundary=fixture"),
+        ];
+        request(addr, "POST", "/api/v1/torrents", &headers, &body)
+            .await
+            .status
+    };
+    for fx in &fixtures {
+        assert_eq!(add(fx).await, 201);
+    }
+    let [added, linked, alone] = &fixtures;
+    let playback = format!("/api/v1/torrents/{}/playback", linked.info_hash.as_string());
+    let headers = [
+        ("Authorization", "Bearer temp-token"),
+        ("Content-Type", "application/json"),
+    ];
+    // The sweep runs every 5 s: an unused torrent is gone by the third one.
+    let until = std::time::Instant::now() + Duration::from_secs(12);
+    while std::time::Instant::now() < until {
+        assert_eq!(add(added).await, 200, "added again, not anew");
+        let link = request(addr, "POST", &playback, &headers, b"{}").await;
+        assert_eq!(link.status, 200);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert!(engine.get(&alone.info_hash).is_none(), "nothing used it");
+    engine.shutdown().await;
+}
+
 /// `"temporary": true` adds a torrent to play without keeping it; an add
 /// without the flag keeps it from then on. Anything but a boolean is refused.
 #[tokio::test]

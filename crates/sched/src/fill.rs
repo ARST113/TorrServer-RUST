@@ -1,9 +1,10 @@
 //! Choosing blocks (§8).
 //!
 //! - **Critical push**: open blocks of every reader's critical range, in deadline
-//!   order, each to the eligible holder with the lowest eta = base_lat + (on_wire +
-//!   16 KiB) / rate. Unsampled peers get eta = 2 x median base_lat and at most 4
-//!   critical blocks; the push may exceed depth by 8 blocks.
+//!   order (a parole piece a reader is at first, `parole_head`), each to the
+//!   eligible holder with the lowest eta = base_lat + (on_wire + 16 KiB) / rate.
+//!   Unsampled peers get eta = 2 x median base_lat and at most 4 critical blocks;
+//!   the push may exceed depth by 8 blocks.
 //! - **Fill**: for one peer with free depth, classes Urgent, Readahead, Index in
 //!   strict order; inside a class, readers are merged by deadline (EDF), and each
 //!   reader's range is scanned from a frontier cursor with word-wise bit operations
@@ -665,7 +666,11 @@ impl Scheduler {
         while !cands.is_empty() {
             let mut best: Option<usize> = None;
             for (k, h) in heads.iter().enumerate() {
-                if best.is_none_or(|b| h.dl < heads[b].dl) {
+                let better = best.is_none_or(|b| {
+                    let (x, y) = (self.parole_head(h.g), self.parole_head(heads[b].g));
+                    if x == y { h.dl < heads[b].dl } else { x }
+                });
+                if better {
                     best = Some(k);
                 }
             }
@@ -760,6 +765,15 @@ impl Scheduler {
             }
         }
         self.scratch_cands = cands;
+    }
+
+    /// Block `g` is in a parole piece an open reader is at. The critical push
+    /// takes these first, whatever their deadline: only one peer may send the
+    /// piece, while the other critical blocks usually have more holders. If the
+    /// owner is their only one, they wait until it was asked for the whole piece.
+    fn parole_head(&self, g: usize) -> bool {
+        let p = self.lay.piece_of(g);
+        self.pieces[p].solo() && self.head_piece(p)
     }
 
     /// Bytes of piece `p` still missing besides one block: what a rel-slow peer

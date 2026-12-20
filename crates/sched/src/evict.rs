@@ -192,7 +192,7 @@ impl Scheduler {
     }
 
     /// Whether `p` is the piece some open reader is at.
-    fn head_piece(&self, p: usize) -> bool {
+    pub(crate) fn head_piece(&self, p: usize) -> bool {
         self.readers.iter().any(|r| {
             r.st == RState::Open && !r.ranges[CRIT].is_empty() && r.ranges[CRIT].start as usize == p
         })

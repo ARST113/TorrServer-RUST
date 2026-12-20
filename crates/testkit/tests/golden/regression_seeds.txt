@@ -20,5 +20,5 @@
 8186
 14215  # simulator: credited a block to a request the peer had silently cancelled
 15057  # a verified piece kept the unused emergency slabs from readers a few slabs short
-# 15256 is left out: it still waits 19.4 s (limit 19 s). Corrupt blocks leave a 16 MiB
-# piece to one peer, which serves the nearer blocks of newer readers first.
+15256  # parole: the only peer allowed to send a reader's 16 MiB piece served newer readers first
+40336  # the same

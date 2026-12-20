@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 
 use seedpipe_types::{BlockKey, PeerSlot, PieceIdx, Tick, ticks};
 
-use super::{H, KIB, MIB};
+use super::{H, KIB, MIB, requests_to};
 use crate::parole::Loss;
 use crate::{Command, Event, SchedConfig};
 
@@ -1581,4 +1581,38 @@ fn parole_owner_not_slow_replaceable() {
     };
     assert_eq!(slow(false), (vec![2], 1));
     assert_eq!(slow(true), (vec![], 0));
+}
+
+/// Only its owner may send a parole piece, so the owner fetches the one a
+/// reader is at before the blocks of a newer reader that are due sooner: any
+/// holder can send those. The newer reader is served by the other peer meanwhile.
+#[test]
+fn parole_the_owner_fetches_a_readers_piece_before_nearer_blocks_of_others() {
+    let mut h = H::new(4 * MIB as u32, 64 * MIB, 64 * MIB, no_dup());
+    for (s, rate) in [(0, 8e6), (1, 4e6)] {
+        h.join(s, None, true);
+        h.sample(s, rate, ticks::ms(20));
+        h.unchoke(s);
+    }
+    h.s.pieces[2].mixed_fails = 2;
+    let mut q: VecDeque<BlockKey> = requests_to(&h.open(1, 8 * MIB, None), 0).into();
+    assert_eq!(h.s.parole_owner(2), Some(PeerSlot(0)));
+    // Near the end of piece 10, so nearly all of it is due at once.
+    let c = h.open(2, 44 * MIB - 1, None);
+    assert!(requests_to(&c, 1).iter().any(|k| k.piece.0 == 10));
+    q.extend(requests_to(&c, 0));
+    let open = |h: &H| {
+        let pc = &h.s.pieces[2];
+        pc.nblocks - pc.nrecv - pc.nreq
+    };
+    while open(&h) > 0 {
+        let k = q.pop_front().expect("the owner is kept busy");
+        let asked = requests_to(&h.deliver(0, k), 0);
+        let left = open(&h);
+        assert!(
+            left == 0 || asked.iter().all(|k| k.piece.0 == 2),
+            "asked the owner for {asked:?} with {left} blocks of piece 2 open"
+        );
+        q.extend(asked);
+    }
 }

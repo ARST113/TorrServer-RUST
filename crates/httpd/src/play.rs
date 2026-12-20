@@ -47,7 +47,7 @@ const PLAY_WAIT_MARGIN: Duration = Duration::from_secs(5);
 
 /// A play's default metadata wait: the engine's whole lookup and a margin,
 /// at most `MAX_WAIT_SECS`.
-fn play_wait(metadata_timeout: Duration) -> Duration {
+pub(crate) fn play_wait(metadata_timeout: Duration) -> Duration {
     (metadata_timeout + PLAY_WAIT_MARGIN).min(Duration::from_secs(api::MAX_WAIT_SECS))
 }
 

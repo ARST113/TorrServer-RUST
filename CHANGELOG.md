@@ -26,6 +26,11 @@ date when cutting the release.
 - A `.torrent` uploaded as `multipart/form-data` to `POST /api/v1/torrents` can
   be temporary: the form takes `temporary` (`true` or `false`).
 
+- `GET /stream?link=…&temporary=true` plays a magnet link that is not in the
+  library without keeping it, for players and scripts that can only open a URL.
+  Without the flag it still answers `404`. It needs the management token in a
+  header; without a token it works only on the machine seedpipe runs on.
+
 - **Keep torrents in Seedpipe** in the Lampa plugin's settings. Turned off, a
   torrent picked in Lampa plays without being saved: you still choose the
   file, but it stays off the Torrents page, is gone after a restart and is

@@ -600,6 +600,51 @@ async fn a_long_metadata_wait_ends_when_the_metadata_arrives() {
     engine.shutdown().await;
 }
 
+/// `temporary=true` lets a player that can only open a URL play a torrent
+/// that is not registered; without it nothing is ever added.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_stream_shortcut_adds_a_temporary_torrent_when_asked() {
+    let fx = Fixture::new(64 * 1024, &[1024 * 1024], 94);
+    let peer = seeder(&fx, Faults::default()).await;
+    let (engine, addr) = tracked_server(Duration::from_secs(60)).await;
+    let tracker = tracker(vec![peer]).await;
+    let hash = fx.info_hash.as_string();
+    let shortcut = format!(
+        "/stream?link=magnet%3A%3Fxt%3Durn%3Abtih%3A{hash}%26tr%3Dhttp%253A%252F%252F{tracker}%252Fannounce"
+    );
+    let asked = format!("{shortcut}&temporary=true");
+    let page = [("Sec-Fetch-Site", "cross-site")];
+    for (path, headers, status) in [
+        (&shortcut, &[][..], 404),
+        (&format!("{shortcut}&temporary=false"), &[], 404),
+        (&format!("{shortcut}&temporary=1"), &[], 400),
+        (&asked, &page, 403),
+    ] {
+        let answer = request(addr, "GET", path, headers).await;
+        assert_eq!(answer.status, status, "{path}");
+    }
+    assert!(engine.list().is_empty() && !engine.is_resolving(&fx.info_hash));
+
+    let redirect = request(addr, "GET", &asked, &[]).await;
+    assert_eq!(redirect.status, 302);
+    let stream = redirect.header("location").unwrap();
+    assert!(stream.starts_with(&format!("/stream/{hash}/0")), "{stream}");
+    assert!(engine.get(&fx.info_hash).unwrap().is_temporary());
+    let played = request(addr, "GET", stream, &[]).await;
+    assert_eq!(played.status, 200);
+    assert!(!played.truncated && played.body == *fx.data, "bytes differ");
+    // Registered now: the plain shortcut finds it and leaves it temporary.
+    assert_eq!(request(addr, "GET", &shortcut, &[]).await.status, 302);
+    assert!(engine.get(&fx.info_hash).unwrap().is_temporary());
+
+    // A kept torrent stays kept.
+    let body = format!(r#"{{"link":"{hash}"}}"#);
+    assert_eq!(post_json(addr, "/api/v1/torrents", body).await.0, 200);
+    assert_eq!(request(addr, "GET", &asked, &[]).await.status, 302);
+    assert!(!engine.get(&fx.info_hash).unwrap().is_temporary());
+    engine.shutdown().await;
+}
+
 #[tokio::test]
 async fn torrent_registration_reports_creation_once_and_structured_errors() {
     let fx = Fixture::new(64 * 1024, &[1024 * 1024], 92);

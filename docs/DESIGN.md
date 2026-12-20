@@ -610,7 +610,7 @@ seedpipe doctor                               # port bind, state dir, fd limit a
 |---|---|
 | `GET/HEAD /stream/{ih}/{file}[/{name}]` | The stream |
 | `GET/HEAD /stream/{ih}/{file}.vtt` | A sidecar subtitle (SRT or WebVTT) as WebVTT, authorised like the subtitle file's stream |
-| `GET /stream?link=<magnet>&file=N` | Redirect to the canonical URL for a registered torrent |
+| `GET /stream?link=<magnet>&file=N` | Redirect to the canonical URL for a registered torrent; `temporary=true` first adds one that is not, under the rules of management (`auth::add_refusal`) |
 | `GET /playlist/{ih}.m3u` | Playlist |
 | `GET/POST /api/v1/torrents`, `GET/PATCH/DELETE /api/v1/torrents/{ih}`, `GET /api/v1/torrents/{ih}/files` | Control API (the list sorts and pages with a cursor of sort key and info hash). An add's or play's `link` may be an `http(s)` `.torrent` URL, fetched by the server (`httpd/src/fetch.rs`): only for admitted callers, at most two at once, 16 MiB, 20 s, 5 redirects, a redirect to a magnet used as the link, every hop to public addresses only unless `--fetch-private` (`engine/src/fetch_guard.rs`: a resolver that drops non-public addresses, so the connection uses only the checked ones, plus a check of address literals per hop), and no answer body ever echoed (fixed `torrent-fetch-failed` reasons) |
 | `GET /api/v1/adds[/{ih}]`, `DELETE /api/v1/adds/{ih}` | Magnet adds in flight and recent failures; cancel or dismiss one |

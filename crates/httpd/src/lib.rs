@@ -142,6 +142,7 @@ fn playback_routes(auth: std::sync::Arc<dyn Authenticator>) -> Router<Engine> {
             get(stream_named).head(stream_named),
         )
         .route("/playlist/{name}", get(playlist::playlist))
+        .layer(axum::Extension(auth.clone()))
         .route_layer(axum::middleware::from_fn_with_state(
             auth,
             auth::require_playback,

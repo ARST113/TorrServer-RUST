@@ -211,6 +211,10 @@ pub(super) const API: &[(&str, &str)] = &[
         "нужны действительные учётные данные Seedpipe",
     ),
     (
+        "without a token, torrents are added only through localhost or a loopback address; set a token to use another",
+        "без токена торренты добавляются только через localhost или loopback-адрес; чтобы использовать другой, задайте токен",
+    ),
+    (
         "cross-site requests cannot change this server without a token",
         "запросы с других сайтов не могут менять этот сервер без токена",
     ),

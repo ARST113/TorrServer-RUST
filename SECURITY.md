@@ -30,7 +30,7 @@ The user guide describes it in [TLS and token auth](docs/guide.md#tls-and-token-
 
 - Management is loopback-only by default.
 - With a token set (`SEEDPIPE_TOKEN`), players get signed, expiring links, and other devices need the token over HTTPS or with `--lan-control`.
-- Without a token, playback (`/stream`, `/playlist`) answers anyone who can reach the port, guarded only by the Host and Origin checks against DNS rebinding and cross-site requests.
+- Without a token, playback (`/stream`, `/playlist`) answers anyone who can reach the port, guarded only by the Host and Origin checks against DNS rebinding and cross-site requests. Adding a torrent with `GET /stream?temporary=true` is management, not playback: without a token it is answered only on this machine, through a loopback address, and not to another site's page unless its origin is listed with `--cors-origin`.
 - A single management token grants full control; scoped tokens are not implemented yet.
 - Plain-HTTP LAN access (`--lan-control`, the TV app's web console) sends the token or pairing code in cleartext; use it only on a network you trust.
 - Wrong token guesses are limited to about one a second per client: from other devices by address, and from browser pages on the same machine (cross-site requests) by page origin. A pairing code is valid for five minutes, works once and is burned after five wrong guesses.

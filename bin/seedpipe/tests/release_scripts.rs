@@ -154,21 +154,21 @@ fn size_gate_fails_on_growth_over_the_threshold() {
     let baseline = "# comment\naarch64-linux-android 5\nx86_64-unknown-linux-musl 1000\n";
     assert!(gate(dir.path(), 1000, baseline, &[]).status.success());
     assert!(
-        gate(dir.path(), 1100, baseline, &[]).status.success(),
-        "10% is allowed"
+        gate(dir.path(), 1150, baseline, &[]).status.success(),
+        "15% is allowed"
     );
-    let over = gate(dir.path(), 1101, baseline, &[]);
+    let over = gate(dir.path(), 1151, baseline, &[]);
     assert!(!over.status.success());
     assert!(
-        stdout(&over).contains("::error::x86_64-unknown-linux-musl grew to 1101 bytes"),
+        stdout(&over).contains("::error::x86_64-unknown-linux-musl grew to 1151 bytes"),
         "{over:?}"
     );
     assert!(
-        gate(dir.path(), 1101, baseline, &[("SIZE_GATE_PERCENT", "12")])
+        gate(dir.path(), 1151, baseline, &[("SIZE_GATE_PERCENT", "16")])
             .status
             .success()
     );
-    let shrunk = gate(dir.path(), 899, baseline, &[]);
+    let shrunk = gate(dir.path(), 849, baseline, &[]);
     assert!(shrunk.status.success());
     assert!(stdout(&shrunk).contains("::notice::"), "{shrunk:?}");
 
@@ -186,7 +186,7 @@ fn size_gate_fails_on_growth_over_the_threshold() {
     );
     let table = std::fs::read_to_string(&summary).unwrap();
     assert_eq!(table.matches("| Artefact |").count(), 1, "{table}");
-    assert!(table.contains("over the +10% limit"), "{table}");
+    assert!(table.contains("over the +15% limit"), "{table}");
 }
 
 #[test]

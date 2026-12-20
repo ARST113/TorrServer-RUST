@@ -1376,24 +1376,52 @@ pub(crate) fn with_add_job(engine: &Engine, problem: Problem, job: Option<Id20>)
 pub(crate) struct StreamLink {
     link: String,
     file: Option<u32>,
+    temporary: Option<String>,
 }
 
+/// `GET /stream?link=…`: a redirect to a registered torrent's stream. With
+/// `temporary=true` a torrent that is not registered is first added to play
+/// without keeping, for players that can only open a URL; a registered one
+/// stays as it is.
 // Both variants are a Response (the error is the reply), so boxing the error
 // would not shrink the Result.
 #[allow(clippy::result_large_err)]
 pub(crate) async fn link_stream(
     State(engine): State<Engine>,
+    Extension(auth): Extension<Arc<dyn Authenticator>>,
+    parts: axum::http::request::Parts,
     input: Result<Query<StreamLink>, QueryRejection>,
 ) -> Result<Response, Response> {
     let Query(input) = input.map_err(|_| BAD_LINK.into_response())?;
-    let Link::Magnet { info_hash, .. } =
-        remote_link(&input.link).map_err(IntoResponse::into_response)?
-    else {
+    let temporary = match input.temporary.as_deref() {
+        None | Some("false") => false,
+        Some("true") => true,
+        Some(_) => return Err(INVALID_TEMPORARY.into_response()),
+    };
+    let link = remote_link(&input.link).map_err(IntoResponse::into_response)?;
+    let Link::Magnet { info_hash, .. } = link else {
         return Err(BAD_LINK.into_response());
     };
-    let torrent = engine
-        .entry(&info_hash)
-        .ok_or_else(|| NOT_FOUND.into_response())?;
+    let torrent = match engine.entry(&info_hash) {
+        Some(torrent) => torrent,
+        None if temporary => {
+            if let Some(refusal) = crate::auth::add_refusal(auth.as_ref(), &parts) {
+                return Err(refusal);
+            }
+            let wait = crate::play::play_wait(engine.config().metadata_timeout);
+            let details = TorrentDetails::default();
+            let (torrent, _) = resolve(&engine, link, details, wait, Keeping::Temporary)
+                .await
+                .map_err(|problem| with_add_job(&engine, problem, Some(info_hash)))?;
+            Entry::Active(torrent)
+        }
+        None => return Err(NOT_FOUND.into_response()),
+    };
+    // The redirect counts as use: an idle temporary torrent is not removed
+    // just before the player follows it.
+    if let Entry::Active(torrent) = &torrent {
+        torrent.touch();
+    }
     // Without a file: the main video (or track), not a sample or an .nfo.
     let file = input
         .file

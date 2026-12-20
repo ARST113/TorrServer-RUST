@@ -1169,7 +1169,17 @@ paths:
         in: query
         required: true
         schema: {type: string}
-        description: Magnet URI or hexadecimal info hash of a registered torrent.
+        description: Magnet URI or hexadecimal info hash of a registered torrent, or with temporary=true of any. Percent-encode it.
+      - name: temporary
+        in: query
+        schema: {type: string, enum: ['true', 'false'], default: 'false'}
+        description: >-
+          Add a torrent that is not registered to play without keeping it, as
+          temporary in PlayRequest does, and wait for its metadata as a play
+          does. A registered torrent stays as it is. Adding is management: it
+          needs the management token in a header, not a signed playback link;
+          without a token it is answered only over loopback, and not to
+          another site's page unless its origin is listed with --cors-origin.
       - name: file
         in: query
         schema: {$ref: '#/components/schemas/Count'}
@@ -1177,7 +1187,7 @@ paths:
     get:
       tags: [Streaming]
       operationId: redirectToStream
-      summary: Resolve a registered magnet or hash to a stream URL
+      summary: Resolve a magnet or hash to a stream URL
       security: [{playback: []}, {bearer: []}, {seedpipeToken: []}, {}]
       responses:
         '302':

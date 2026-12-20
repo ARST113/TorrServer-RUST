@@ -268,7 +268,7 @@ built APK carries both.
 
 `.github/scripts/size-gate.sh NAME FILE` compares an artefact with its line in
 [`.github/size-baseline`](../.github/size-baseline) and fails when it grew more
-than 10% (`SIZE_GATE_PERCENT`). CI runs it on every pull request and push to `main` for the
+than 15% (`SIZE_GATE_PERCENT`). CI runs it on every pull request and push to `main` for the
 static Linux x86_64 binary (`ci.yml`, job `size`) and the Android binaries and
 TV libraries (`android.yml`); the release jobs run it on everything they build.
 

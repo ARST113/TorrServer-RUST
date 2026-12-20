@@ -53,9 +53,11 @@ date when cutting the release.
   full: a finished piece kept the spare memory from players that needed only a
   little more to finish theirs. It showed with large pieces and a small cache.
 
-- A player could wait many seconds after bad data from a peer when others
-  played the same torrent: its piece then comes from one peer at a time, and
-  that peer served the other players first. It showed with large pieces.
+- A player could wait many seconds when others played the same torrent: the end
+  of the piece it waited for gave way to every player that started later, most
+  of all after bad data from a peer, when a piece comes from one peer at a
+  time. The player that has waited longest now goes first. It showed with large
+  pieces.
 
 ## [1.3.0] - 2026-12-18
 

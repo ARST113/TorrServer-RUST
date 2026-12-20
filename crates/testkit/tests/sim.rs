@@ -199,6 +199,10 @@ fn sim_large_pieces_small_cap() {
     c.finish();
 }
 
+/// Four readers each open a 16 MiB piece with room for two: the pieces are
+/// finished in the order of the waits, so nobody waits long and the cap is
+/// enough. (All four at once took the emergency space as well, and the median
+/// start was 1.4 s instead of 0.9 s.)
 #[test]
 fn sim_parallel_large_pieces_small_cap() {
     const PIECE_BYTES: u64 = 16 * 1024 * 1024;
@@ -229,8 +233,19 @@ fn sim_parallel_large_pieces_small_cap() {
     let mut c = Checks::new("sim_parallel_large_pieces_small_cap");
     common(&mut c, &rep, true);
     c.require(
-        rep.memory.peak_partials >= 4,
-        format!("peak {} parallel partials < 4", rep.memory.peak_partials),
+        rep.readers.max_wait <= ticks::secs(2),
+        format!(
+            "a reader waited {:.3} s > 2 s",
+            rep.readers.max_wait as f64 / 1e6
+        ),
+    );
+    c.require(
+        rep.peak_held_bytes() <= rep.cap_bytes(),
+        format!(
+            "held {} MiB > the {} MiB cap",
+            rep.peak_held_bytes() >> 20,
+            rep.cap_bytes() >> 20
+        ),
     );
     c.require(
         rep.bytes.read_by_players == 4 * PIECE_BYTES,

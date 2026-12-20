@@ -22,3 +22,5 @@
 15057  # a verified piece kept the unused emergency slabs from readers a few slabs short
 15256  # parole: the only peer allowed to send a reader's 16 MiB piece served newer readers first
 40336  # the same
+41434  # a reader short of a few blocks of a 16 MiB piece waited behind every newer reader
+71136  # the same

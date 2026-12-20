@@ -120,7 +120,7 @@ docker run -d --name seedpipe --restart unless-stopped \
 | Windows | x86_64, ARM64 | `seedpipe-X.Y.Z-windows-x86_64.zip`, `-windows-arm64.zip`: `seedpipe.exe` со встроенной библиотекой времени выполнения C |
 | FreeBSD | x86_64 | `seedpipe-X.Y.Z-freebsd-x86_64.tar.gz` |
 | HLS на компьютере (необязательно) | macOS (универсальный); Linux x86_64, aarch64; Windows x86_64, ARM64 | `seedpipe-X.Y.Z-NAME-hls.tar.gz` (Windows: `.zip`): `seedpipe` и `seedpipe-hls-worker` для [воспроизведения MKV в браузере](#воспроизведение-в-браузере-на-компьютере-через-hls); нужен GStreamer |
-| Android TV | arm64-v8a, armeabi-v7a | `seedpipe-tv-X.Y.Z.apk`: приложение для ТВ со встроенным движком; `seedpipe-tv-X.Y.Z-yaos.apk`: то же для Станций Яндекса |
+| Android TV | arm64-v8a, armeabi-v7a | `seedpipe-tv-X.Y.Z.apk`: приложение для ТВ со встроенным движком, для обоих ABI; `seedpipe-tv-X.Y.Z-armeabi-v7a.apk`, `-arm64-v8a.apk`: меньше размером, для одного ABI; `seedpipe-tv-X.Y.Z-yaos.apk`: то же для Станций Яндекса |
 | Android (командная строка) | arm64-v8a, armeabi-v7a | `seedpipe-X.Y.Z-android-arm64-v8a.tar.gz`, `-android-armeabi-v7a.tar.gz`: отдельный исполняемый файл для Termux или adb |
 | Docker | amd64, arm64, arm/v7 | `ghcr.io/lieranderl/seedpipe:X.Y.Z` и `latest` для самого нового стабильного релиза |
 

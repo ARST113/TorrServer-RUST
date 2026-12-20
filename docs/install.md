@@ -158,7 +158,7 @@ Prebuilt downloads start with version 0.1.0. Every release on the [Releases page
 | Windows | x86_64, ARM64 | `seedpipe-X.Y.Z-windows-x86_64.zip`, `-windows-arm64.zip`: `seedpipe.exe`, C runtime linked in |
 | FreeBSD | x86_64 | `seedpipe-X.Y.Z-freebsd-x86_64.tar.gz` |
 | Desktop HLS (optional) | macOS universal; Linux x86_64, aarch64; Windows x86_64, ARM64 | `seedpipe-X.Y.Z-NAME-hls.tar.gz` (Windows: `.zip`): `seedpipe` plus `seedpipe-hls-worker`, for [browser playback of MKV](#desktop-browser-playback-with-hls); needs GStreamer |
-| Android TV | arm64-v8a, armeabi-v7a | `seedpipe-tv-X.Y.Z.apk`: the TV app with the engine built in; `seedpipe-tv-X.Y.Z-yaos.apk`: the same for Yandex stations |
+| Android TV | arm64-v8a, armeabi-v7a | `seedpipe-tv-X.Y.Z.apk`: the TV app with the engine built in, for both; `seedpipe-tv-X.Y.Z-armeabi-v7a.apk`, `-arm64-v8a.apk`: smaller, for one ABI; `seedpipe-tv-X.Y.Z-yaos.apk`: the same for Yandex stations |
 | Android (command line) | arm64-v8a, armeabi-v7a | `seedpipe-X.Y.Z-android-arm64-v8a.tar.gz`, `-android-armeabi-v7a.tar.gz`: a standalone binary for Termux or adb |
 | Docker | amd64, arm64, arm/v7 | `ghcr.io/lieranderl/seedpipe:X.Y.Z`, and `latest` for the newest stable release |
 

@@ -605,13 +605,17 @@ jobs:
       - name: Run TV JVM tests
         run: bash android/tv/test.sh
       # The second APK is for Yandex stations, without REQUEST_INSTALL_PACKAGES
-      # (build.sh --yaos); the Rust libraries are built once and reused.
+      # (build.sh --yaos), and the last two carry one ABI each (--abi), for a
+      # smaller download; the Rust libraries are built once and reused.
       - name: Build the aligned APKs without signing credentials
         shell: bash
         run: |
           set -euo pipefail
           android/tv/build.sh --unsigned
           android/tv/build.sh --unsigned --yaos
+          for abi in armeabi-v7a arm64-v8a; do
+            android/tv/build.sh --unsigned "--abi=$abi"
+          done
       - name: Sign and check the APKs
         env:
           TV_KEYSTORE_BASE64: ${{ secrets.TV_KEYSTORE_BASE64 }}
@@ -643,10 +647,12 @@ jobs:
             echo "::warning::TV_KEYSTORE_BASE64 is not set: the APKs are signed with a throwaway debug key, so they cannot update an install of a release-signed APK (and the next release cannot update them)"
             signed=-debug-signed
           fi
-          # Both with the same key, so either installs over the other and over
-          # its own earlier releases.
+          # All with the same key, so each installs over the others and over
+          # earlier releases.
           apk=$(android/tv/build.sh --sign-only | tail -n 1)
           yaos_apk=$(android/tv/build.sh --sign-only --yaos | tail -n 1)
+          armv7_apk=$(android/tv/build.sh --sign-only --abi=armeabi-v7a | tail -n 1)
+          arm64_apk=$(android/tv/build.sh --sign-only --abi=arm64-v8a | tail -n 1)
           if [[ -n "${SEEDPIPE_TV_KEYSTORE:-}" ]]; then
             rm -f "$SEEDPIPE_TV_KEYSTORE"
           fi
@@ -695,6 +701,9 @@ jobs:
           }
           check_apk "$apk" "seedpipe-tv-$VERSION$signed.apk"
           check_apk "$yaos_apk" "seedpipe-tv-$VERSION-yaos$signed.apk"
+          # The in-app updater looks for these two names (Updates.apkName).
+          check_apk "$armv7_apk" "seedpipe-tv-$VERSION-armeabi-v7a$signed.apk"
+          check_apk "$arm64_apk" "seedpipe-tv-$VERSION-arm64-v8a$signed.apk"
           for target in aarch64-linux-android armv7-linux-androideabi; do
             bash .github/scripts/size-gate.sh --require "libseedpipe.so/$target" "target/$target/release/libseedpipe.so"
           done

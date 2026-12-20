@@ -88,10 +88,10 @@ The workflow then runs these jobs (the names are the job ids in
 | `macos` | aarch64 and x86_64 builds joined with `lipo` into one universal binary; Developer ID signing and notarization when the secrets exist |
 | `windows` | x86_64 and ARM64 (on a native `windows-11-arm` runner) MSVC builds with the C runtime linked in (`+crt-static`); Authenticode signing when the secret exists |
 | `android` | The command-line binary for `arm64-v8a` and `armeabi-v7a` |
-| `tv` | Runs JVM tests and builds both ABIs without credentials. A separate step signs the aligned APKs (the plain one and the `-yaos` one for Yandex stations) with the same key and verifies each one's certificate, version and assets |
+| `tv` | Runs JVM tests and builds both ABIs without credentials. A separate step signs the aligned APKs (the plain one, the `-yaos` one for Yandex stations and one for each ABI) with the same key and verifies each one's certificate, version and assets |
 | `browser-extension` | Tests the Chrome extension and packs it with the release's version (`integrations/browser/pack.sh`) |
 | `gate` | Unpacks the archive it will publish, checks that it holds README, LICENSE, NOTICE and THIRD-PARTY-LICENSES.txt and that `--version` names the version, commit and date, then runs the [release gate](#the-release-gate) against it, on Linux x86_64, Linux aarch64, macOS (arm64, and the x86_64 slice under Rosetta when available), Windows x86_64 and Windows ARM64 |
-| `sums` | `SHA256SUMS` over every release file (the archives, both APKs, the browser extension and THIRD-PARTY-LICENSES.txt), and the Homebrew formula and Scoop manifest rendered from it (the `packages` artifact); when publishing from a public repository, a signed [build provenance attestation](#checking-a-download) for every file in it |
+| `sums` | `SHA256SUMS` over every release file (the archives, the APKs, the browser extension and THIRD-PARTY-LICENSES.txt), and the Homebrew formula and Scoop manifest rendered from it (the `packages` artifact); when publishing from a public repository, a signed [build provenance attestation](#checking-a-download) for every file in it |
 | `release` | Only when publishing, after `ci`, `gate`, `image-check` and `sums` pass. Creates the GitHub release as a draft with every file and `SHA256SUMS`, then publishes it (a prerelease for `-rc.N`), with the version's `CHANGELOG.md` section and GitHub's generated list of changes as notes. Refuses a tag whose release is already published. Runs in the `release` environment, so a required reviewer can hold it |
 | `packages` | Pushes the formula to the tap and the manifest to the bucket, for stable releases, each when its variable and token are set |
 | `image-check` | Builds all three OCI platforms and smoke-tests amd64 and arm64 on native runners without registry credentials |
@@ -134,6 +134,7 @@ the APK up when it offers the release, always finds it.
 | `seedpipe-X.Y.Z-android-arm64-v8a.tar.gz`, `-android-armeabi-v7a` | The command-line binary for Android (see [Android TV](android-tv.md#standalone-binary)), README, LICENSE, NOTICE and THIRD-PARTY-LICENSES.txt |
 | `seedpipe-tv-X.Y.Z.apk` | The TV app, release-signed. Named `seedpipe-tv-X.Y.Z-debug-signed.apk` when the keystore secret is missing, which warns in a release candidate or an unpublished build; a published stable release fails instead, and also fails without `TV_RELEASE_CERT_SHA256` |
 | `seedpipe-tv-X.Y.Z-yaos.apk` | The same app for Yandex stations, without `REQUEST_INSTALL_PACKAGES` (`android/tv/build.sh --yaos`): its updater names this file instead of installing it. Signed and checked like the other APK, with the same key, so the two install over each other; `-yaos-debug-signed.apk` likewise |
+| `seedpipe-tv-X.Y.Z-armeabi-v7a.apk`, `-arm64-v8a.apk` | The TV app with one ABI's library (`android/tv/build.sh --abi=ABI`), about half the download. Signed and checked like the others, with the same key and versionCode, so they install over each other; `-debug-signed.apk` likewise. The in-app updater prefers the one for the ABI the installed app runs as |
 | `seedpipe-browser-X.Y.Z.zip` | The [Chrome extension](browser-extension.md) to load unpacked, with LICENSE and NOTICE. No binary in it |
 | `THIRD-PARTY-LICENSES.txt` | The same third-party notices every archive, the APK and the image carry |
 | `SHA256SUMS` | `sha256sum -c SHA256SUMS --ignore-missing` checks a download |
@@ -334,7 +335,7 @@ the workflow, and record the results in the release notes.
 | # | Check | armeabi-v7a | arm64-v8a |
 |---|---|---|---|
 | 1 | **Fresh install**: `adb install seedpipe-tv-X.Y.Z.apk`; the app opens from the launcher and the service starts; `adb shell dumpsys package io.seedpipe.tv \| grep version` shows this release's versionCode and versionName | | |
-| 2 | **Upgrade**: with the previous release installed and a library (a few torrents, one with a resume position), `adb install -r` the new APK; the library, the resume position and the Phone token survive | | |
+| 2 | **Upgrade**: with the previous release installed and a library (a few torrents, one with a resume position), `adb install -r` the new APK, then the one for this ABI (`seedpipe-tv-X.Y.Z-ABI.apk`) over it; the library, the resume position and the Phone token survive both | | |
 | 3 | **Key check**: `adb install -r` of a debug-signed build over the release fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (the key is what protects the library) | | |
 | 4 | **Downgrade refused**: installing the previous release over the new one fails with `INSTALL_FAILED_VERSION_DOWNGRADE` | | |
 | 5 | **D-pad**: every screen (Home, Continue watching, details, Edit, Settings, Phone) is reachable and leavable with the remote alone; focus is always visible; Back closes overlays and cancels buffering | | |
@@ -544,8 +545,9 @@ job and once for the image job. Still unverified:
 - **An update notifier** for the binaries and the Docker image: nothing tells
   a user that a newer release exists. The TV app has one (**Settings > About >
   Check for updates**, [Android TV](android-tv.md#updating-and-uninstalling)),
-  which reads the newest stable release's `seedpipe-tv-X.Y.Z.apk` and
-  `SHA256SUMS` and names `seedpipe-tv-X.Y.Z-yaos.apk` to Yandex stations, so
-  keep those names.
+  which reads the newest stable release's `SHA256SUMS` and its
+  `seedpipe-tv-X.Y.Z-armeabi-v7a.apk` or `-arm64-v8a.apk` (installs up to
+  1.3.0, and any release without those, use `seedpipe-tv-X.Y.Z.apk`), and
+  names `seedpipe-tv-X.Y.Z-yaos.apk` to Yandex stations, so keep those names.
 - **armv7 Linux** is built but never run: no hosted runner executes 32-bit ARM.
 - **Intel macOS** runs only under Rosetta, never natively.

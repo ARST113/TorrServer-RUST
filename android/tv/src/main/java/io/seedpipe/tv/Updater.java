@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.os.Build;
+import android.os.Process;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -30,9 +31,10 @@ import org.json.JSONObject;
 
 /**
  * Updates the app from its GitHub releases: {@link #check} reads the newest stable release,
- * {@link #download} fetches its APK and checks it against the release's SHA256SUMS, its package
- * name and versionCode, and the installed app's signing key, and {@link #install} hands it to
- * Android's package installer, which asks the viewer to confirm ({@link UpdateReceiver}). Runs on
+ * {@link #download} fetches its APK for the ABI this app runs as (the one for every ABI when the
+ * release has none) and checks it against the release's SHA256SUMS, its package name and
+ * versionCode, and the installed app's signing key, and {@link #install} hands it to Android's
+ * package installer, which asks the viewer to confirm ({@link UpdateReceiver}). Runs on
  * a worker thread; {@link UpdateFlow} drives it from the screens.
  */
 final class Updater {
@@ -94,13 +96,15 @@ final class Updater {
     static final class Release {
         final String version;
         final long versionCode;
+        final String apkName;
         final String apkUrl;
         final long apkSize;
         final String sumsUrl;
 
-        Release(String version, long versionCode, String apkUrl, long apkSize, String sumsUrl) {
+        Release(String version, long versionCode, String apkName, String apkUrl, long apkSize, String sumsUrl) {
             this.version = version;
             this.versionCode = versionCode;
+            this.apkName = apkName;
             this.apkUrl = apkUrl;
             this.apkSize = apkSize;
             this.sumsUrl = sumsUrl;
@@ -155,7 +159,11 @@ final class Updater {
         if (version == null || json.optBoolean("draft") || json.optBoolean("prerelease")) {
             throw new IOException(I18n.t("GitHub's newest release has no version Seedpipe can install."));
         }
-        String apk = null, sums = null;
+        // The APK with this ABI's library alone is about half the download; a release without it
+        // has the one for every ABI.
+        String universal = Updates.apkName(version);
+        String split = Updates.apkName(version, Updates.abi(Process.is64Bit()));
+        String apkName = null, apk = null, sums = null;
         long size = -1;
         JSONArray assets = json.optJSONArray("assets");
         for (int i = 0; assets != null && i < assets.length(); i++) {
@@ -163,7 +171,8 @@ final class Updater {
             if (asset == null) continue;
             String name = asset.optString("name"), url = asset.optString("browser_download_url", null);
             if (!Updates.trusted(url, version) || !url.endsWith("/" + name)) continue;
-            if (name.equals(Updates.apkName(version))) {
+            if (name.equals(split) || (name.equals(universal) && apk == null)) {
+                apkName = name;
                 apk = url;
                 size = asset.optLong("size", -1);
             } else if (name.equals("SHA256SUMS")) {
@@ -171,7 +180,7 @@ final class Updater {
             }
         }
         prefs(context).edit().putString(LATEST, version).apply();
-        return new Release(version, Updates.versionCode(version), apk, size, sums);
+        return new Release(version, Updates.versionCode(version), apkName, apk, size, sums);
     }
 
     /**
@@ -184,7 +193,7 @@ final class Updater {
             throw new IOException(I18n.f("Seedpipe %s has no TV app for this updater. Get it from the Releases page.", release.version));
         }
         if (release.apkSize > Updates.MAX_APK_BYTES) throw new IOException(I18n.t("The update is larger than Seedpipe accepts."));
-        String name = Updates.apkName(release.version);
+        String name = release.apkName;
         String want = Updates.sha256For(new String(get(context, release.sumsUrl, "text/plain", Updates.MAX_SUMS_BYTES),
                 StandardCharsets.UTF_8), name);
         if (want == null) throw new IOException(I18n.t("The release's checksums do not list the TV app."));
@@ -382,9 +391,7 @@ final class Updater {
         if (files == null) return;
         long installed = installedCode(context);
         for (File file : files) {
-            String name = file.getName();
-            String version = name.startsWith("seedpipe-tv-") && name.endsWith(".apk")
-                    ? name.substring("seedpipe-tv-".length(), name.length() - ".apk".length()) : null;
+            String version = Updates.versionOfApk(file.getName());
             if (version == null || Updates.versionCode(version) <= installed) file.delete();
         }
     }

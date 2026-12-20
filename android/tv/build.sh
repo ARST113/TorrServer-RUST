@@ -9,6 +9,11 @@
 # seedpipe-tv-yaos-unsigned.apk and seedpipe-tv-yaos.apk. Signed with the same key, it has the
 # same package and signature as the other APK, so either installs over the other.
 #
+# --abi=armeabi-v7a or --abi=arm64-v8a (with any of the above but --yaos) packs that ABI's library
+# alone, for a smaller download: seedpipe-tv-ABI-unsigned.apk and seedpipe-tv-ABI.apk, otherwise
+# the same app, with the same package, versionCode and signature as the APK with both. Without it
+# SEEDPIPE_TV_ABIS picks the ABIs packed (default: both) and the names stay seedpipe-tv*.apk.
+#
 # versionName is the workspace version and versionCode is derived from it
 # (.github/scripts/version.sh), so every release installs over the last one;
 # SEEDPIPE_TV_VERSION_CODE overrides the code. The manifest holds placeholders.
@@ -21,15 +26,19 @@
 # publisher: such a build cannot update a release-signed install.
 set -euo pipefail
 
-mode='' yaos=''
+usage='usage: build.sh [--unsigned|--sign-only] [--yaos|--abi=armeabi-v7a|--abi=arm64-v8a]'
+mode='' yaos='' only_abi=''
 for arg in "$@"; do
   case "$arg" in
     --yaos) yaos=1 ;;
-    --unsigned|--sign-only) [[ -z "$mode" ]] || { echo "usage: build.sh [--unsigned|--sign-only] [--yaos]" >&2; exit 2; }; mode=$arg ;;
-    *) echo "usage: build.sh [--unsigned|--sign-only] [--yaos]" >&2; exit 2 ;;
+    --abi=armeabi-v7a|--abi=arm64-v8a) [[ -z "$only_abi" ]] || { echo "$usage" >&2; exit 2; }; only_abi=${arg#--abi=} ;;
+    --unsigned|--sign-only) [[ -z "$mode" ]] || { echo "$usage" >&2; exit 2; }; mode=$arg ;;
+    *) echo "$usage" >&2; exit 2 ;;
   esac
 done
-apk_name=seedpipe-tv${yaos:+-yaos}
+[[ -z "$yaos" || -z "$only_abi" ]] || { echo "$usage" >&2; exit 2; }
+apk_name=seedpipe-tv${yaos:+-yaos}${only_abi:+-$only_abi}
+read -r -a abis <<< "${only_abi:-${SEEDPIPE_TV_ABIS:-armeabi-v7a arm64-v8a}}"
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
@@ -165,7 +174,6 @@ case "$mode" in
       done < <("$ndk_bin/llvm-readelf" -lW "$library" | awk '$1 == "LOAD" { print $NF }')
     }
 
-    read -r -a abis <<< "${SEEDPIPE_TV_ABIS:-armeabi-v7a arm64-v8a}"
     for abi in "${abis[@]}"; do
       case "$abi" in
         armeabi-v7a) target=armv7-linux-androideabi ;;
@@ -227,6 +235,13 @@ fi
 deflated=$(unzip -v "$work/seedpipe-tv.apk" | awk '$NF ~ /^lib\/.*\.so$/ && $2 != "Stored" { print $NF }')
 if [[ -n "$deflated" ]]; then
   echo "Compressed native libraries in the APK: $deflated" >&2
+  exit 1
+fi
+# An APK named for one ABI must carry that library alone, and the plain one every ABI asked for.
+want_abis=$(printf '%s\n' "${abis[@]}" | sort)
+got_abis=$(unzip -Z1 "$work/seedpipe-tv.apk" | sed -n 's|^lib/\([^/]*\)/.*|\1|p' | sort)
+if [[ "$got_abis" != "$want_abis" ]]; then
+  echo "$apk_name.apk carries libraries for ${got_abis//$'\n'/ } instead of ${want_abis//$'\n'/ }" >&2
   exit 1
 fi
 # The installer permission is what tells the two variants apart (Updater.canInstall).

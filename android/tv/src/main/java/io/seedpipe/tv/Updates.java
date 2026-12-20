@@ -26,6 +26,9 @@ final class Updates {
     /** At most this long for SHA256SUMS, which lists a few dozen files. */
     static final int MAX_SUMS_BYTES = 64 * 1024;
 
+    private static final String ARMV7 = "armeabi-v7a";
+    private static final String ARM64 = "arm64-v8a";
+
     /** A look-up of the engine's release that did not end in an offer is tried again at most this often. */
     static final long RETRY_INTERVAL_MS = 24L * 60 * 60 * 1000;
 
@@ -66,9 +69,32 @@ final class Updates {
         return major * 10_000_000 + minor * 10_000 + patch * 100 + suffix;
     }
 
-    /** The release-signed APK's file name; the debug-signed one ("-debug-signed.apk") is never offered. */
+    /** The release-signed APK's file name, with the libraries for every ABI; the debug-signed one ("-debug-signed.apk") is never offered. */
     static String apkName(String version) {
         return "seedpipe-tv-" + version + ".apk";
+    }
+
+    /** The smaller release APK with the library for {@code abi} alone (android/tv/build.sh --abi). */
+    static String apkName(String version, String abi) {
+        return "seedpipe-tv-" + version + "-" + abi + ".apk";
+    }
+
+    /**
+     * The ABI of a running app process. The process and not the device: it is what the installed
+     * APK runs as, and a 64-bit processor under a 32-bit Android takes armeabi-v7a only.
+     */
+    static String abi(boolean process64Bit) {
+        return process64Bit ? ARM64 : ARMV7;
+    }
+
+    /** The version in a file name {@link #apkName} gives, with an ABI or without; null for any other. */
+    static String versionOfApk(String name) {
+        if (!name.startsWith("seedpipe-tv-") || !name.endsWith(".apk")) return null;
+        String version = name.substring("seedpipe-tv-".length(), name.length() - ".apk".length());
+        for (String abi : new String[]{ARMV7, ARM64}) {
+            if (version.endsWith("-" + abi)) version = version.substring(0, version.length() - abi.length() - 1);
+        }
+        return versionCode(version) > 0 ? version : null;
     }
 
     /**

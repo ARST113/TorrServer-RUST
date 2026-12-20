@@ -123,26 +123,34 @@ jobs:
       # every .so is stored uncompressed and 16 KB aligned in the APK.
       # Exercise the same unsigned handoff as releases with a debug key.
       # Releases also build the APK for Yandex stations (--yaos), without the
-      # permission to install updates; build.sh checks which has it.
+      # permission to install updates, and one APK per ABI (--abi); build.sh
+      # checks which has the permission and which libraries each carries.
       - name: Build the aligned APKs
         shell: bash
         run: |
           set -euo pipefail
           android/tv/build.sh --unsigned
           android/tv/build.sh --unsigned --yaos
+          for abi in armeabi-v7a arm64-v8a; do
+            android/tv/build.sh --unsigned "--abi=$abi"
+          done
       - name: Sign and verify the APKs
         shell: bash
         run: |
           set -euo pipefail
           apk=$(android/tv/build.sh --sign-only | tail -n 1)
           yaos_apk=$(android/tv/build.sh --sign-only --yaos | tail -n 1)
-          "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose "$apk"
-          "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose "$yaos_apk"
+          armv7_apk=$(android/tv/build.sh --sign-only --abi=armeabi-v7a | tail -n 1)
+          arm64_apk=$(android/tv/build.sh --sign-only --abi=arm64-v8a | tail -n 1)
+          for file in "$apk" "$yaos_apk" "$armv7_apk" "$arm64_apk"; do
+            "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose "$file"
+          done
           {
             echo '| File | Bytes |'
             echo '| --- | ---: |'
-            echo "| seedpipe-tv.apk | $(stat -c %s "$apk") |"
-            echo "| seedpipe-tv-yaos.apk | $(stat -c %s "$yaos_apk") |"
+            for file in "$apk" "$yaos_apk" "$armv7_apk" "$arm64_apk"; do
+              echo "| ${file##*/} | $(stat -c %s "$file") |"
+            done
             for so in target/*/release/libseedpipe.so; do
               echo "| $so | $(stat -c %s "$so") |"
             done

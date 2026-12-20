@@ -56,6 +56,13 @@ date when cutting the release.
   instead of downloading it. It is signed with the release key, so it installs
   over earlier `-yaos` releases and over the plain APK, and the other way round.
 
+- Each release also carries the TV app for one architecture,
+  `seedpipe-tv-X.Y.Z-armeabi-v7a.apk` (32-bit, most TV boxes) and
+  `seedpipe-tv-X.Y.Z-arm64-v8a.apk`, at about half the size of
+  `seedpipe-tv-X.Y.Z.apk`, which stays and fits both. They install over each
+  other. **Update** in the app now downloads the one for the
+  architecture the installed app runs as.
+
 ### Fixed
 
 - Several players at once could all stop for many seconds when the cache was

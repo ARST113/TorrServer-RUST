@@ -37,6 +37,19 @@ final class UpdatesTest {
     static void testTheReleaseApkIsOffered() {
         eq("seedpipe-tv-0.2.0.apk", Updates.apkName("0.2.0"));
         eq("seedpipe-tv-0.2.0-yaos.apk", Updates.yaosApkName("0.2.0"));
+        eq("seedpipe-tv-0.2.0-armeabi-v7a.apk", Updates.apkName("0.2.0", Updates.abi(false)));
+        eq("seedpipe-tv-0.2.0-arm64-v8a.apk", Updates.apkName("0.2.0", Updates.abi(true)));
+    }
+
+    /** A checked download waits in the cache under its release name: clean-up must know its version. */
+    static void testDownloadedApksNameTheirVersion() {
+        eq("0.2.0", Updates.versionOfApk(Updates.apkName("0.2.0")));
+        eq("0.2.0", Updates.versionOfApk(Updates.apkName("0.2.0", "armeabi-v7a")));
+        eq("0.2.0", Updates.versionOfApk(Updates.apkName("0.2.0", "arm64-v8a")));
+        for (String other : new String[]{"", "seedpipe-tv-0.2.0.apk.part", "seedpipe-tv-0.2.0-arm64-v8a.apk.part",
+                "seedpipe-tv-0.2.0-yaos.apk", "seedpipe-tv-0.2.0-x86.apk", "seedpipe-tv-.apk", "other-0.2.0.apk"}) {
+            eq(null, Updates.versionOfApk(other));
+        }
     }
 
     static void testChecksumsAreFoundByExactName() {

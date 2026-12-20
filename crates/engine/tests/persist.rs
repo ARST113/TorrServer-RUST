@@ -452,6 +452,34 @@ async fn edits_publish_after_durable_write_without_replacing_an_open_reader() {
     engine.shutdown().await;
 }
 
+/// Posters saved with the Lampa account's email lose it when restored, in the
+/// store too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restoring_drops_the_email_from_a_saved_poster() {
+    let fx = Fixture::new(64 * 1024, &[1024 * 1024], 22);
+    let store = Arc::new(MemStore::default());
+    let first = Engine::start_with_store(cfg(), store.clone()).await;
+    let link = Link::Torrent(torrent_file(&fx, "http://127.0.0.1:1/announce"));
+    let details = seedpipe_engine::TorrentDetails {
+        poster_url: Some("https://imagetmdb.com/t/p/w500/a.jpg?email=me%40example.test".into()),
+        ..Default::default()
+    };
+    first
+        .add_link_with_details(&link, Default::default(), details)
+        .await
+        .unwrap();
+    first.shutdown().await;
+
+    let clean = Some("https://imagetmdb.com/t/p/w500/a.jpg");
+    let second = Engine::start_with_store(cfg(), store.clone()).await;
+    assert_eq!(second.restore().await.unwrap(), 1);
+    let shown = second.entry(&fx.info_hash).unwrap().details();
+    assert_eq!(shown.poster_url.as_deref(), clean);
+    second.shutdown().await;
+    let saved = store.load_all().unwrap().torrents.remove(0);
+    assert_eq!(saved.details.poster_url.as_deref(), clean);
+}
+
 async fn stored_engine(fx: &Fixture, store: Arc<dyn MetaStore>) -> Engine {
     let eng = Engine::start_with_store(cfg(), store).await;
     let link = Link::Torrent(torrent_file(fx, "http://127.0.0.1:1/announce"));

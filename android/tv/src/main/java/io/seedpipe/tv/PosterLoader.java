@@ -22,7 +22,8 @@ import java.util.concurrent.TimeUnit;
 /**
  * Loads poster images into views off the main thread. Cleartext is blocked except to the local
  * engine, so an http poster is fetched over https at the same address (most image hosts serve
- * both); one reachable only over plain http stays a tinted tile. Images are decoded close to the
+ * both); one reachable only over plain http stays a tinted tile. TMDB posters come from a mirror
+ * where TMDB is blocked ({@link PosterHosts}). Images are decoded close to the
  * view size as RGB_565 and kept in a byte-bounded LRU cache, and on disk as small JPEGs in a
  * bounded {@link PosterCache}, so a restart does not fetch them again; two worker threads at most,
  * which exit when idle. A failed load is retried with backoff. A view only receives the image it
@@ -63,25 +64,24 @@ final class PosterLoader {
     }
     private volatile int generation;
     private final PosterCache disk;
+    private final PosterHosts hosts;
 
     /** {@code cacheDir}: the app's cache directory, which Android may clear when space runs low. */
     PosterLoader(Handler main, File cacheDir) {
         this.main = main;
         this.disk = new PosterCache(new File(cacheDir, "posters"), DISK_BYTES);
+        this.hosts = new PosterHosts(new File(cacheDir, "tmdb-blocked"));
         pool.allowCoreThreadTimeOut(true);
     }
 
-    /** The https address to fetch for a poster URL, or null for one that cannot load. */
-    static String fetchUrl(String url) {
-        if (url == null) return null;
-        if (url.startsWith("https://")) return url;
-        if (url.startsWith("http://")) return "https://" + url.substring("http://".length());
-        return null;
+    /** The address the launcher should load {@code url} from, or null for one that cannot load. */
+    String shownUrl(String url) {
+        return hosts.shown(url);
     }
 
     /** Shows the poster at {@code url} (http or https) in {@code target}, sized for width x height px. */
     void load(ImageView target, String url, int width, int height) {
-        String source = fetchUrl(url);
+        String source = PosterHosts.https(url);
         if (source == null) return;
         String key = source + '@' + width + 'x' + height;
         target.setTag(key);
@@ -104,7 +104,7 @@ final class PosterLoader {
                 if (ticket != generation) return;
                 Bitmap image = cached(key);
                 if (image == null) {
-                    image = fetch(source, width, height);
+                    image = fetchAny(source, width, height);
                     if (image != null) store(key, image);
                 }
                 Bitmap loaded = image;
@@ -182,12 +182,27 @@ final class PosterLoader {
         }
     }
 
-    private static Bitmap fetch(String url, int width, int height) {
+    /** Fetches {@code source} from the first of its {@link PosterHosts} that has it, or null. */
+    private Bitmap fetchAny(String source, int width, int height) {
+        String[] addresses = hosts.order(source, System.currentTimeMillis());
+        for (int i = 0; i < addresses.length; i++) {
+            boolean last = i == addresses.length - 1;
+            Bitmap image = fetch(addresses[i], width, height, last ? 10000 : 5000);
+            if (image != null) {
+                hosts.loaded(source, addresses[i], i, System.currentTimeMillis());
+                return image;
+            }
+            if (Thread.currentThread().isInterrupted()) return null;
+        }
+        return null;
+    }
+
+    private static Bitmap fetch(String url, int width, int height, int readTimeout) {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setConnectTimeout(5000);
-            connection.setReadTimeout(10000);
+            connection.setReadTimeout(readTimeout);
             connection.setRequestProperty("Accept", "image/*");
             if (connection.getResponseCode() / 100 != 2) return null;
             if (connection.getContentLengthLong() > MAX_DOWNLOAD) return null;

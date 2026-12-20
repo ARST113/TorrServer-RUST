@@ -1272,7 +1272,7 @@ public final class LibraryActivity extends Activity {
         tile.addView(name, new FrameLayout.LayoutParams(-1, -1));
         String poster = str(torrent, "poster_url");
         // Cleartext is blocked except to the local daemon: http posters are tried over https.
-        if (PosterLoader.fetchUrl(poster) != null) {
+        if (PosterHosts.https(poster) != null) {
             ImageView image = new ImageView(this);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -1596,7 +1596,7 @@ public final class LibraryActivity extends Activity {
             String category = torrent == null ? item.optString("category") : torrent.optString("category");
             entries.add(new WatchNextPlan.Entry(hash, video.index,
                     torrent == null ? item.optString("display_title") : title(torrent), resumeWhich(item),
-                    PosterLoader.fetchUrl(str(torrent == null ? item : torrent, "poster_url")),
+                    posters.shownUrl(str(torrent == null ? item : torrent, "poster_url")),
                     "series".equals(category), "movie".equals(category),
                     video.resumeMs, video.durationMs, item.optLong("resume_at") * 1000));
         }

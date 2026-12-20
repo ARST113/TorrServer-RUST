@@ -75,6 +75,15 @@ date when cutting the release.
   time. The player that has waited longest now goes first. It showed with large
   pieces.
 
+- TMDB posters did not show where TMDB is blocked. The web console and the TV
+  app now load them from the mirror `imagetmdb.com` when TMDB does not answer,
+  torrents added earlier included, and seedpipe's page in Lampa loads them as
+  Lampa does its own, through its TMDB proxy setting.
+
+- A poster address from Lampa could hold the Lampa account's email, which then
+  went to the image host with each load. Seedpipe no longer keeps it, and
+  removes it from saved torrents when it starts.
+
 ## [1.3.0] - 2026-12-18
 
 ### Added

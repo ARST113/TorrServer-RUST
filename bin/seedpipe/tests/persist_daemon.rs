@@ -810,7 +810,11 @@ async fn json_magnet_add_accepts_details_and_rejects_unsafe_urls() {
     let invalid = add("javascript:alert(1)").send().await.unwrap();
     assert_eq!(invalid.status(), 400);
     assert!(list(&d).await.is_empty());
-    let response = add("https://example.test/poster.png").send().await.unwrap();
+    // The email Lampa adds to image addresses is not kept.
+    let response = add("https://example.test/poster.png?email=me%40example.test")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), 201, "{:?}", response.text().await);
     let added: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
     assert_eq!(added["title"], "Display title");

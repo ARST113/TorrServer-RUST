@@ -593,6 +593,56 @@ console.log('ok - every Template.get value and Noty.show message (' + sites + ' 
     delete sandbox.fetch;
 }());
 
+// Posters: no account email sent, and a page whose cards Lampa loads itself.
+(function () {
+    var add = routes['POST /api/v1/torrents'];
+    routes['POST /api/v1/torrents'] = { json: { info_hash: 'aa' } };
+    var ajax = $.ajax;
+    var sent = [];
+    $.ajax = function (options) {
+        if (options.type === 'POST' && /\/torrents$/.test(options.url)) sent.push(JSON.parse(options.data).poster_url);
+        ajax(options);
+    };
+    var image = 'https://imagetmdb.com/t/p/w500/a-B_1.jpg';
+    [image + '?email=me%40example.test', image + '?w=1&email=', image, './img/img_broken.svg'].forEach(function (img) {
+        Lampa.Torrent.start({ InfoHash: 'aa' }, { id: 7, title: 'Film', img: img });
+    });
+    assert.deepStrictEqual(sent, [image, image + '?w=1', image, undefined]);
+    $.ajax = ajax;
+    routes['POST /api/v1/torrents'] = add;
+
+    var posters = {
+        'https://image.tmdb.org/t/p/w500/a-B_1.jpg': '/a-B_1.jpg',
+        'https://imagetmdb.com/t/p/original/b.png?email=': '/b.png',
+        'http://lampa.byskaz.ru/tmdb/img/t/p/w300/c.jpg': '/c.jpg',
+        'https://example.test/poster.jpg': undefined
+    };
+    routes['GET /api/v1/resume'] = { json: [] };
+    routes['GET /api/v1/torrents?sort=added&order=desc&limit=500'] = {
+        json: Object.keys(posters).map(function (url, i) { return { info_hash: 'h' + i, title: 'Film', poster_url: url }; })
+    };
+    var pages = {};
+    var built = null;
+    var lampa = {
+        Maker: {
+            make: function () {
+                return { use: function (hooks) { hooks.onCreate.call({ build: function (data) { built = data.results; }, empty: function () {} }); } };
+            },
+            module: function () { return { only: function () { return 0; } }; }
+        },
+        Component: { get: function () { return null; }, add: function (name, page) { pages[name] = page; } }
+    };
+    var again = Object.assign({}, sandbox, { seedpipe_plugin_ready: false, Lampa: Object.assign({}, Lampa, lampa) });
+    again.window = again;
+    vm.runInNewContext(SOURCE, again, { filename: 'seedpipe.js' });
+    pages.seedpipe({});
+    // Copied: the plugin's arrays come from its own context.
+    assert.deepStrictEqual(Array.from(built, function (card) { return card.poster_path; }), Object.values(posters));
+    assert.strictEqual(built[0].movie.poster_path, '/a-B_1.jpg');
+    checks++;
+    console.log('ok - posters: no email sent, TMDB ones load through Lampa');
+}());
+
 // The raw source holds a placeholder that seedpipe's build fills in; run as
 // is, the plugin calls itself "dev" rather than show the placeholder.
 assert.ok(/var VERSION = '@SEEDPIPE_VERSION@';/.test(SOURCE), 'version placeholder missing');

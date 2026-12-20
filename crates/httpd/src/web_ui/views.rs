@@ -399,8 +399,9 @@ pub(super) fn page(
     // Only the library page runs console.js; its Datastar expressions call it,
     // so it comes first.
     let script = format!(
-        r#"<script src="{}" defer></script>"#,
-        super::asset_url("console.js")
+        r#"<script src="{}" defer></script>{}"#,
+        super::asset_url("console.js"),
+        posters_script()
     );
     layout_with(Page::Torrents, show_logout, &body, &script)
 }
@@ -1066,7 +1067,16 @@ pub(super) fn detail(show_logout: bool, page: &Detail) -> String {
         added = date(page.added),
         magnet = escape(&crate::api::magnet_uri(entry)),
     );
-    titled(layout(Page::Torrents, show_logout, &body), &name)
+    let page = layout_with(Page::Torrents, show_logout, &body, &posters_script());
+    titled(page, &name)
+}
+
+/// posters.js, for the pages that show posters: a mirror where TMDB is blocked.
+fn posters_script() -> String {
+    format!(
+        r#"<script src="{}" defer></script>"#,
+        super::asset_url("posters.js")
+    )
 }
 
 /// A library page under its own `<title>` (`escaped`) rather than "Library".

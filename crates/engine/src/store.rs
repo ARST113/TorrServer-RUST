@@ -191,6 +191,43 @@ pub struct TorrentDetails {
     pub description_url: Option<String>,
 }
 
+impl TorrentDetails {
+    /// Drops `email` parameters from the poster URL: Lampa adds its account's
+    /// address to the posters it links, which no image host needs. The rest of
+    /// the URL stays as it is. Returns whether there was one.
+    pub fn remove_poster_email(&mut self) -> bool {
+        let Some(url) = &self.poster_url else {
+            return false;
+        };
+        let (rest, fragment) = match url.split_once('#') {
+            Some((rest, fragment)) => (rest, Some(fragment)),
+            None => (url.as_str(), None),
+        };
+        let Some((base, query)) = rest.split_once('?') else {
+            return false;
+        };
+        let is_email = |pair: &&str| {
+            let name = pair.split_once('=').map_or(*pair, |(name, _)| name);
+            name.eq_ignore_ascii_case("email")
+        };
+        if !query.split('&').any(|pair| is_email(&pair)) {
+            return false;
+        }
+        let kept: Vec<&str> = query.split('&').filter(|pair| !is_email(pair)).collect();
+        let mut clean = base.to_owned();
+        if !kept.is_empty() {
+            clean.push('?');
+            clean.push_str(&kept.join("&"));
+        }
+        if let Some(fragment) = fragment {
+            clean.push('#');
+            clean.push_str(fragment);
+        }
+        self.poster_url = Some(clean);
+        true
+    }
+}
+
 /// Everything about a torrent except its piece hashes: what listing, status and
 /// playlists need, so a restored torrent costs only this until it is first used.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -705,5 +742,32 @@ mod resume_tests {
             ..sample(len)
         }));
         assert_eq!(r.watched_at(5), None);
+    }
+}
+
+#[cfg(test)]
+mod details_tests {
+    use super::TorrentDetails;
+
+    #[test]
+    fn a_poster_loses_only_its_email() {
+        for (url, expected) in [
+            ("https://h/a.jpg?email=me%40h.test", "https://h/a.jpg"),
+            ("https://h/a.jpg?email=", "https://h/a.jpg"),
+            (
+                "https://h/a.jpg?w=1&Email=x&k=%20y#f",
+                "https://h/a.jpg?w=1&k=%20y#f",
+            ),
+            ("https://h/a.jpg?emails=1", "https://h/a.jpg?emails=1"),
+            ("https://h/email=x/a.jpg", "https://h/email=x/a.jpg"),
+        ] {
+            let mut details = TorrentDetails {
+                poster_url: Some(url.into()),
+                ..TorrentDetails::default()
+            };
+            assert_eq!(details.remove_poster_email(), url != expected, "{url}");
+            assert_eq!(details.poster_url.as_deref(), Some(expected));
+        }
+        assert!(!TorrentDetails::default().remove_poster_email());
     }
 }

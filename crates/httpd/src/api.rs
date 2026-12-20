@@ -1164,6 +1164,7 @@ pub(crate) fn normalize_details(mut details: TorrentDetails) -> Result<TorrentDe
             *field = Some(url.into());
         }
     }
+    details.remove_poster_email();
     Ok(details)
 }
 

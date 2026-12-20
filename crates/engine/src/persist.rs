@@ -212,14 +212,17 @@ impl Engine {
             self.list().iter().map(TorrentHandle::info_hash).collect();
         let mut records = lock(&self.inner.records);
         let mut n = 0;
-        for rec in restored.torrents {
+        for mut rec in restored.torrents {
             if active.contains(&rec.info_hash) {
                 continue;
             }
+            // Posters saved before the address was dropped on adding: the next
+            // flush writes the clean record.
+            let dirty = rec.details.remove_poster_email();
             records.entry(rec.info_hash).or_insert(RecState {
                 rec,
                 persisted: true,
-                dirty: false,
+                dirty,
                 cleared: Vec::new(),
             });
             n += 1;

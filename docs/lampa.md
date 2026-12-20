@@ -47,6 +47,8 @@ Selecting a torrent in Lampa's search results then plays it through seedpipe: ma
 
 With **Keep torrents in Seedpipe** off, a torrent you pick in Lampa plays without being saved: you still choose the file, but the torrent does not appear on the **Torrents** page or under **Continue watching**, it is gone after Seedpipe restarts, and Seedpipe removes it 5 minutes after nothing streams or prepares it. Lampa keeps its own watch marks either way. Adding a torrent to **My torrents** from its long-press menu (with **Show in My torrents** on) still keeps it, as does picking it again with the setting on. The web console and the TV app show such a torrent marked **Temporary · removed when idle**, with **Keep** to save it.
 
+Posters from TMDB still show where TMDB is blocked: the web console and the TV app then load them from the mirror `imagetmdb.com`, and seedpipe's page in Lampa follows Lampa's own **TMDB** proxy setting.
+
 Torrents added from Lampa keep a link to the card's page in that Lampa (its address with `?card=ID&media=movie&source=SOURCE`, or `media=tv` for a series, where SOURCE is the card's catalog source such as `tmdb` or `cub`; for TMDB and CUB cards, the TMDB page where Lampa has no web address, as in an app) as their description link, shown by the console and the TV app, which is also how a poster finds its card again.
 
 ### Continue from another release

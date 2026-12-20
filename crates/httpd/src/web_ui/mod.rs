@@ -909,7 +909,7 @@ const ASSETS: &[(&str, &crate::precompressed::Precompressed)] = {
     #[cfg(not(target_os = "android"))]
     use crate::precompressed::HLS_MIN_JS;
     use crate::precompressed::{
-        APP_CSS, CONSOLE_JS, DATASTAR_JS, ICON_SVG, LOGIN_JS, PLAYER_CSS, PLAYER_JS,
+        APP_CSS, CONSOLE_JS, DATASTAR_JS, ICON_SVG, LOGIN_JS, PLAYER_CSS, PLAYER_JS, POSTERS_JS,
     };
     &[
         ("app.css", &APP_CSS),
@@ -919,6 +919,7 @@ const ASSETS: &[(&str, &crate::precompressed::Precompressed)] = {
         #[cfg(not(target_os = "android"))]
         ("hls.min.js", &HLS_MIN_JS),
         ("player.js", &PLAYER_JS),
+        ("posters.js", &POSTERS_JS),
         ("player.css", &PLAYER_CSS),
         ("seedpipe-icon.svg", &ICON_SVG),
     ]
@@ -2394,6 +2395,7 @@ mod tests {
         );
         assert!(
             newest.contains(&asset_url("console.js"))
+                && newest.contains(&asset_url("posters.js"))
                 && newest.contains(r#"<template id="card-menu">"#)
         );
         assert!(newest.contains(r##"<symbol id="i-play""##) && newest.contains(r##"<a class="btn btn-sm absolute left-4 -top-16 z-60 bg-base-100 focus:top-2" href="#main">"##));

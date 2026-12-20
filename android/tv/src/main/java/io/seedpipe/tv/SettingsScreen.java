@@ -548,6 +548,7 @@ final class SettingsScreen {
                         + " Your library, settings and where you stopped stay on this TV."
                         + " BitTorrent peers and trackers see your IP address and the torrents you download and share."
                         + " Posters load straight from the sites that host them, which see this TV's address."
+                        + " Where TMDB does not answer, its posters come from the mirror imagetmdb.com."
                         + " Once a day Seedpipe asks GitHub for the newest version, which sees this TV's address and"
                         + " Seedpipe's version; this is on by default, and Check automatically in About turns it off."
                         + " Check for updates asks the same when you select it."

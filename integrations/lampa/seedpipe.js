@@ -553,6 +553,24 @@
         session = null;
     }
 
+    /** `url` without the Lampa account's email, which Lampa's TMDB proxy adds to every image address. */
+    function withoutEmail(url) {
+        var parts = url.split('?');
+        if (parts.length < 2) return url;
+        var kept = parts.slice(1).join('?').split('&').filter(function (pair) { return !/^email(=|$)/i.test(pair); });
+        return parts[0] + (kept.length ? '?' + kept.join('&') : '');
+    }
+
+    /**
+     * The TMDB path of a poster address on TMDB or a mirror of it, or undefined. A card with
+     * it gets its image the way Lampa's own cards do: through Lampa's TMDB proxy setting and
+     * mirrors, so it shows where TMDB is blocked.
+     */
+    function tmdbPoster(url) {
+        var path = /^https?:\/\/[^?#]+\/t\/p\/(?:w\d+|original)(\/[\w-]+\.\w+)(?:[?#]|$)/.exec(url || '');
+        return path ? path[1] : undefined;
+    }
+
     /** Register `link` with seedpipe, waiting while a magnet resolves. */
     /** An add request for `link`, with what the Lampa card says about it. */
     function addBody(link, movie) {
@@ -562,7 +580,7 @@
         if (title) body.title = String(title).slice(0, 500);
         var original = movie.original_title || movie.original_name;
         if (original) body.original_title = String(original).slice(0, 500);
-        if (movie.img && /^https?:\/\//.test(movie.img) && movie.img.length < 2000) body.poster_url = movie.img;
+        if (movie.img && /^https?:\/\//.test(movie.img) && movie.img.length < 2000) body.poster_url = withoutEmail(movie.img);
         if (movie.id) body.category = isTv(movie) ? 'series' : 'movie';
         var page = cardPage(movie);
         if (page) body.description_url = page;
@@ -1167,6 +1185,8 @@
     function cardOf(torrent) {
         var title = torrent.title || torrent.display_title || torrent.name;
         var movie = { title: title, img: torrent.poster_url, poster: torrent.poster_url };
+        var path = tmdbPoster(torrent.poster_url);
+        if (path) movie.poster_path = path;
         var link = cardLink(torrent.description_url);
         if (link) {
             movie.seedpipe_partial = true;
@@ -1215,6 +1235,7 @@
                                 original_name: movie.original_name,
                                 poster: torrent.poster_url,
                                 img: torrent.poster_url,
+                                poster_path: movie.poster_path,
                                 release_date: '',
                                 hash: torrent.info_hash,
                                 file: file,

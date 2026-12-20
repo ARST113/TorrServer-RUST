@@ -1750,6 +1750,7 @@ components:
           properties:
             link: {type: string, description: 'BitTorrent v1 magnet, hexadecimal info hash, or http(s) URL of a .torrent file, which the server fetches (16 MiB, 20 s, 5 redirects; a redirect to a magnet is followed; only public addresses, on every hop, unless the daemon runs with serve --fetch-private).'}
             torrent: {type: string, format: binary}
+            temporary: {type: string, enum: ['true', 'false'], default: 'false', description: 'Play without keeping, as in AddTorrentJson.'}
     PrebufferRequest:
       type: object
       additionalProperties: false

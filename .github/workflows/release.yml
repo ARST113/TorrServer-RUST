@@ -704,6 +704,25 @@ jobs:
           path: dist/seedpipe-tv-*.apk
           if-no-files-found: error
 
+  # The Chrome extension, to unpack and load (docs/browser-extension.md).
+  browser-extension:
+    name: browser extension
+    needs: meta
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.meta.outputs.revision }}
+          persist-credentials: false
+      - name: Test and pack
+        run: integrations/browser/pack.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-extension
+          path: dist/seedpipe-browser-${{ needs.meta.outputs.version }}.zip
+          if-no-files-found: error
+
   # The release gate on each desktop OS, against the archive it will
   # publish: persistence across an upgrade (committed state from older
   # releases, plus state the previous release writes now), auth, network
@@ -835,7 +854,7 @@ jobs:
 
   sums:
     name: checksums and package manifests
-    needs: [meta, linux, macos, windows, android, tv, hls-linux]
+    needs: [meta, linux, macos, windows, android, tv, hls-linux, browser-extension]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The OIDC token and attestation write are for the provenance step only.

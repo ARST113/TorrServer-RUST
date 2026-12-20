@@ -1,0 +1,284 @@
+{
+ "description": {
+  "message": "Отправляет magnet-ссылки и файлы .torrent на ваш сервер Seedpipe и открывает их в браузере или медиаплеере."
+ },
+ "action_add": {
+  "message": "Добавить в Seedpipe"
+ },
+ "action_play": {
+  "message": "Добавить и воспроизвести"
+ },
+ "action_temporary": {
+  "message": "Воспроизвести, не сохраняя"
+ },
+ "errorNoAccess": {
+  "message": "Chrome не разрешил доступ к $1. Откройте настройки и сохраните профиль."
+ },
+ "errorUnreachable": {
+  "message": "По адресу $1 никто не отвечает. Проверьте адрес и запущен ли Seedpipe."
+ },
+ "errorStatus": {
+  "message": "Сервер ответил ошибкой $1."
+ },
+ "errorToken": {
+  "message": "Сервер не принял токен. Проверьте его в настройках."
+ },
+ "errorNeedsToken": {
+  "message": "Серверу нужен токен. Введите его в настройках."
+ },
+ "errorOpenServer": {
+  "message": "Сервер запущен без токена и поэтому не принимает изменения из браузера. Запустите его с SEEDPIPE_TOKEN и введите тот же токен в настройках."
+ },
+ "errorNoProfile": {
+  "message": "Сначала укажите сервер в настройках."
+ },
+ "errorNotTorrent": {
+  "message": "Это не magnet-ссылка, не инфохеш и не файл .torrent."
+ },
+ "errorLarge": {
+  "message": "Файл больше 16 МиБ, сервер такие не принимает."
+ },
+ "errorDownload": {
+  "message": "Не удалось скачать файл с $1."
+ },
+ "errorUnexpected": {
+  "message": "Что-то пошло не так: $1"
+ },
+ "errorNoDownloads": {
+  "message": "Chrome не разрешил загрузки, а они нужны для системного плеера. Откройте настройки и сохраните профиль."
+ },
+ "errorNoConsole": {
+  "message": "Добавлено, но на сервере нет веб-консоли для просмотра. Запустите его с --web-ui или выберите в настройках системный плеер."
+ },
+ "errorAddress": {
+  "message": "Введите адрес, например http://192.168.1.50:7373"
+ },
+ "allowInPopup": {
+  "message": "Чтобы скачать его с вашей учётной записью, нажмите значок Seedpipe и разрешите доступ к сайту."
+ },
+ "allowAndRetry": {
+  "message": "Разрешить $1 и повторить"
+ },
+ "sending": {
+  "message": "Отправляю на $1…"
+ },
+ "findingDetails": {
+  "message": "Получаю данные торрента от пиров…"
+ },
+ "peersFound": {
+  "message": "Найдено пиров: $1"
+ },
+ "added": {
+  "message": "Добавлено: $1"
+ },
+ "alreadyThere": {
+  "message": "Уже есть в Seedpipe: $1"
+ },
+ "playing": {
+  "message": "Открываю: $1"
+ },
+ "playingKept": {
+  "message": "Открываю: $1. Сервер старой версии и не умеет воспроизводить, не сохраняя, поэтому торрент останется в библиотеке."
+ },
+ "buffering": {
+  "message": "Буферизация…"
+ },
+ "bufferingNote": {
+  "message": "$1 МБ/с"
+ },
+ "batchDone": {
+  "message": "Добавлено: $1 из $2."
+ },
+ "profile": {
+  "message": "Профиль сервера"
+ },
+ "openConsole": {
+  "message": "Открыть консоль"
+ },
+ "connecting": {
+  "message": "Подключаюсь…"
+ },
+ "connected": {
+  "message": "Подключено"
+ },
+ "pasteLabel": {
+  "message": "Magnet-ссылка, инфохеш или адрес .torrent"
+ },
+ "pastePlaceholder": {
+  "message": "Magnet-ссылка или инфохеш"
+ },
+ "add": {
+  "message": "Добавить"
+ },
+ "linksOnPage": {
+  "message": "Торренты на странице: $1"
+ },
+ "selectAll": {
+  "message": "Выбрать все"
+ },
+ "addSelected": {
+  "message": "Добавить выбранные"
+ },
+ "checkUpdates": {
+  "message": "Проверить обновления раздач"
+ },
+ "settings": {
+  "message": "Настройки"
+ },
+ "settingsIntro": {
+  "message": "Каждый профиль — это один сервер Seedpipe со своими параметрами. Настройки хранятся только в этом браузере."
+ },
+ "server": {
+  "message": "Адрес сервера"
+ },
+ "serverHint": {
+  "message": "http://127.0.0.1:7373 на этом компьютере либо адрес приставки или NAS. На другом устройстве должно быть включено управление из сети."
+ },
+ "token": {
+  "message": "Токен управления"
+ },
+ "tokenHint": {
+  "message": "SEEDPIPE_TOKEN сервера или токен с экрана «Телефон» в приложении для ТВ. По http он передаётся без шифрования, поэтому используйте его в доверенной сети."
+ },
+ "magnetClick": {
+  "message": "При клике на magnet-ссылку"
+ },
+ "magnetOff": {
+  "message": "Открывать как обычно, через систему"
+ },
+ "magnetHint": {
+  "message": "Для этого Chrome попросит доступ ко всем сайтам. С нажатой Ctrl или Cmd клик не перехватывается."
+ },
+ "player": {
+  "message": "Где воспроизводить"
+ },
+ "playerBrowser": {
+  "message": "В браузере (веб-консоль Seedpipe)"
+ },
+ "playerSystem": {
+  "message": "В системном плеере (плейлист .m3u)"
+ },
+ "playerBrowserHint": {
+  "message": "Один раз войдите в консоль. Если браузер не поддерживает формат, откроется страница торрента."
+ },
+ "playerSystemHint": {
+  "message": "После первой загрузки откройте меню файла seedpipe.m3u в загрузках Chrome и выберите «Всегда открывать файлы этого типа»."
+ },
+ "tidy": {
+  "message": "Убирать плейлист из истории загрузок"
+ },
+ "category": {
+  "message": "Категория добавленных торрентов"
+ },
+ "categoryNone": {
+  "message": "Без категории"
+ },
+ "categoryMovie": {
+  "message": "Фильмы"
+ },
+ "categorySeries": {
+  "message": "Сериалы"
+ },
+ "categoryMusic": {
+  "message": "Музыка"
+ },
+ "categoryOther": {
+  "message": "Другое"
+ },
+ "profileName": {
+  "message": "Название профиля"
+ },
+ "profileNameHint": {
+  "message": "Если пусто, показывается адрес сервера."
+ },
+ "color": {
+  "message": "Цвет"
+ },
+ "save": {
+  "message": "Сохранить и проверить"
+ },
+ "addProfile": {
+  "message": "+ Добавить профиль"
+ },
+ "removeProfile": {
+  "message": "Удалить профиль"
+ },
+ "removeConfirm": {
+  "message": "Удалить профиль $1?"
+ },
+ "profileRemoved": {
+  "message": "Профиль удалён."
+ },
+ "savedConnected": {
+  "message": "Сохранено. Соединение с сервером есть."
+ },
+ "savedNoToken": {
+  "message": "Сохранено, но для добавления нужен токен: без него сервер не принимает изменения из браузера. Запустите его с SEEDPIPE_TOKEN."
+ },
+ "savedFailed": {
+  "message": "Сохранено, но проверка не прошла: $1"
+ },
+ "savedNotAllowed": {
+  "message": "Сохранено, но Chrome не получил нужный профилю доступ. Сохраните ещё раз и разрешите его."
+ },
+ "updatesTitle": {
+  "message": "Обновления раздач"
+ },
+ "updatesIntro": {
+  "message": "Seedpipe открывает страницу, с которой добавлен торрент, и сравнивает magnet-ссылку. Новая раздача заменяет старую, отметки о просмотре сохраняются."
+ },
+ "updateAll": {
+  "message": "Обновить все"
+ },
+ "update": {
+  "message": "Обновить"
+ },
+ "checking": {
+  "message": "Проверяю…"
+ },
+ "upToDate": {
+  "message": "Обновлений нет"
+ },
+ "manyMagnets": {
+  "message": "На странице несколько раздач, проверьте сами"
+ },
+ "noMagnet": {
+  "message": "На странице нет magnet-ссылки. Возможно, там нужно войти."
+ },
+ "updateFound": {
+  "message": "Новая раздача: $1"
+ },
+ "pageFailed": {
+  "message": "Не удалось открыть страницу. $1"
+ },
+ "updating": {
+  "message": "Обновляю…"
+ },
+ "updated": {
+  "message": "Обновлено"
+ },
+ "updateFailed": {
+  "message": "Не завершено, старая раздача осталась: $1"
+ },
+ "updateConfirm": {
+  "message": "Заменить «$1» новой раздачей «$2»? Старая будет удалена из Seedpipe."
+ },
+ "updateAllConfirm": {
+  "message": "Заменить раздачи новыми: $1? Старые будут удалены из Seedpipe."
+ },
+ "updatesFound": {
+  "message": "Новых раздач: $1"
+ },
+ "updatesNone": {
+  "message": "Ни у одного торрента не сохранена страница. Добавляйте их с их страниц через это расширение."
+ },
+ "updatesNotAllowed": {
+  "message": "Для проверки Chrome нужен доступ к этим сайтам."
+ },
+ "updateLoses": {
+  "message": "Новая раздача «$1» добавлена, но прогресс просмотра этих файлов перенести нельзя: $2. Всё равно удалить старую?"
+ },
+ "updatedBoth": {
+  "message": "Новая раздача добавлена, старая сохранена"
+ }
+}

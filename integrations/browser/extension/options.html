@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Seedpipe</title><link rel="stylesheet" href="ui.css"><script type="module" src="options.js"></script></head>
+<body>
+<main>
+  <h1 data-t="settings"></h1>
+  <p class="dim" data-t="settingsIntro"></p>
+  <div id="profiles" class="row tabs"></div>
+  <form id="form" class="panel">
+    <label class="field"><span data-t="server"></span><input name="server" required spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:7373"><span class="dim" data-t="serverHint"></span></label>
+    <label class="field"><span data-t="token"></span><input name="token" type="password" autocomplete="off" spellcheck="false"><span class="dim" data-t="tokenHint"></span></label>
+    <label class="field"><span data-t="magnetClick"></span><select name="magnet">
+      <option value="off" data-t="magnetOff"></option><option value="add" data-t="action_add"></option><option value="play" data-t="action_play"></option><option value="temporary" data-t="action_temporary"></option>
+    </select><span class="dim" data-t="magnetHint"></span></label>
+    <label class="field"><span data-t="player"></span><select name="player">
+      <option value="browser" data-t="playerBrowser"></option><option value="system" data-t="playerSystem"></option>
+    </select><span class="dim" id="player-hint"></span></label>
+    <label class="row field-tidy" id="tidy" style="margin:0 0 14px"><input name="tidy" type="checkbox"><span data-t="tidy"></span></label>
+    <label class="field"><span data-t="category"></span><select name="category">
+      <option value="none" data-t="categoryNone"></option><option value="movie" data-t="categoryMovie"></option><option value="series" data-t="categorySeries"></option><option value="music" data-t="categoryMusic"></option><option value="other" data-t="categoryOther"></option>
+    </select></label>
+    <label class="field"><span data-t="profileName"></span><input name="name" maxlength="60" autocomplete="off"><span class="dim" data-t="profileNameHint"></span></label>
+    <div class="field" role="radiogroup" data-t-label="color"><span data-t="color"></span><div id="colors" class="row colors"></div></div>
+    <div class="row"><button class="main" data-t="save"></button><span class="grow"></span><button type="button" id="remove" data-t="removeProfile"></button></div>
+    <p id="said" role="status" style="margin:12px 0 0"></p>
+  </form>
+</main>
+</body>
+</html>

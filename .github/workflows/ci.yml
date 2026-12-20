@@ -183,6 +183,19 @@ jobs:
           node --check integrations/lampa/seedpipe.js
           node integrations/lampa/test.js
 
+  # The Chrome extension: links and addresses, the permissions it asks for,
+  # and the same texts in both languages.
+  browser-extension:
+    name: browser extension
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test and pack the extension
+        run: integrations/browser/pack.sh
+
   # deny.toml: licenses, bans and sources must pass. A new advisory shows here
   # without blocking the change; nightly and release runs fail on it.
   deny:

@@ -101,7 +101,7 @@ The same speed for a fraction of the CPU and memory: seeks, sustained speed and 
 - **A library that remembers.** Resume points, watched marks, Continue watching and next episode, shared across the CLI, the web console, the TV app and Lampa.
 - **A web console.** Add, sort and search torrents, watch live statistics, change settings and play in the browser: MP4 and WebM directly, MKV with the optional [HLS package](docs/install.md#desktop-browser-playback-with-hls).
 - **An Android TV app** with the engine built in: one APK, no separate server, updates from inside the app.
-- **Integrations.** A [Lampa plugin](docs/lampa.md) served by seedpipe itself, an opt-in [DLNA server](docs/guide.md#dlna-for-smart-tvs) for smart TVs, Kodi and VLC, and a REST API with an OpenAPI description.
+- **Integrations.** A [Lampa plugin](docs/lampa.md) served by seedpipe itself, a [Chrome extension](docs/browser-extension.md), an opt-in [DLNA server](docs/guide.md#dlna-for-smart-tvs) for smart TVs, Kodi and VLC, and a REST API with an OpenAPI description.
 - **Safe to leave running.** Management is loopback-only by default; token auth, signed expiring links for players, one-time pairing codes and QR sign-in for phones, DNS-rebinding and cross-site guards, optional HTTPS.
 - **A full BitTorrent client underneath.** TCP and uTP, IPv4 and IPv6, DHT, trackers, PEX, local discovery, UPnP and NAT-PMP port mapping, rate limits, and smart-ban for peers that send corrupt data.
 - **Observable.** Prometheus `/metrics` on every platform including the TV, a ready-made [Grafana dashboard](monitoring/README.md), `seedpipe status --watch` and `seedpipe doctor`.
@@ -269,6 +269,7 @@ Lists page with stable cursors, `.torrent` URLs from indexers such as Jackett an
 | [OpenAPI spec](docs/openapi.yaml) | The machine-readable API contract |
 | [Android TV](docs/android-tv.md) | The TV app, and the standalone binary on Android |
 | [Lampa plugin](docs/lampa.md) | Playing Lampa's search results through seedpipe |
+| [Browser extension](docs/browser-extension.md) | Sending magnet links and `.torrent` files from Chrome |
 | [Monitoring](monitoring/README.md) | Prometheus config and Grafana dashboard |
 | [Design](docs/DESIGN.md) | Architecture, scheduler, memory budget, lifecycle and test plan |
 | [Releasing](docs/release.md) | Release pipeline, artefacts, signing and size gates |
@@ -280,7 +281,7 @@ Lists page with stable cursors, `.torrent` URLs from indexers such as Jackett an
 | [Security](SECURITY.md) | Supported versions, reporting a vulnerability, the security model |
 | [Contributing](CONTRIBUTING.md) | Building, testing and the ground rules for changes |
 
-In Russian: [README](README.ru.md), [Install](docs/install.ru.md), [Features](docs/features.ru.md), [User guide](docs/guide.ru.md), [HTTP API](docs/http-api.ru.md), [Android TV](docs/android-tv.ru.md), [Lampa plugin](docs/lampa.ru.md), [Monitoring](monitoring/README.ru.md), [Desktop HLS worker](packaging/hls/README.ru.md).
+In Russian: [README](README.ru.md), [Install](docs/install.ru.md), [Features](docs/features.ru.md), [User guide](docs/guide.ru.md), [HTTP API](docs/http-api.ru.md), [Android TV](docs/android-tv.ru.md), [Lampa plugin](docs/lampa.ru.md), [Browser extension](docs/browser-extension.ru.md), [Monitoring](monitoring/README.ru.md), [Desktop HLS worker](packaging/hls/README.ru.md).
 
 ## Contributing
 

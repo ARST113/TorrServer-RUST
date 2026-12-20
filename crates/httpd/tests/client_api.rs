@@ -1241,6 +1241,50 @@ async fn playlist_links_follow_the_public_origin_and_trusted_proxies() {
     engine.shutdown().await;
 }
 
+/// An uploaded file can be temporary too: the form takes `temporary`, and an
+/// upload without it keeps the torrent.
+#[tokio::test]
+async fn an_uploaded_torrent_can_be_temporary() {
+    let fx = Fixture::new(16 * 1024, &[100_000], 35);
+    let torrent = [b"d4:info", fx.meta_info.as_slice(), b"e"].concat();
+    let engine = Engine::start(fetching_private()).await;
+    let auth = Arc::new(seedpipe_httpd::TokenAuth::new("temp-token"));
+    let addr = serve(seedpipe_httpd::router_with(engine.clone(), auth)).await;
+    let headers = [
+        ("Authorization", "Bearer temp-token"),
+        ("Content-Type", "multipart/form-data; boundary=fixture"),
+    ];
+    let form = |temporary: Option<&str>| {
+        let field = temporary.map_or_else(String::new, |value| {
+            format!(
+                "--fixture\r\nContent-Disposition: form-data; name=\"temporary\"\r\n\r\n{value}\r\n"
+            )
+        });
+        [
+            field.as_bytes(),
+            b"--fixture\r\nContent-Disposition: form-data; name=\"torrent\"; filename=\"f.torrent\"\r\n\r\n",
+            &torrent,
+            b"\r\n--fixture--\r\n",
+        ]
+        .concat()
+    };
+    let add =
+        async |body: Vec<u8>| request(addr, "POST", "/api/v1/torrents", &headers, &body).await;
+    let refused = add(form(Some("yes"))).await;
+    assert_eq!(refused.status, 400);
+    assert_eq!(
+        refused.json()["type"],
+        "urn:seedpipe:problem:invalid-temporary"
+    );
+    let created = add(form(Some("true"))).await;
+    assert_eq!(created.status, 201);
+    assert_eq!(created.json()["temporary"], true);
+    let kept = add(form(None)).await;
+    assert_eq!(kept.status, 200);
+    assert!(kept.json().get("temporary").is_none());
+    engine.shutdown().await;
+}
+
 /// `"temporary": true` adds a torrent to play without keeping it; an add
 /// without the flag keeps it from then on. Anything but a boolean is refused.
 #[tokio::test]

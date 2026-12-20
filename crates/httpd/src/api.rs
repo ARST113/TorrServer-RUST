@@ -1049,6 +1049,17 @@ pub(crate) enum Keeping {
     AsIs,
 }
 
+impl Keeping {
+    /// What an add with this `temporary` flag asks for.
+    pub(crate) fn asked(temporary: bool) -> Self {
+        if temporary {
+            Self::Temporary
+        } else {
+            Self::Keep
+        }
+    }
+}
+
 /// Add `link`, waiting at most `wait` for a new magnet's metadata ([`ADD_WAIT`]
 /// for anything else). A magnet keeps resolving in the engine after that (up
 /// to its metadata timeout), and a retry joins it, so slow metadata answers
@@ -1166,6 +1177,8 @@ pub(crate) struct AddForm {
     pub(crate) display_name: Option<String>,
     /// The torrent came from an uploaded file, not the link field.
     pub(crate) uploaded: bool,
+    /// `temporary=true`: play without keeping.
+    pub(crate) temporary: bool,
 }
 
 /// An add form: the link or uploaded file, the details, and the magnet's
@@ -1177,6 +1190,7 @@ pub(crate) async fn multipart_add(
     let mut link = None;
     let mut display_name = None;
     let mut torrent = None;
+    let mut temporary = false;
     let mut details = TorrentDetails::default();
     let mut fields = std::collections::HashSet::new();
     while let Some(field) = form
@@ -1216,6 +1230,7 @@ pub(crate) async fn multipart_add(
             "original_title" => details.original_title = Some(text),
             "poster_url" => details.poster_url = Some(text),
             "description_url" => details.description_url = Some(text),
+            "temporary" => temporary = text.trim().parse().map_err(|_| INVALID_TEMPORARY)?,
             _ => return Err(BAD_LINK),
         }
     }
@@ -1225,12 +1240,14 @@ pub(crate) async fn multipart_add(
             details,
             display_name,
             uploaded: false,
+            temporary,
         }),
         (None, Some(link)) => Ok(AddForm {
             link,
             details,
             display_name: None,
             uploaded: true,
+            temporary,
         }),
         _ => Err(BAD_LINK),
     }
@@ -1270,6 +1287,7 @@ async fn add(State(engine): State<Engine>, req: Request) -> Result<Response, Pro
                 .await
                 .map_err(|error| upload_error(error.status()))?;
             let form = multipart_add(&engine, form).await?;
+            temporary = form.temporary;
             (form.link, form.details)
         }
         Some(t) if t.eq_ignore_ascii_case("application/x-bittorrent") => {
@@ -1318,22 +1336,11 @@ async fn add(State(engine): State<Engine>, req: Request) -> Result<Response, Pro
         Link::Magnet { info_hash, .. } => Some(*info_hash),
         _ => None,
     };
-    let (torrent, created) = match resolve(
-        &engine,
-        link,
-        details,
-        wait,
-        if temporary {
-            Keeping::Temporary
-        } else {
-            Keeping::Keep
-        },
-    )
-    .await
-    {
-        Ok(added) => added,
-        Err(problem) => return Ok(with_add_job(&engine, problem, job)),
-    };
+    let (torrent, created) =
+        match resolve(&engine, link, details, wait, Keeping::asked(temporary)).await {
+            Ok(added) => added,
+            Err(problem) => return Ok(with_add_job(&engine, problem, job)),
+        };
     let entry = Entry::Active(torrent.clone());
     let body = Json(summary(&engine, &entry));
     Ok(if created {

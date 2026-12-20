@@ -82,15 +82,16 @@ The workflow then runs these jobs (the names are the job ids in
 | Job | What it does |
 |---|---|
 | `meta` (shown as `version`) | Checks that the tag points to the triggering commit on `main` and matches the workspace version (`.github/scripts/version.sh`), derives the APK's versionCode, and finds the previous stable release for the upgrade test. API and download failures stop the release. A missing platform archive falls back to committed fixtures. |
-| `ci` | Native tests, Clippy, rustfmt, web asset size, Lampa, cargo-deny (including advisories), MSRV and rustdoc. The release matrix handles all Unix builds and binary size checks. The licenses job generates notices once. |
+| `ci` | Native tests, Clippy, rustfmt, web asset size, Lampa, the browser extension, cargo-deny (including advisories), MSRV and rustdoc. The release matrix handles all Unix builds and binary size checks. The licenses job generates notices once. |
 | `licenses` | `THIRD-PARTY-LICENSES.txt`, once, from the tagged `Cargo.lock` (see [below](#artefacts)); every build job packs it |
 | `linux` | Static musl binaries for x86_64, aarch64, armv7, i686 and riscv64, and a FreeBSD x86_64 binary, with `cargo zigbuild` (pinned zig and cargo-zigbuild, `.github/scripts/install-zigbuild.sh`) |
 | `macos` | aarch64 and x86_64 builds joined with `lipo` into one universal binary; Developer ID signing and notarization when the secrets exist |
 | `windows` | x86_64 and ARM64 (on a native `windows-11-arm` runner) MSVC builds with the C runtime linked in (`+crt-static`); Authenticode signing when the secret exists |
 | `android` | The command-line binary for `arm64-v8a` and `armeabi-v7a` |
 | `tv` | Runs JVM tests and builds both ABIs without credentials. A separate step signs the aligned APKs (the plain one and the `-yaos` one for Yandex stations) with the same key and verifies each one's certificate, version and assets |
+| `browser-extension` | Tests the Chrome extension and packs it with the release's version (`integrations/browser/pack.sh`) |
 | `gate` | Unpacks the archive it will publish, checks that it holds README, LICENSE, NOTICE and THIRD-PARTY-LICENSES.txt and that `--version` names the version, commit and date, then runs the [release gate](#the-release-gate) against it, on Linux x86_64, Linux aarch64, macOS (arm64, and the x86_64 slice under Rosetta when available), Windows x86_64 and Windows ARM64 |
-| `sums` | `SHA256SUMS` over every release file (the archives, both APKs and THIRD-PARTY-LICENSES.txt), and the Homebrew formula and Scoop manifest rendered from it (the `packages` artifact); when publishing from a public repository, a signed [build provenance attestation](#checking-a-download) for every file in it |
+| `sums` | `SHA256SUMS` over every release file (the archives, both APKs, the browser extension and THIRD-PARTY-LICENSES.txt), and the Homebrew formula and Scoop manifest rendered from it (the `packages` artifact); when publishing from a public repository, a signed [build provenance attestation](#checking-a-download) for every file in it |
 | `release` | Only when publishing, after `ci`, `gate`, `image-check` and `sums` pass. Creates the GitHub release as a draft with every file and `SHA256SUMS`, then publishes it (a prerelease for `-rc.N`), with the version's `CHANGELOG.md` section and GitHub's generated list of changes as notes. Refuses a tag whose release is already published. Runs in the `release` environment, so a required reviewer can hold it |
 | `packages` | Pushes the formula to the tap and the manifest to the bucket, for stable releases, each when its variable and token are set |
 | `image-check` | Builds all three OCI platforms and smoke-tests amd64 and arm64 on native runners without registry credentials |
@@ -133,6 +134,7 @@ the APK up when it offers the release, always finds it.
 | `seedpipe-X.Y.Z-android-arm64-v8a.tar.gz`, `-android-armeabi-v7a` | The command-line binary for Android (see [Android TV](android-tv.md#standalone-binary)), README, LICENSE, NOTICE and THIRD-PARTY-LICENSES.txt |
 | `seedpipe-tv-X.Y.Z.apk` | The TV app, release-signed. Named `seedpipe-tv-X.Y.Z-debug-signed.apk` when the keystore secret is missing, which warns in a release candidate or an unpublished build; a published stable release fails instead, and also fails without `TV_RELEASE_CERT_SHA256` |
 | `seedpipe-tv-X.Y.Z-yaos.apk` | The same app for Yandex stations, without `REQUEST_INSTALL_PACKAGES` (`android/tv/build.sh --yaos`): its updater names this file instead of installing it. Signed and checked like the other APK, with the same key, so the two install over each other; `-yaos-debug-signed.apk` likewise |
+| `seedpipe-browser-X.Y.Z.zip` | The [Chrome extension](browser-extension.md) to load unpacked, with LICENSE and NOTICE. No binary in it |
 | `THIRD-PARTY-LICENSES.txt` | The same third-party notices every archive, the APK and the image carry |
 | `SHA256SUMS` | `sha256sum -c SHA256SUMS --ignore-missing` checks a download |
 
@@ -429,7 +431,7 @@ None of these live in files; apply them once in the repository settings.
   `test (ubuntu-24.04)`, `test (macos-15)`, `test (windows-2022)`,
   `size gate (linux x86_64)`, `cross build (x86_64-unknown-freebsd)`,
   `cross build (riscv64gc-unknown-linux-musl)`,
-  `cross build (i686-unknown-linux-musl)`, `rustfmt`, `lampa plugin`,
+  `cross build (i686-unknown-linux-musl)`, `rustfmt`, `lampa plugin`, `browser extension`,
   `cargo-deny (bans licenses sources)`, `cargo-about`, `msrv (1.95)`,
   `rustdoc`, `cli (arm64-v8a)`, `cli (armeabi-v7a)`, `tv jvm tests` and
   `tv apk`. Not `cargo-deny (advisories)`, which may fail by design, nor

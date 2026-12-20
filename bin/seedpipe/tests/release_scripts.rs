@@ -414,11 +414,23 @@ fn hls_desktop_archives_are_built_and_included_in_release_checksums() {
             .count(),
         3
     );
-    assert!(release.contains("needs: [meta, linux, macos, windows, android, tv, hls-linux]"));
+    assert!(release.contains(
+        "needs: [meta, linux, macos, windows, android, tv, hls-linux, browser-extension]"
+    ));
     assert!(release.contains("name: macos-universal-hls"));
     assert!(release.contains(r#""dist/$name-hls.tar.gz""#));
     assert!(release.contains(r#""$hlsDir.zip""#));
     assert_eq!(worker.matches("--check").count(), 3);
+}
+
+/// The browser extension is packed by a release and reaches SHA256SUMS.
+#[test]
+fn the_browser_extension_is_in_the_release_checksums() {
+    let release = std::fs::read_to_string(root().join(".github/workflows/release.yml")).unwrap();
+    assert!(release.contains("run: integrations/browser/pack.sh dist"));
+    let sums = release.split("\n  sums:\n").nth(1).unwrap();
+    let needs = sums.lines().find(|line| line.contains("needs:")).unwrap();
+    assert!(needs.contains("browser-extension"), "{needs}");
 }
 
 #[test]

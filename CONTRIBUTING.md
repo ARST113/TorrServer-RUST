@@ -97,6 +97,7 @@ For the upload check, set `SEEDPIPE_INTEROP_LISTEN` to the host address and port
 | `monitoring` | `collect.py`, a Prometheus configuration and a Grafana dashboard for `/metrics` (see its README) |
 | `packaging` | The Homebrew formula and Scoop manifest templates, and the Docker Compose file |
 | `integrations/lampa` | The Lampa plugin |
+| `integrations/browser` | The Chrome extension |
 | `android/tv` | The Android TV app (Java) around the engine |
 | `docs` | The user guide, HTTP API (with `openapi.yaml`), Android TV, Lampa, design and release documents |
 | `.github` | Workflows, their scripts (`.github/scripts`) and the binary-size and nightly perf baselines |

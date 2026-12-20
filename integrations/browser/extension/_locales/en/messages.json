@@ -1,0 +1,284 @@
+{
+ "description": {
+  "message": "Send magnet links and .torrent files to your own Seedpipe server, and play them in the browser or your media player."
+ },
+ "action_add": {
+  "message": "Add to Seedpipe"
+ },
+ "action_play": {
+  "message": "Add and play"
+ },
+ "action_temporary": {
+  "message": "Play without keeping"
+ },
+ "errorNoAccess": {
+  "message": "Chrome has not allowed access to $1. Open Settings and save the profile."
+ },
+ "errorUnreachable": {
+  "message": "Nothing answers at $1. Check the address and that Seedpipe is running."
+ },
+ "errorStatus": {
+  "message": "The server answered with error $1."
+ },
+ "errorToken": {
+  "message": "The server refused the token. Check it in Settings."
+ },
+ "errorNeedsToken": {
+  "message": "This server needs its token. Enter it in Settings."
+ },
+ "errorOpenServer": {
+  "message": "This server runs without a token, so it takes no changes from a browser. Start it with SEEDPIPE_TOKEN and enter the same token in Settings."
+ },
+ "errorNoProfile": {
+  "message": "Set up a server in Settings first."
+ },
+ "errorNotTorrent": {
+  "message": "This is not a magnet link, an info hash or a .torrent file."
+ },
+ "errorLarge": {
+  "message": "This file is over 16 MiB, the most the server takes."
+ },
+ "errorDownload": {
+  "message": "Could not download the file from $1."
+ },
+ "errorUnexpected": {
+  "message": "Something went wrong: $1"
+ },
+ "errorNoDownloads": {
+  "message": "Chrome has not allowed downloads, which the system player needs. Open Settings and save the profile."
+ },
+ "errorNoConsole": {
+  "message": "Added, but this server has no web console to play in. Start it with --web-ui, or choose the system player in Settings."
+ },
+ "errorAddress": {
+  "message": "Enter an address such as http://192.168.1.50:7373"
+ },
+ "allowInPopup": {
+  "message": "To download it with your sign-in there, click the Seedpipe icon and allow this site."
+ },
+ "allowAndRetry": {
+  "message": "Allow $1 and try again"
+ },
+ "sending": {
+  "message": "Sending to $1…"
+ },
+ "findingDetails": {
+  "message": "Getting the torrent's details from peers…"
+ },
+ "peersFound": {
+  "message": "Peers found: $1"
+ },
+ "added": {
+  "message": "Added: $1"
+ },
+ "alreadyThere": {
+  "message": "Already in Seedpipe: $1"
+ },
+ "playing": {
+  "message": "Opening: $1"
+ },
+ "playingKept": {
+  "message": "Opening: $1. This server is too old to play without keeping, so the torrent stays in its library."
+ },
+ "buffering": {
+  "message": "Buffering…"
+ },
+ "bufferingNote": {
+  "message": "$1 MB/s"
+ },
+ "batchDone": {
+  "message": "Added $1 of $2."
+ },
+ "profile": {
+  "message": "Server profile"
+ },
+ "openConsole": {
+  "message": "Open console"
+ },
+ "connecting": {
+  "message": "Connecting…"
+ },
+ "connected": {
+  "message": "Connected"
+ },
+ "pasteLabel": {
+  "message": "Magnet link, info hash or .torrent address"
+ },
+ "pastePlaceholder": {
+  "message": "Magnet link or info hash"
+ },
+ "add": {
+  "message": "Add"
+ },
+ "linksOnPage": {
+  "message": "Torrents on this page: $1"
+ },
+ "selectAll": {
+  "message": "Select all"
+ },
+ "addSelected": {
+  "message": "Add selected"
+ },
+ "checkUpdates": {
+  "message": "Check for new releases"
+ },
+ "settings": {
+  "message": "Settings"
+ },
+ "settingsIntro": {
+  "message": "Each profile is one Seedpipe server with its own choices. Settings stay in this browser."
+ },
+ "server": {
+  "message": "Server address"
+ },
+ "serverHint": {
+  "message": "http://127.0.0.1:7373 on this computer, or the address of your TV box or NAS. Another device must accept control from the network."
+ },
+ "token": {
+  "message": "Management token"
+ },
+ "tokenHint": {
+  "message": "The server's SEEDPIPE_TOKEN, or the token on the TV app's Phone screen. Over http it travels unencrypted: use it on networks you trust."
+ },
+ "magnetClick": {
+  "message": "When you click a magnet link"
+ },
+ "magnetOff": {
+  "message": "Leave it to the system"
+ },
+ "magnetHint": {
+  "message": "Chrome asks for access to all sites for this. Hold Ctrl or Cmd to skip it for one click."
+ },
+ "player": {
+  "message": "Play in"
+ },
+ "playerBrowser": {
+  "message": "The browser (Seedpipe's web console)"
+ },
+ "playerSystem": {
+  "message": "The system player (an .m3u playlist)"
+ },
+ "playerBrowserHint": {
+  "message": "Sign in to the console once. Formats the browser cannot play open the torrent's page instead."
+ },
+ "playerSystemHint": {
+  "message": "After the first download, open the menu of seedpipe.m3u in Chrome's downloads and choose Always open files of this type."
+ },
+ "tidy": {
+  "message": "Remove the playlist from the download history"
+ },
+ "category": {
+  "message": "Category for added torrents"
+ },
+ "categoryNone": {
+  "message": "None"
+ },
+ "categoryMovie": {
+  "message": "Movies"
+ },
+ "categorySeries": {
+  "message": "Series"
+ },
+ "categoryMusic": {
+  "message": "Music"
+ },
+ "categoryOther": {
+  "message": "Other"
+ },
+ "profileName": {
+  "message": "Profile name"
+ },
+ "profileNameHint": {
+  "message": "Empty shows the server's address."
+ },
+ "color": {
+  "message": "Colour"
+ },
+ "save": {
+  "message": "Save and check"
+ },
+ "addProfile": {
+  "message": "+ Add profile"
+ },
+ "removeProfile": {
+  "message": "Remove profile"
+ },
+ "removeConfirm": {
+  "message": "Remove the profile $1?"
+ },
+ "profileRemoved": {
+  "message": "Profile removed."
+ },
+ "savedConnected": {
+  "message": "Saved. The server is connected."
+ },
+ "savedNoToken": {
+  "message": "Saved, but adding needs a token: a server without one takes no changes from a browser. Start it with SEEDPIPE_TOKEN."
+ },
+ "savedFailed": {
+  "message": "Saved, but the check failed: $1"
+ },
+ "savedNotAllowed": {
+  "message": "Saved, but Chrome was not allowed the access this profile needs. Save again and allow it."
+ },
+ "updatesTitle": {
+  "message": "New releases of your torrents"
+ },
+ "updatesIntro": {
+  "message": "Seedpipe opens the page each torrent was added from and compares its magnet link. A new release replaces the old torrent and keeps what you watched."
+ },
+ "updateAll": {
+  "message": "Update all"
+ },
+ "update": {
+  "message": "Update"
+ },
+ "checking": {
+  "message": "Checking…"
+ },
+ "upToDate": {
+  "message": "No new release"
+ },
+ "manyMagnets": {
+  "message": "The page has several torrents: check it yourself"
+ },
+ "noMagnet": {
+  "message": "No magnet link on the page. You may need to sign in there."
+ },
+ "updateFound": {
+  "message": "New release: $1"
+ },
+ "pageFailed": {
+  "message": "Could not open the page. $1"
+ },
+ "updating": {
+  "message": "Updating…"
+ },
+ "updated": {
+  "message": "Updated"
+ },
+ "updateFailed": {
+  "message": "Not finished, the old torrent is still there: $1"
+ },
+ "updateConfirm": {
+  "message": "Replace “$1” with the new release “$2”? The old torrent is removed from Seedpipe."
+ },
+ "updateAllConfirm": {
+  "message": "Replace torrents with their new releases: $1? The old ones are removed from Seedpipe."
+ },
+ "updatesFound": {
+  "message": "New releases: $1"
+ },
+ "updatesNone": {
+  "message": "No torrent here remembers its page. Add them from their own page with this extension."
+ },
+ "updatesNotAllowed": {
+  "message": "Chrome needs access to these sites to check them."
+ },
+ "updateLoses": {
+  "message": "The new release “$1” is added, but your progress in these files cannot move to it: $2. Remove the old torrent anyway?"
+ },
+ "updatedBoth": {
+  "message": "The new release is added, and the old torrent is kept"
+ }
+}

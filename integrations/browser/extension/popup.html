@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Seedpipe</title><link rel="stylesheet" href="ui.css"><script type="module" src="popup.js"></script></head>
+<body class="popup">
+<main>
+  <div class="row">
+    <select id="profile" class="grow" data-t-label="profile"></select>
+    <button id="console" data-t="openConsole"></button>
+  </div>
+  <div id="status" class="dim" role="status" style="margin-top:6px"></div>
+  <section id="last" class="result" hidden>
+    <div id="last-text"></div>
+    <button id="allow" class="main" style="margin-top:8px" hidden></button>
+  </section>
+  <section>
+    <form id="paste" class="row">
+      <input id="link" class="grow" autocomplete="off" spellcheck="false" data-t-label="pasteLabel" data-t-placeholder="pastePlaceholder">
+      <button class="main" data-t="add"></button>
+    </form>
+  </section>
+  <section id="page" hidden>
+    <div class="row"><h2 id="page-title" class="grow" style="margin:0"></h2><button id="all" class="link" data-t="selectAll"></button></div>
+    <ul id="links" class="list"></ul>
+    <button id="add-links" data-t="addSelected" style="margin-top:8px"></button>
+  </section>
+  <section class="row">
+    <button id="updates" class="link" data-t="checkUpdates"></button><span class="grow"></span>
+    <button id="options" class="link" data-t="settings"></button>
+  </section>
+</main>
+</body>
+</html>

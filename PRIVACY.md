@@ -1,8 +1,8 @@
 # Privacy policy
 
-Effective date: 2026-12-05
+Effective date: 2026-12-19
 
-This policy covers seedpipe: the `seedpipe` command line and daemon, its web console, the Seedpipe Android TV app and the Lampa plugin it serves.
+This policy covers seedpipe: the `seedpipe` command line and daemon, its web console, the Seedpipe Android TV app, the Lampa plugin it serves and the Seedpipe browser extension.
 
 ## Summary
 
@@ -30,6 +30,17 @@ Where it is kept:
 | Android TV app | the app's private storage | the app's private settings | none (see [Logs](#logs)) |
 
 `--state-dir` or `SEEDPIPE_STATE_DIR` moves the state, and `--config` or `SEEDPIPE_CONFIG` the config. The Docker image keeps its state on the `/data` volume. The config file can hold the management token in plain text, so keep it readable by you only. The TV app also keeps up to 8 MiB of poster images in its cache directory. Its data is excluded from Android backup (`allowBackup="false"`), so none of it goes to a cloud backup.
+
+## The browser extension
+
+The Seedpipe extension for Chrome talks to the seedpipe server you enter and to the sites you use it on, and to nobody else. It sends the developers nothing.
+
+- **Stored in the browser:** your server profiles, with their addresses and management tokens, and the result of the last command until the browser closes. They are not synced to your Google account. Removing the extension deletes them.
+- **Read from a page:** when you use a command or open the popup, the page's title, poster address, own address and torrent links. With magnet clicks on, which needs your permission for all sites, the extension notices clicks on magnet links and reads nothing else until you click one.
+- **Sent to your server:** the link or `.torrent` file you chose, with that title, poster address and page address, and the token.
+- **Requested from sites:** the `.torrent` file you chose, and the pages of your torrents when you check for new releases. These requests carry your session on that site, as opening the page would.
+
+The use of this data follows the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/limited-use), including the Limited Use requirements: it serves only the features above, is never sold, and is not used for advertising.
 
 ## What others see when you use BitTorrent
 

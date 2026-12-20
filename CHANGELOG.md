@@ -16,6 +16,16 @@ date when cutting the release.
 
 ### Added
 
+- A [Chrome extension](docs/browser-extension.md): add or play a magnet link or
+  `.torrent` file from any page's right-click menu, with the page's title and
+  poster, or play it without keeping it. It can also catch magnet clicks, add
+  several links of a page at once, replace torrents with their new releases,
+  and hold profiles for several servers. Each release attaches it as
+  `seedpipe-browser-X.Y.Z.zip`, to unpack and load in Chrome.
+
+- A `.torrent` uploaded as `multipart/form-data` to `POST /api/v1/torrents` can
+  be temporary: the form takes `temporary` (`true` or `false`).
+
 - **Keep torrents in Seedpipe** in the Lampa plugin's settings. Turned off, a
   torrent picked in Lampa plays without being saved: you still choose the
   file, but it stays off the Torrents page, is gone after a restart and is

@@ -14,6 +14,8 @@ date when cutting the release.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-20
+
 ### Added
 
 - A [Chrome extension](docs/browser-extension.md): add or play a magnet link or
@@ -21,7 +23,8 @@ date when cutting the release.
   poster, or play it without keeping it. It can also catch magnet clicks, add
   several links of a page at once, replace torrents with their new releases,
   and hold profiles for several servers. Each release attaches it as
-  `seedpipe-browser-X.Y.Z.zip`, to unpack and load in Chrome.
+  `seedpipe-browser-X.Y.Z.zip`, to unpack and load in Chrome. It needs Chrome
+  140 or newer and a server started with a token.
 
 - A `.torrent` uploaded as `multipart/form-data` to `POST /api/v1/torrents` can
   be temporary: the form takes `temporary` (`true` or `false`).

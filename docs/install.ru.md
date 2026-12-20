@@ -97,7 +97,7 @@ docker run -d --name seedpipe --restart unless-stopped \
   ghcr.io/lieranderl/seedpipe:latest serve --no-upnp --web-ui
 ```
 
-Затем откройте `http://<host>:7373/ui` и войдите с этим токеном. Чтобы остаться на одном релизе, укажите вместо `latest` его тег (например, `:1.3.0`) и добавьте `--no-update-check`, если консоль не должна сообщать о выходе новой версии.
+Затем откройте `http://<host>:7373/ui` и войдите с этим токеном. Чтобы остаться на одном релизе, укажите вместо `latest` его тег (например, `:1.4.0`) и добавьте `--no-update-check`, если консоль не должна сообщать о выходе новой версии.
 
 Для Docker Compose скопируйте [`packaging/docker/compose.yaml`](../packaging/docker/compose.yaml) в отдельный каталог, запишите `SEEDPIPE_TOKEN=...` в файл `.env` рядом с ним и выполните `docker compose up -d`. Образу нужен токен, потому что запросы извне контейнера считаются управлением из сети. Порты, хранение состояния, обновление и `make image` описаны в разделе [Docker](guide.ru.md#docker).
 
@@ -122,6 +122,7 @@ docker run -d --name seedpipe --restart unless-stopped \
 | HLS на компьютере (необязательно) | macOS (универсальный); Linux x86_64, aarch64; Windows x86_64, ARM64 | `seedpipe-X.Y.Z-NAME-hls.tar.gz` (Windows: `.zip`): `seedpipe` и `seedpipe-hls-worker` для [воспроизведения MKV в браузере](#воспроизведение-в-браузере-на-компьютере-через-hls); нужен GStreamer |
 | Android TV | arm64-v8a, armeabi-v7a | `seedpipe-tv-X.Y.Z.apk`: приложение для ТВ со встроенным движком, для обоих ABI; `seedpipe-tv-X.Y.Z-armeabi-v7a.apk`, `-arm64-v8a.apk`: меньше размером, для одного ABI; `seedpipe-tv-X.Y.Z-yaos.apk`: то же для Станций Яндекса |
 | Android (командная строка) | arm64-v8a, armeabi-v7a | `seedpipe-X.Y.Z-android-arm64-v8a.tar.gz`, `-android-armeabi-v7a.tar.gz`: отдельный исполняемый файл для Termux или adb |
+| Расширение для браузера | Chrome 140 или новее | `seedpipe-browser-X.Y.Z.zip`: [расширение для Chrome](browser-extension.ru.md), распаковать и загрузить; начиная с 1.4.0 |
 | Docker | amd64, arm64, arm/v7 | `ghcr.io/lieranderl/seedpipe:X.Y.Z` и `latest` для самого нового стабильного релиза |
 
 В каждом архиве один каталог, `seedpipe-X.Y.Z-NAME/`, с исполняемым файлом, README, LICENSE, NOTICE и THIRD-PARTY-LICENSES.txt; в архиве `-hls` есть ещё `seedpipe-hls-worker` и HLS.md. [Процесс выпуска релизов](release.md) собирает каждый файл, проверяет его размер, считает контрольную сумму и подписывает его там, где настроены ключи; все файлы описаны в разделе [Artefacts](release.md#artefacts) (на английском).
@@ -129,7 +130,7 @@ docker run -d --name seedpipe --restart unless-stopped \
 ### Архивы для Linux, FreeBSD и macOS
 
 ```bash
-v=1.3.0   # укажите нужную версию со страницы релизов
+v=1.4.0   # укажите нужную версию со страницы релизов
 base=https://github.com/lieranderl/seedpipe/releases/download/v$v
 curl -LO "$base/seedpipe-$v-linux-x86_64.tar.gz" -LO "$base/SHA256SUMS"
 sha256sum -c SHA256SUMS --ignore-missing

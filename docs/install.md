@@ -135,7 +135,7 @@ docker run -d --name seedpipe --restart unless-stopped \
   ghcr.io/lieranderl/seedpipe:latest serve --no-upnp --web-ui
 ```
 
-Then open `http://<host>:7373/ui` and sign in with the token. To stay on one release, use its tag (such as `:1.3.0`) instead of `latest`, and add `--no-update-check` if the console should not say when a newer one is out.
+Then open `http://<host>:7373/ui` and sign in with the token. To stay on one release, use its tag (such as `:1.4.0`) instead of `latest`, and add `--no-update-check` if the console should not say when a newer one is out.
 
 For Docker Compose, copy [`packaging/docker/compose.yaml`](../packaging/docker/compose.yaml) into a directory, put `SEEDPIPE_TOKEN=...` in a `.env` file next to it and run `docker compose up -d`. The image needs a token, because requests from outside the container count as network control. [Docker](guide.md#docker) covers ports, state, upgrades and `make image`.
 
@@ -160,6 +160,7 @@ Prebuilt downloads start with version 0.1.0. Every release on the [Releases page
 | Desktop HLS (optional) | macOS universal; Linux x86_64, aarch64; Windows x86_64, ARM64 | `seedpipe-X.Y.Z-NAME-hls.tar.gz` (Windows: `.zip`): `seedpipe` plus `seedpipe-hls-worker`, for [browser playback of MKV](#desktop-browser-playback-with-hls); needs GStreamer |
 | Android TV | arm64-v8a, armeabi-v7a | `seedpipe-tv-X.Y.Z.apk`: the TV app with the engine built in, for both; `seedpipe-tv-X.Y.Z-armeabi-v7a.apk`, `-arm64-v8a.apk`: smaller, for one ABI; `seedpipe-tv-X.Y.Z-yaos.apk`: the same for Yandex stations |
 | Android (command line) | arm64-v8a, armeabi-v7a | `seedpipe-X.Y.Z-android-arm64-v8a.tar.gz`, `-android-armeabi-v7a.tar.gz`: a standalone binary for Termux or adb |
+| Browser extension | Chrome 140 or newer | `seedpipe-browser-X.Y.Z.zip`: the [Chrome extension](browser-extension.md), to unpack and load; from 1.4.0 |
 | Docker | amd64, arm64, arm/v7 | `ghcr.io/lieranderl/seedpipe:X.Y.Z`, and `latest` for the newest stable release |
 
 Each archive holds one directory, `seedpipe-X.Y.Z-NAME/`, with the binary, README, LICENSE, NOTICE and THIRD-PARTY-LICENSES.txt; an `-hls` archive also holds `seedpipe-hls-worker` and HLS.md. The [release workflow](release.md) builds, size-gates and checksums every artefact, and signs them where keys are configured; [Artefacts](release.md#artefacts) describes every file.
@@ -167,7 +168,7 @@ Each archive holds one directory, `seedpipe-X.Y.Z-NAME/`, with the binary, READM
 ### Linux, FreeBSD and macOS archives
 
 ```bash
-v=1.3.0   # set this to the version you want from the Releases page
+v=1.4.0   # set this to the version you want from the Releases page
 base=https://github.com/lieranderl/seedpipe/releases/download/v$v
 curl -LO "$base/seedpipe-$v-linux-x86_64.tar.gz" -LO "$base/SHA256SUMS"
 sha256sum -c SHA256SUMS --ignore-missing

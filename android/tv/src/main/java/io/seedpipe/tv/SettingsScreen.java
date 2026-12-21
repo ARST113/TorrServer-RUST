@@ -337,7 +337,7 @@ final class SettingsScreen {
         } else if (webApps) {
             message = on ? "Web apps such as Lampa, on this TV or (with Control from network) another device,"
                     + " can use Seedpipe through its API. The Phone screen then shows the address and the"
-                    + " management token to enter in the app."
+                    + " management token to enter in the app. Apps on this TV can also start Seedpipe."
                     : "Web apps can no longer read Seedpipe's answers. Players keep working.";
         } else if (console) {
             message = on ? "Phones and browsers can open the console again with the Phone code."

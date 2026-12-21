@@ -100,7 +100,7 @@ The management token (also of the form `XXXX-XXXX`) is the API credential. The *
 
 - **Web console** (on by default) serves the phone and browser console. Off, the **Phone** screen says so and shows no QR code; the API and playback keep working.
 - **Control from network** (off by default) accepts the REST API from the LAN with the token in a header, as in `seedpipe ls --server http://<tv-ip>:7373 --token XXXX-XXXX --allow-http`; the **Phone** screen then shows the API address and the token. The token crosses the network in cleartext, so turn it on only on a network you trust.
-- **Web apps** (off by default) lets web pages of any origin, such as Lampa on the TV or (with **Control from network**) on another device, call the API and read its answers. They still need the token in a header, which the **Phone** screen then shows with the address to enter. See [Lampa plugin](lampa.md).
+- **Web apps** (off by default) lets web pages of any origin, such as Lampa on the TV or (with **Control from network**) on another device, call the API and read its answers. They still need the token in a header, which the **Phone** screen then shows with the address to enter. Apps on this TV can also start the engine. The [Lampa plugin](lampa.md) does this when you select a torrent.
 - **DLNA for smart TVs** (off by default); see [DLNA for smart TVs](#dlna-for-smart-tvs).
 - **Network access** sets up HTTPS and the web origins allowed to use it; see [Network access](#network-access). It applies without a restart.
 - **Start with the TV** (on by default); see [Start with the TV](#start-with-the-tv).

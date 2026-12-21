@@ -257,7 +257,7 @@ curl -s -H "Authorization: Bearer $SEEDPIPE_TOKEN" \
 | [HTTP API](docs/http-api.ru.md) | Эндпоинты, адреса для воспроизведения, ошибки, метрики Prometheus |
 | [Спецификация OpenAPI](docs/openapi.yaml) (на английском) | Машиночитаемое описание API |
 | [Android TV](docs/android-tv.ru.md) | Приложение для ТВ и отдельный исполняемый файл для Android |
-| [Плагин для Lampa](docs/lampa.ru.md) | Воспроизведение результатов поиска Lampa через seedpipe |
+| [Плагин для Lampa](docs/lampa.ru.md) | Воспроизведение раздач из поиска и автоматический запуск Seedpipe на той же приставке Android TV |
 | [Расширение для браузера](docs/browser-extension.ru.md) | Отправка magnet-ссылок и файлов `.torrent` из Chrome |
 | [Мониторинг](monitoring/README.ru.md) | Конфигурация Prometheus и панель Grafana |
 | [Обработчик HLS](packaging/hls/README.ru.md) | Воспроизведение MKV в браузере на компьютере через GStreamer |

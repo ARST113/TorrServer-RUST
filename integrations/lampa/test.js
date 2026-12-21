@@ -593,6 +593,91 @@ console.log('ok - every Template.get value and Noty.show message (' + sites + ' 
     delete sandbox.fetch;
 }());
 
+// A local Android playback may wake the engine. Only the API gets the torrent and token.
+(function () {
+    var ajax = $.ajax, timer = sandbox.setTimeout, platform = Lampa.Platform.is, modal = Lampa.Modal.open;
+    var base = store.seedpipe_url, add = routes['POST /api/v1/torrents'];
+    var pending, back, calls, probes, failures;
+    var local = 'http://127.0.0.1:7373';
+    Lampa.Platform.is = function (name) { return name === 'android'; };
+    Lampa.Modal.open = function (params) { back = params.onBack; modal(params); };
+    sandbox.AndroidJS = { openBrowser: function (url) { calls.push(url); } };
+    sandbox.setTimeout = function (fn, ms) { if (ms) pending.push(fn); else fn(); };
+    routes['POST /api/v1/torrents'] = { json: { info_hash: 'aa' } };
+    $.ajax = function (options) {
+        if (options.type === 'HEAD') {
+            probes++;
+            assert.strictEqual(options.url, local + '/seedpipe.js');
+            assert.strictEqual(options.cache, false);
+            assert.ok(!options.headers && !options.data);
+            if (probes <= failures) return options.error({ status: 0, statusText: 'error' });
+            return options.success();
+        }
+        if (options.type === 'POST') calls.push(JSON.parse(options.data).link);
+        ajax(options);
+    };
+    function start(down, url) {
+        calls = [];
+        pending = [];
+        probes = 0;
+        failures = down;
+        store.seedpipe_url = url || local;
+        Lampa.Torrent.start({ InfoHash: 'aa' }, { title: 'Film' });
+    }
+    check('cold start: wake once, wait for the service, then add once and list files', function () {
+        start(2);
+        assert.deepStrictEqual(calls, ['seedpipe://start']);
+        pending.shift()();
+        assert.deepStrictEqual(calls, ['seedpipe://start']);
+        pending.shift()();
+        assert.deepStrictEqual(calls, ['seedpipe://start', 'aa']);
+        assert.ok(markup.join('').includes('torrent-file'));
+    });
+    check('Back during startup cancels the add', function () {
+        start(1);
+        back();
+        pending.shift()();
+        assert.deepStrictEqual(calls, ['seedpipe://start']);
+        assert.strictEqual(probes, 1);
+    });
+    check('a new selection replaces the one waiting for startup', function () {
+        start(1);
+        Lampa.Torrent.start({ InfoHash: 'bb' }, { title: 'Another film' });
+        pending.shift()();
+        assert.deepStrictEqual(calls, ['seedpipe://start', 'bb']);
+    });
+    check('unavailable app: bounded wait and a manual start hint', function () {
+        start(Infinity);
+        while (pending.length && probes < 100) pending.shift()();
+        assert.deepStrictEqual(calls, ['seedpipe://start']);
+        assert.ok(markup.join('').includes('Seedpipe is not running'));
+    });
+    check('a running server, remote address or absent bridge never launches an app', function () {
+        start(0);
+        assert.deepStrictEqual(calls, ['aa']);
+        start(1, base);
+        assert.strictEqual(probes, 0);
+        assert.deepStrictEqual(calls, ['aa']);
+        delete sandbox.AndroidJS;
+        start(1);
+        assert.strictEqual(probes, 0);
+        assert.deepStrictEqual(calls, ['aa']);
+    });
+    check('an Android client that refuses the link gives a manual start hint', function () {
+        sandbox.AndroidJS = { openBrowser: function () { throw new Error('unsupported'); } };
+        start(1);
+        assert.deepStrictEqual(calls, []);
+        assert.ok(markup.join('').includes('Seedpipe is not running'));
+        delete sandbox.AndroidJS;
+    });
+    store.seedpipe_url = base;
+    routes['POST /api/v1/torrents'] = add;
+    $.ajax = ajax;
+    sandbox.setTimeout = timer;
+    Lampa.Platform.is = platform;
+    Lampa.Modal.open = modal;
+}());
+
 // Posters: no account email sent, and a page whose cards Lampa loads itself.
 (function () {
     var add = routes['POST /api/v1/torrents'];

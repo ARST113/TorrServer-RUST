@@ -434,9 +434,11 @@ final class I18n {
         "Телевизоры в этой сети больше не увидят Seedpipe. Этот телевизор и консоль для телефона продолжат работать.",
         "Turn off control from the network?", "Выключить управление из сети?",
         "Web apps such as Lampa, on this TV or (with Control from network) another device, can use Seedpipe through its API."
-                + " The Phone screen then shows the address and the management token to enter in the app.",
+                + " The Phone screen then shows the address and the management token to enter in the app."
+                + " Apps on this TV can also start Seedpipe.",
         "Веб-приложения вроде Lampa на этом телевизоре или (с управлением из сети) на другом устройстве смогут работать с Seedpipe"
-                + " через API. Экран «Телефон» покажет адрес и токен управления для ввода в приложении.",
+                + " через API. Экран «Телефон» покажет адрес и токен управления для ввода в приложении."
+                + " Приложения на этом телевизоре также смогут запускать Seedpipe.",
         "Web apps can no longer read Seedpipe's answers. Players keep working.",
         "Веб-приложения больше не смогут читать ответы Seedpipe. Плееры продолжат работать.",
         "Phones and browsers can open the console again with the Phone code.", "Телефоны и браузеры снова смогут открыть консоль по коду из раздела «Телефон».",

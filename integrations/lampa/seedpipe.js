@@ -133,6 +133,7 @@
         seedpipe_delete: { en: 'Remove from Seedpipe', ru: 'Удалить из Seedpipe', uk: 'Видалити з Seedpipe' },
         seedpipe_deleted: { en: 'Removed', ru: 'Удалено', uk: 'Видалено' },
         seedpipe_added: { en: 'Added to Seedpipe', ru: 'Добавлено в Seedpipe', uk: 'Додано до Seedpipe' },
+        seedpipe_starting: { en: 'Starting Seedpipe…', ru: 'Запуск Seedpipe…', uk: 'Запуск Seedpipe…' },
         seedpipe_resolving: { en: 'Getting the torrent\'s details from peers…', ru: 'Получение данных торрента от пиров…', uk: 'Отримання даних торента від пірів…' },
         seedpipe_no_video: { en: 'This torrent has no video files', ru: 'В этом торренте нет видеофайлов', uk: 'У цьому торенті немає відеофайлів' },
         seedpipe_no_link: { en: 'This result has no magnet or .torrent link', ru: 'У этого результата нет magnet или ссылки на .torrent', uk: 'У цього результату немає magnet чи посилання на .torrent' },
@@ -641,6 +642,39 @@
         });
     }
 
+    /** Only an explicit local playback request may wake the Android service. */
+    function whenRunning(ctx, ready) {
+        var base = server();
+        if (!LOOPBACK.test(base) || !Lampa.Platform.is('android') || !window.AndroidJS ||
+                typeof window.AndroidJS.openBrowser !== 'function') return ready();
+
+        // The script is public even with Web apps off. Probe without credentials
+        // so neither a refused token nor a slow torrent add can cause a launch.
+        var polls = 0;
+        var probe = function () {
+            if (ctx.cancelled) return;
+            $.ajax({
+                type: 'HEAD', url: base + '/seedpipe.js', cache: false, timeout: 1500,
+                success: function () { if (!ctx.cancelled) ready(); },
+                error: function (xhr) {
+                    if (ctx.cancelled) return;
+                    if (xhr.status || xhr.statusText === 'timeout') return ready();
+                    if (!polls) {
+                        try {
+                            window.AndroidJS.openBrowser('seedpipe://start');
+                        } catch (e) {
+                            return fail(ctx, { reach: 'down' });
+                        }
+                        Lampa.Modal.update($('<div class="broadcast__text"></div>').text(t('seedpipe_starting')));
+                    }
+                    if (++polls > 20) return fail(ctx, { reach: 'down' });
+                    setTimeout(probe, 500);
+                }
+            });
+        };
+        probe();
+    }
+
     /**
      * Play `link` (a magnet, info hash or .torrent URL) for the Lampa card
      * `movie`: register it, list its videos, then play the chosen one.
@@ -654,9 +688,11 @@
         var ctx = { movie: movie || {}, back: back, opened: opened || null, cancelled: false, prepare: !!prepare, temporary: !keeping(), link: link };
         session = ctx;
         loadingModal(ctx);
-        register(ctx, link, function (hash) {
-            ctx.hash = hash;
-            showFiles(ctx);
+        whenRunning(ctx, function () {
+            register(ctx, link, function (hash) {
+                ctx.hash = hash;
+                showFiles(ctx);
+            });
         });
         return ctx;
     }
@@ -667,7 +703,7 @@
         var ctx = { movie: movie || {}, hash: hash, back: back, cancelled: false, focusFile: fileIndex };
         session = ctx;
         loadingModal(ctx);
-        showFiles(ctx);
+        whenRunning(ctx, function () { showFiles(ctx); });
     }
 
     function showFiles(ctx) {

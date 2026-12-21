@@ -268,7 +268,7 @@ Lists page with stable cursors, `.torrent` URLs from indexers such as Jackett an
 | [HTTP API](docs/http-api.md) | Endpoints, playback routes, errors, Prometheus metrics |
 | [OpenAPI spec](docs/openapi.yaml) | The machine-readable API contract |
 | [Android TV](docs/android-tv.md) | The TV app, and the standalone binary on Android |
-| [Lampa plugin](docs/lampa.md) | Playing Lampa's search results through seedpipe |
+| [Lampa plugin](docs/lampa.md) | Play torrents from search results and start Seedpipe on the same Android TV if needed |
 | [Browser extension](docs/browser-extension.md) | Sending magnet links and `.torrent` files from Chrome |
 | [Monitoring](monitoring/README.md) | Prometheus config and Grafana dashboard |
 | [Design](docs/DESIGN.md) | Architecture, scheduler, memory budget, lifecycle and test plan |

@@ -13,6 +13,8 @@ The plugin calls seedpipe's API from Lampa's page, so seedpipe must let web page
 1. In the TV app, turn on **Settings > Phone and service > Web apps**. The **Phone** screen then shows the address for web apps (normally `http://127.0.0.1:7373`) and the management token.
 2. In Lampa, open **Settings > Extensions > Add plugin** and enter that address with `/seedpipe.js`, for example `http://127.0.0.1:7373/seedpipe.js`.
 
+If Seedpipe stops, selecting a torrent in the Android Lampa app starts the engine and continues in Lampa. This works with a loopback address and a Lampa version that supports opening external apps. Press **Back** to cancel while waiting. The plugin must already be loaded or cached. After an update or clearing Lampa's cache, open Seedpipe once before starting Lampa so it can load the latest plugin.
+
 **Lampa on another device (a Tizen or webOS TV, a phone, a browser) and the Seedpipe TV app on an Android TV box on the LAN.**
 
 1. In the TV app, turn on **Settings > Phone and service > Web apps** and **Control from network**. The **Phone** screen then shows the API address for other devices, such as `http://<tv-ip>:7373/api/v1`, and the management token. (Ignore the row with the address for web apps on this TV, which is `127.0.0.1`.)

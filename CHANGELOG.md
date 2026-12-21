@@ -14,6 +14,12 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Added
+
+- Selecting a torrent in [Lampa](docs/lampa.md) on the same Android TV can
+  now start Seedpipe if it has stopped. With **Web apps** enabled, the plugin
+  waits for the engine and continues the selection in Lampa.
+
 ## [1.4.0] - 2026-12-20
 
 ### Added

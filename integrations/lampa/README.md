@@ -1,10 +1,16 @@
 # Seedpipe for Lampa
 
 `seedpipe.js` is a [Lampa](https://github.com/yumata/lampa) plugin that plays
-torrents from Lampa's search results through a seedpipe server, using only
+torrents from Lampa's search results through a seedpipe server, using
 seedpipe's own `/api/v1`. Setup and behaviour are in
 [docs/lampa.md](../../docs/lampa.md); seedpipe serves this file at
 `/seedpipe.js` (cargo feature `lampa`, on by default, and in the TV app).
+
+For Android playback on loopback, the plugin checks `HEAD /seedpipe.js`
+without a token. If the service is down, Lampa's `AndroidJS.openBrowser`
+sends `ACTION_VIEW` for `seedpipe://start`. The TV app's `WakeActivity`
+starts the service with **Web apps** enabled and returns to Lampa. The
+plugin waits for the server before sending the torrent over the usual API.
 
 It is plain ES5 with the jQuery Lampa provides, so it runs on the old browser
 engines in TVs: edit it here and rebuild, and the server serves the new

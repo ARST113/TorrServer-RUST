@@ -16,6 +16,15 @@ date when cutting the release.
 
 ### Added
 
+- The Android TV app's Settings screen has **Download limit** and **Upload
+  limit**, as the web console and API do. A choice applies at once, with no
+  restart.
+
+- The Chrome extension connects without typing the token: press **Connect**
+  in its settings and select **Allow** where Seedpipe shows the same number
+  (the TV app, the web console or `seedpipe access NUMBER`). A server without
+  access requests still takes a typed token.
+
 - French and Simplified Chinese for the web console, player, API errors,
   Android TV, Chrome extension and Lampa plugin.
 

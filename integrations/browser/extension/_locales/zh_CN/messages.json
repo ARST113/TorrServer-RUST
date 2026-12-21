@@ -286,5 +286,26 @@
  },
  "languageAuto": {
   "message": "跟随 Chrome"
+ },
+ "connect": {
+  "message": "连接"
+ },
+ "askingAccess": {
+  "message": "请在 Seedpipe 中允许此扩展访问"
+ },
+ "askingWhere": {
+  "message": "打开电视上的 Seedpipe 应用或网页控制台。如果显示以下数字，请选择“允许”："
+ },
+ "accessDenied": {
+  "message": "Seedpipe 未允许访问。"
+ },
+ "accessExpired": {
+  "message": "访问请求已超时。请重试。"
+ },
+ "noAccessRequests": {
+  "message": "此服务器不接受访问请求。如果它有令牌，请手动输入。"
+ },
+ "connectedToken": {
+  "message": "已连接。令牌已保存。"
  }
 }

@@ -10,7 +10,7 @@ You need a seedpipe server with a token, and about five minutes.
 
 ## 1. Start the server with a token
 
-Without a token, seedpipe takes no changes from a browser. Choose your own and keep it: you enter it again in step 3.
+Without a token, seedpipe takes no changes from a browser. Choose your own and keep it: in step 3 the extension asks the server for it, or you type it.
 
 - **This computer:**
 
@@ -39,8 +39,9 @@ Without a token, seedpipe takes no changes from a browser. Choose your own and k
 
 ## 3. Connect it to the server
 
-1. In the extension's settings, enter **Server address** and **Management token** from step 1. To open the settings later, choose the Seedpipe icon, then **Settings**.
-2. Press **Save and check** and allow Chrome's request for access to the server. You should see **Saved. The server is connected.**
+1. In the extension's settings, enter **Server address** from step 1. To open the settings later, choose the Seedpipe icon, then **Settings**.
+2. Press **Connect** next to **Management token** and allow Chrome's request for access to the server. The settings show a two-digit number: select **Allow** where Seedpipe shows the same number, in the TV app or the web console, or run `seedpipe access NUMBER`. You should see **Connected. The token is saved.** A server that takes no access requests (an older one) says so: type the token from step 1 instead and press **Save and check**.
+   Then set the other choices and press **Save and check**. You should see **Saved. The server is connected.**
 3. To watch in the browser, open the server's address with `/ui` at the end, such as `http://127.0.0.1:7373/ui`, and sign in with the same token. To use VLC or another player instead, set **Play in** to the system player and save.
 4. Try it: right-click a magnet link and choose **Add and play**. [WebTorrent's free torrents](https://webtorrent.io/free-torrents) has films anyone may share.
 
@@ -76,7 +77,10 @@ Right-click a magnet link, a link to a `.torrent` file, or a selected magnet lin
 | Message | What to do |
 |---|---|
 | Nothing answers | Check the address and that seedpipe is running. |
-| The server refused the token | Copy the token again. |
+| The server refused the token | Copy the token again, or press **Connect**. |
+| Access was not allowed in Seedpipe | Press **Connect** again, and select **Allow** only where Seedpipe shows the same number. |
+| Nobody allowed access in Seedpipe in time | A request waits five minutes. Press **Connect** again. |
+| This server takes no access requests | Type its token. |
 | This server runs without a token | Start it with `SEEDPIPE_TOKEN`. |
 | This server has no web console | Start it with `--web-ui`, or choose the system player. |
 

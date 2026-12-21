@@ -38,11 +38,19 @@ final class SettingsScreen {
      * ({@link CacheBurst}), which the service checks while it runs.
      */
     private static final String CACHE_BURST = "cache_burst_mib";
+    /** Download limit in KiB/s, 0 for none: applies at once, like {@link #UPLOAD_LIMIT}. */
+    private static final String DOWNLOAD_LIMIT = "download_limit_kib";
+    private static final String UPLOAD_LIMIT = "upload_limit_kib";
     /**
-     * Engine settings that are only read when the engine starts. Not {@link #UPDATE_CHECK}, which
-     * applies at once from About; a save without it keeps the saved value.
+     * The engine's settings on this screen. All but the rate limits are only read when the engine
+     * starts; the rate limits are saved and applied as soon as one is chosen. Not
+     * {@link #UPDATE_CHECK}, which applies at once from About; a save without it keeps the saved value.
      */
-    static final String[] SETTING_KEYS = {"cache_mib", CACHE_BURST, "peers", "bt_port", "stall_timeout_secs", "dht", "public_trackers", "upnp", "natpmp"};
+    static final String[] SETTING_KEYS = {"cache_mib", CACHE_BURST, "peers", "bt_port", "stall_timeout_secs", "dht", "public_trackers", "upnp", "natpmp",
+            DOWNLOAD_LIMIT, UPLOAD_LIMIT};
+    /** The rate limit choices besides Off, in KiB/s. */
+    private static final int[] DOWNLOAD_CHOICES = {512, 1024, 2048, 5120, 10240, 25600};
+    private static final int[] UPLOAD_CHOICES = {64, 128, 256, 512, 1024, 2048};
     /** Settings > About > Check automatically: the engine's daily check for a newer release. */
     private static final String UPDATE_CHECK = "update_check";
     private final LibraryActivity app;
@@ -607,6 +615,8 @@ final class SettingsScreen {
             case "dht" -> "DHT peer discovery";
             case "public_trackers" -> "Public trackers";
             case "natpmp" -> "NAT-PMP and PCP port mapping";
+            case DOWNLOAD_LIMIT -> "Download limit";
+            case UPLOAD_LIMIT -> "Upload limit";
             default -> "UPnP port mapping";
         });
     }
@@ -621,6 +631,8 @@ final class SettingsScreen {
             case "dht" -> "Find peers without trackers.";
             case "public_trackers" -> "Also ask a built-in list of public trackers for peers. Not while DHT is off, nor for private torrents once their file list is known.";
             case "natpmp" -> "Forward the BitTorrent port with one small router message an hour.";
+            case DOWNLOAD_LIMIT -> "Most seedpipe downloads per second, over all torrents. Blocks a stream needs right away are let through first.";
+            case UPLOAD_LIMIT -> "Most seedpipe uploads per second, over all torrents.";
             default -> "Ask the router to forward the BitTorrent port so more peers can reach this TV.";
         });
     }
@@ -639,6 +651,7 @@ final class SettingsScreen {
             case "peers" -> (set ? "" : I18n.t("Default") + " · ") + nextInt(key);
             case "bt_port" -> !set || draft.optInt(key) == 0 ? I18n.t("Automatic") : String.valueOf(draft.optInt(key));
             case "stall_timeout_secs" -> (set ? "" : I18n.t("Default") + " · ") + source.optInt(key) + " " + I18n.t("s");
+            case DOWNLOAD_LIMIT, UPLOAD_LIMIT -> rate(source.optInt(key));
             default -> I18n.t(source.optBoolean(key) ? "On" : "Off");
         };
     }
@@ -659,6 +672,12 @@ final class SettingsScreen {
                 + " " + I18n.t("Choose another port or Automatic, then Save and restart.");
     }
 
+    /** A rate limit in KiB/s as the rows show it: Off, KiB/s, or MiB/s when whole. */
+    static String rate(int kib) {
+        if (kib <= 0) return I18n.t("Off");
+        return kib % 1024 == 0 ? kib / 1024 + " MiB/s" : kib + " KiB/s";
+    }
+
     /** The value of `key` the next start uses: the draft's, or else the default, within the device's limit. */
     private int nextInt(String key) {
         return Math.min((draft.has(key) ? draft : defaults).optInt(key), limits.optInt(key, Integer.MAX_VALUE));
@@ -671,6 +690,8 @@ final class SettingsScreen {
 
     /** "Running: …" when the engine runs with something else than the next start would use. */
     private String pendingText(String key) {
+        // Saved and applied at once: nothing waits for a restart.
+        if (key.equals(DOWNLOAD_LIMIT) || key.equals(UPLOAD_LIMIT)) return null;
         JSONObject next = draft.has(key) ? draft : defaults;
         if (key.equals("bt_port")) {
             int port = next.optInt(key);
@@ -720,6 +741,8 @@ final class SettingsScreen {
             case "cache_mib" -> choose(key, I18n.t("Memory cache for video"), "MiB", new int[]{32, 48, 64, 96, 128, 192, 256}, I18n.t("Auto"));
             case "peers" -> choose(key, I18n.t("Peers per torrent"), "", new int[]{20, 30, 40, 60, 80, 120}, I18n.t("Default"));
             case "stall_timeout_secs" -> choose(key, I18n.t("Stall timeout"), I18n.t("s"), new int[]{15, 20, 30, 45, 60, 120}, I18n.t("Default"));
+            case DOWNLOAD_LIMIT -> chooseRate(key, DOWNLOAD_CHOICES);
+            case UPLOAD_LIMIT -> chooseRate(key, UPLOAD_CHOICES);
             default -> choosePort();
         }
     }
@@ -745,6 +768,53 @@ final class SettingsScreen {
                     render(key);
                 })
                 .setNegativeButton(I18n.t("Cancel"), null).show();
+    }
+
+    /** Off, then fixed limits; the one chosen is saved and applied at once, with no restart. */
+    private void chooseRate(String key, int[] values) {
+        int now = (draft.has(key) ? draft : defaults).optInt(key);
+        String[] items = new String[values.length + 1];
+        items[0] = rate(0);
+        int checked = now <= 0 ? 0 : -1;
+        for (int i = 0; i < values.length; i++) {
+            items[i + 1] = rate(values[i]);
+            if (values[i] == now) checked = i + 1;
+        }
+        new AlertDialog.Builder(app).setTitle(title(key))
+                .setSingleChoiceItems(items, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    int chosen = which == 0 ? 0 : values[which - 1];
+                    // Off is the default when no limit is set at launch: then nothing is saved.
+                    saveRate(key, chosen == defaults.optInt(key) ? null : chosen);
+                })
+                .setNegativeButton(I18n.t("Cancel"), null).show();
+    }
+
+    /** Save one rate limit alone (not the unsaved edits), null for the default; the engine applies it at once. */
+    private void saveRate(String key, Integer kib) {
+        app.request(I18n.t("Saving…"), () -> {
+            try {
+                SeedpipeService.saveSettingsNative(new JSONObject().put(key, kib == null ? JSONObject.NULL : kib).toString());
+            } catch (IllegalStateException stopped) {
+                throw new IOException(I18n.t("Seedpipe is stopped. Go back to Home and select Retry."));
+            } catch (IllegalArgumentException error) {
+                throw new IOException(error.getMessage());
+            }
+            return key;
+        }, ignored -> {
+            if (kib == null) {
+                saved.remove(key);
+                draft.remove(key);
+            } else {
+                try {
+                    saved.put(key, kib);
+                } catch (org.json.JSONException impossible) {
+                    throw new IllegalStateException(impossible);
+                }
+                put(key, kib);
+            }
+            render(key);
+        });
     }
 
     private void choosePort() {

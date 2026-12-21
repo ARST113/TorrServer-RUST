@@ -286,5 +286,26 @@
  },
  "languageAuto": {
   "message": "Як у Chrome"
+ },
+ "connect": {
+  "message": "Підключитися"
+ },
+ "askingAccess": {
+  "message": "Дозвольте доступ для цього розширення у Seedpipe"
+ },
+ "askingWhere": {
+  "message": "Відкрийте застосунок Seedpipe на ТВ або його вебконсоль і виберіть «Дозволити», якщо там показано це число:"
+ },
+ "accessDenied": {
+  "message": "У Seedpipe не дозволили доступ."
+ },
+ "accessExpired": {
+  "message": "У Seedpipe не встигли дозволити доступ. Спробуйте ще раз."
+ },
+ "noAccessRequests": {
+  "message": "Цей сервер не приймає запитів на доступ. Якщо в нього є токен, введіть його вручну."
+ },
+ "connectedToken": {
+  "message": "Підключено. Токен збережено."
  }
 }

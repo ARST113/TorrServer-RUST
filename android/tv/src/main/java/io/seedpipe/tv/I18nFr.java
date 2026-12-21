@@ -576,6 +576,11 @@ final class I18nFr {
         "Looks for a newer Seedpipe on GitHub and names the file to install.",
         "Recherche une nouvelle version de Seedpipe sur GitHub et indique le fichier à installer.",
         "%s available", "%s disponible",
+        "Download limit", "Débit maximal en réception",
+        "Upload limit", "Débit maximal en envoi",
+        "Most seedpipe downloads per second, over all torrents. Blocks a stream needs right away are let through first.",
+                "Débit maximal de téléchargement de seedpipe, tous torrents confondus. Les blocs nécessaires à la lecture immédiate sont prioritaires.",
+        "Most seedpipe uploads per second, over all torrents.", "Débit maximal d’envoi de seedpipe, tous torrents confondus.",
         "Check automatically", "Vérifier automatiquement",
         "Once a day, ask GitHub for a newer Seedpipe and offer it here and in the phone console. On by default.",
         "Recherche chaque jour une nouvelle version de Seedpipe sur GitHub et la propose ici et dans la console pour téléphone."

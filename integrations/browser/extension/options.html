@@ -17,7 +17,8 @@
   <div id="profiles" class="row tabs"></div>
   <form id="form" class="panel">
     <label class="field"><span data-t="server"></span><input name="server" required spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:7373"><span class="dim" data-t="serverHint"></span></label>
-    <label class="field"><span data-t="token"></span><input name="token" type="password" autocomplete="off" spellcheck="false"><span class="dim" data-t="tokenHint"></span></label>
+    <label class="field"><span data-t="token"></span><span class="row"><input class="grow" name="token" type="password" autocomplete="off" spellcheck="false"><button type="button" id="connect" data-t="connect"></button></span><span class="dim" data-t="tokenHint"></span></label>
+    <div id="asking" role="status" hidden style="margin:0 0 14px"><p data-t="askingAccess"></p><p class="dim" data-t="askingWhere"></p><p id="code" style="font-size:3em;font-weight:bold;margin:0"></p></div>
     <label class="field"><span data-t="magnetClick"></span><select name="magnet">
       <option value="off" data-t="magnetOff"></option><option value="add" data-t="action_add"></option><option value="play" data-t="action_play"></option><option value="temporary" data-t="action_temporary"></option>
     </select><span class="dim" data-t="magnetHint"></span></label>

@@ -286,5 +286,26 @@
  },
  "languageAuto": {
   "message": "Use Chrome’s language"
+ },
+ "connect": {
+  "message": "Connect"
+ },
+ "askingAccess": {
+  "message": "Allow access for this extension in Seedpipe"
+ },
+ "askingWhere": {
+  "message": "Open the Seedpipe app on the TV, or its web console, and select Allow if it shows this number:"
+ },
+ "accessDenied": {
+  "message": "Access was not allowed in Seedpipe."
+ },
+ "accessExpired": {
+  "message": "Nobody allowed access in Seedpipe in time. Try again."
+ },
+ "noAccessRequests": {
+  "message": "This server takes no access requests. Type its token instead, if it has one."
+ },
+ "connectedToken": {
+  "message": "Connected. The token is saved."
  }
 }

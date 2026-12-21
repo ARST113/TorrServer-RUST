@@ -1,4 +1,4 @@
-import { call } from './api.js';
+import { Failure, call } from './api.js';
 import { loadLanguage, t, translate } from './i18n.js';
 import { COLORS, EVERY_SITE, label, load, newProfile } from './settings.js';
 import { serverOrigin, sitePattern } from './torrent.js';
@@ -44,12 +44,86 @@ async function leaveSites() {
   await chrome.permissions.request({ origins: profiles.map((one) => sitePattern(one.server)) }).catch(() => {});
 }
 
+/** The access/claim answers are polled this often, as the API asks. */
+const CLAIM_EVERY_MS = 2000;
+/** Bumped to drop an access request in flight: another profile shown, or Connect pressed again. */
+let asking = 0;
+
+function stopAsking() {
+  asking += 1;
+  $('asking').hidden = true;
+  $('connect').disabled = false;
+}
+
+/**
+ * Connect: ask the server for its token, so that nobody types it (docs/http-api.md). The user
+ * selects Allow where Seedpipe shows the same number; the token is then saved in this profile.
+ * A server without access requests (none set, or older) answers 404: its token is typed instead.
+ */
+async function connect() {
+  const server = serverOrigin(form.server.value);
+  form.server.setCustomValidity(server ? '' : t('errorAddress'));
+  if (!form.server.reportValidity()) return;
+  stopAsking();
+  const mine = asking;
+  const profile = shown;
+  // Asked first: Chrome shows the prompt only straight after the click.
+  if (!(await chrome.permissions.request({ origins: [sitePattern(server)] }).catch(() => false))) {
+    say(t('savedNotAllowed'), 'bad');
+    return;
+  }
+  $('connect').disabled = true;
+  say(t('connecting'));
+  const anonymous = { server, token: '' };
+  try {
+    const asked = (await call(anonymous, '/api/v1/access/ask', { method: 'POST', json: { name: 'Browser extension' } })).data;
+    if (mine !== asking) return;
+    if (!asked?.secret) throw new Failure(t('errorStatus', 201));
+    $('code').textContent = asked.code;
+    $('asking').hidden = false;
+    say('');
+    for (;;) {
+      await new Promise((done) => setTimeout(done, CLAIM_EVERY_MS));
+      if (mine !== asking) return;
+      let answer;
+      try {
+        answer = (await call(anonymous, '/api/v1/access/claim', { method: 'POST', json: { secret: asked.secret } })).data;
+      } catch (error) {
+        if (error.status === 404) throw new Failure(t('accessExpired'));
+        throw error;
+      }
+      if (mine !== asking) return;
+      if (answer?.status === 'pending') continue;
+      if (answer?.status !== 'allowed' || !answer.token) throw new Failure(t('accessDenied'));
+      Object.assign(profile, { server, token: answer.token });
+      await store();
+      stopAsking();
+      if (profile === shown) {
+        form.server.value = server;
+        form.token.value = answer.token;
+      }
+      say(t('connectedToken'), 'good');
+      return;
+    }
+  } catch (error) {
+    if (mine !== asking) return;
+    stopAsking();
+    if (error.status === 404) {
+      say(t('noAccessRequests'), 'bad');
+      form.token.focus();
+    } else {
+      say(error.message, 'bad');
+    }
+  }
+}
+
 function players() {
   $('player-hint').textContent = t(form.player.value === 'system' ? 'playerSystemHint' : 'playerBrowserHint');
   $('tidy').hidden = form.player.value !== 'system';
 }
 
 function show(one) {
+  stopAsking();
   shown = one;
   for (const name of ['server', 'token', 'magnet', 'player', 'category', 'name', 'color']) form.elements[name].value = one[name];
   form.tidy.checked = one.tidy;
@@ -97,6 +171,7 @@ $('language').onchange = async () => {
 };
 
 form.player.onchange = players;
+$('connect').onclick = connect;
 form.server.oninput = () => form.server.setCustomValidity('');
 form.onsubmit = async (event) => {
   event.preventDefault();

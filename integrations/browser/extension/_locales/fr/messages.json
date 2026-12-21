@@ -286,5 +286,26 @@
  },
  "languageAuto": {
   "message": "Langue de Chrome"
+ },
+ "connect": {
+  "message": "Se connecter"
+ },
+ "askingAccess": {
+  "message": "Autorisez l’accès de cette extension dans Seedpipe"
+ },
+ "askingWhere": {
+  "message": "Ouvrez Seedpipe sur le téléviseur ou sa console web. Sélectionnez « Autoriser » si ce numéro s’affiche :"
+ },
+ "accessDenied": {
+  "message": "Seedpipe a refusé l’accès."
+ },
+ "accessExpired": {
+  "message": "Le délai d’autorisation a expiré. Réessayez."
+ },
+ "noAccessRequests": {
+  "message": "Ce serveur n’accepte pas les demandes d’accès. S’il a un jeton, saisissez-le."
+ },
+ "connectedToken": {
+  "message": "Connecté. Le jeton est enregistré."
  }
 }

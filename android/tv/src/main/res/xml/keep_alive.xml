@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- KeepAliveService: no event types and no window content, so it is told nothing and can
-     read nothing; it exists for Android to hold the process. -->
+     read nothing; it exists for Android to hold the process.
+     The feedback type must not be feedbackGeneric (or feedbackSpoken): Google's Android TV
+     launcher takes an enabled generic service for Switch Access and opens an app's menu
+     (Open, Move, ...) on a click instead of the app. It must still be a real type, as a
+     service without one is missing from the list of enabled services Android gives other apps. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFeedbackType="feedbackVisual"
     android:canRetrieveWindowContent="false"
     android:description="@string/keep_alive_description" />

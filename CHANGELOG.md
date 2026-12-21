@@ -31,6 +31,11 @@ date when cutting the release.
 
 ### Fixed
 
+- With **Keep running in the background** on, selecting an app on the Android TV
+  home screen opens the app again, not its menu (Open, Move, Remove from
+  favorites). The launcher took Seedpipe's accessibility service for a
+  switch-control one.
+
 - A peer that sent requests without end and hardly read the answers could use
   up memory, by about 11 MB a second. It is now disconnected once 2048 answers
   wait for it.

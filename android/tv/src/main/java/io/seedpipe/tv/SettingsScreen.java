@@ -31,7 +31,7 @@ import org.json.JSONObject;
  */
 final class SettingsScreen {
     /** Ends every Settings note for a value the engine runs only after a restart. */
-    private static final String RESTART_NOTE = " · " + I18n.t("restart to apply");
+    private final String restartNote = " · " + I18n.t("restart to apply");
     /**
      * Grow the cache while downloading: the engine's cache burst, its most total cache in MiB, 0
      * off. On by default; how far it may grow also depends on the TV's free memory
@@ -75,6 +75,12 @@ final class SettingsScreen {
         if (carried != null) apply(carried, draft);
     }
 
+    /** Stable across changes to the language, row labels and layout. */
+    String focusedKey() {
+        View focused = app.settings.findFocus();
+        return focused != null && focused.getTag() instanceof String key ? key : null;
+    }
+
     /** Rebuild the screen; focus the row for `focusKey`, or the first row. */
     void render(String focusKey) {
         // A touch screen focuses nothing, so the page would start at the top again after every
@@ -94,16 +100,16 @@ final class SettingsScreen {
         page.addView(LibraryActivity.caps(app.label(I18n.t("Settings"), 15, LibraryActivity.ACCENT_SOFT)));
         page.addView(LibraryActivity.bold(app.label(I18n.t("Playback"), 32, LibraryActivity.TEXT)), LibraryActivity.margins(-1, -2, 0, app.dp(6), 0, app.dp(14)));
         String current = app.preferredPlayerName();
-        View player = actionRow(I18n.t("Video player"), I18n.t("Which app opens videos. Ask every time shows a list when you press Play."),
+        View player = actionRow("player", I18n.t("Video player"), I18n.t("Which app opens videos. Ask every time shows a list when you press Play."),
                 current, this::choosePreferredPlayer);
         page.addView(player, LibraryActivity.margins(-1, app.dp(76), 0, 0, 0, 0));
-        View prebuffer = actionRow(I18n.t("Buffer before play"),
+        View prebuffer = actionRow("prebuffer", I18n.t("Buffer before play"),
                 I18n.t("How much video to load before the player opens. Auto waits just long enough for your connection: a few seconds when it is fast, longer when it is slow. Off starts at once but may pause early."),
                 BufferChoice.label(app.prebufferSetting()), this::choosePrebuffer);
         page.addView(prebuffer, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         page.addView(LibraryActivity.bold(app.label(I18n.t("Library"), 32, LibraryActivity.TEXT)), LibraryActivity.margins(-1, -2, 0, app.dp(28), 0, app.dp(14)));
         boolean asksCategory = app.asksCategory();
-        View category = actionRow(I18n.t("Ask for a category"),
+        View category = actionRow(LibraryActivity.ASK_CATEGORY, I18n.t("Ask for a category"),
                 I18n.t("Ask what a torrent is after you add it. Off adds it without a category."),
                 I18n.t(asksCategory ? "On" : "Off"), () -> {
                     app.setAsksCategory(!asksCategory);
@@ -114,14 +120,11 @@ final class SettingsScreen {
         TextView intro = app.label(I18n.t("These apply when the engine restarts. Playback stops for a few seconds while it does."), 17, LibraryActivity.SOFT);
         page.addView(intro, LibraryActivity.margins(-1, -2, 0, app.dp(6), 0, app.dp(14)));
 
-        View first = player, last = null;
-        View focus = "player".equals(focusKey) ? player : "prebuffer".equals(focusKey) ? prebuffer : null;
-        if (LibraryActivity.ASK_CATEGORY.equals(focusKey)) focus = category;
+        View last = null;
         for (String key : SETTING_KEYS) {
             View row = row(key);
             last = row;
             page.addView(row, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-            if (key.equals(focusKey)) focus = row;
             if (key.equals("bt_port") && btPortError != null) {
                 page.addView(app.label(notListening(), 15, LibraryActivity.WARNING_SOFT), LibraryActivity.margins(-1, -2, app.dp(20), app.dp(6), app.dp(20), app.dp(4)));
             }
@@ -131,9 +134,14 @@ final class SettingsScreen {
         actions.setClipChildren(false);
         actions.setPadding(0, app.dp(4), 0, app.dp(4));
         Button save = app.button(I18n.t("Save and restart"), LibraryActivity.PRIMARY, this::save);
+        save.setTag("actions");
         actions.addView(save, LibraryActivity.margins(-2, app.dp(48), 0, 0, app.dp(12), 0));
-        actions.addView(app.button(I18n.t("Reset to defaults"), LibraryActivity.SECONDARY, this::reset), LibraryActivity.margins(-2, app.dp(48), 0, 0, app.dp(12), 0));
-        actions.addView(app.button(I18n.t("Cancel"), LibraryActivity.SECONDARY, app::showHome), new LinearLayout.LayoutParams(-2, app.dp(48)));
+        Button reset = app.button(I18n.t("Reset to defaults"), LibraryActivity.SECONDARY, this::reset);
+        reset.setTag("reset");
+        actions.addView(reset, LibraryActivity.margins(-2, app.dp(48), 0, 0, app.dp(12), 0));
+        Button cancel = app.button(I18n.t("Cancel"), LibraryActivity.SECONDARY, app::showHome);
+        cancel.setTag("cancel");
+        actions.addView(cancel, new LinearLayout.LayoutParams(-2, app.dp(48)));
         page.addView(actions, LibraryActivity.margins(-1, -2, 0, app.dp(18), 0, 0));
         // Down from the last row lands on the primary action, not the button nearest its centre.
         LibraryActivity.linkVertically(last, save, actions);
@@ -141,39 +149,35 @@ final class SettingsScreen {
         page.addView(LibraryActivity.bold(app.label(I18n.t("Phone and service"), 32, LibraryActivity.TEXT)), LibraryActivity.margins(-1, -2, 0, app.dp(28), 0, app.dp(14)));
         var engine = app.getSharedPreferences("engine", Context.MODE_PRIVATE);
         boolean webConsole = engine.getBoolean(SeedpipeService.WEB_CONSOLE, true);
-        View console = actionRow(I18n.t("Web console"),
+        View console = actionRow(SeedpipeService.WEB_CONSOLE, I18n.t("Web console"),
                 I18n.t("The phone and browser console the Phone button opens. Off leaves the API and playback."),
                 I18n.t(webConsole ? "On" : "Off"), () -> confirmSurface(SeedpipeService.WEB_CONSOLE, !webConsole));
         page.addView(console, LibraryActivity.margins(-1, app.dp(76), 0, 0, 0, 0));
         boolean lanControl = engine.getBoolean(SeedpipeService.LAN_CONTROL, false);
         shownLanControl = lanControl;
-        View network = actionRow(I18n.t("Control from network"),
+        View network = actionRow(SeedpipeService.LAN_CONTROL, I18n.t("Control from network"),
                 I18n.t("Other devices may use the Seedpipe API with the sign-in code, sent unencrypted."),
                 I18n.t(lanControl ? "On" : "Off"), () -> confirmSurface(SeedpipeService.LAN_CONTROL, !lanControl));
         page.addView(network, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         boolean webApps = engine.getBoolean(SeedpipeService.WEB_APPS, false);
         shownWebApps = webApps;
-        View apps = actionRow(I18n.t("Web apps"),
+        View apps = actionRow(SeedpipeService.WEB_APPS, I18n.t("Web apps"),
                 I18n.t("Apps you allowed, such as Lampa, may use Seedpipe. Turns on by itself when you allow one."),
                 I18n.t(webApps ? "On" : "Off"), () -> confirmSurface(SeedpipeService.WEB_APPS, !webApps));
         page.addView(apps, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         boolean dlna = engine.getBoolean(SeedpipeService.DLNA, false);
-        View tvs = actionRow(I18n.t("DLNA for smart TVs"),
+        View tvs = actionRow(SeedpipeService.DLNA, I18n.t("DLNA for smart TVs"),
                 I18n.t("Smart TVs and players on this network can browse and play the library, without a sign-in."),
                 I18n.t(dlna ? "On" : "Off"), () -> confirmSurface(SeedpipeService.DLNA, !dlna));
         page.addView(tvs, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        if (SeedpipeService.WEB_CONSOLE.equals(focusKey)) focus = console;
-        if (SeedpipeService.LAN_CONTROL.equals(focusKey)) focus = network;
-        if (SeedpipeService.WEB_APPS.equals(focusKey)) focus = apps;
-        if (SeedpipeService.DLNA.equals(focusKey)) focus = tvs;
-        View https = actionRow(I18n.t("Network access"),
+        View https = actionRow("https", I18n.t("Network access"),
                 I18n.t("HTTPS, certificates and allowed web origins for web apps."),
                 "", () -> app.request(I18n.t("Loading network settings…"),
                         () -> LibraryActivity.api().networkAccess(),
                         state -> new NetworkAccessDialog(app, state).show()));
         page.addView(https, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         boolean onBoot = SeedpipeService.startsOnBoot(engine);
-        View boot = actionRow(I18n.t("Start with the TV"),
+        View boot = actionRow(SeedpipeService.START_ON_BOOT, I18n.t("Start with the TV"),
                 I18n.t("Start Seedpipe when the TV turns on, so phones reach it without opening the app first."),
                 I18n.t(onBoot ? "On" : "Off"), () -> {
                     // Read at the next boot only: no restart.
@@ -181,57 +185,54 @@ final class SettingsScreen {
                     render(SeedpipeService.START_ON_BOOT);
                 });
         page.addView(boot, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        if (SeedpipeService.START_ON_BOOT.equals(focusKey)) focus = boot;
         keptAlive = KeepAliveService.enabled(app);
-        View keepAlive = actionRow(I18n.t("Keep running in the background"),
+        View keepAlive = actionRow(KEEP_ALIVE, I18n.t("Keep running in the background"),
                 I18n.t("For TVs that close Seedpipe while another app is on screen."),
                 I18n.t(keptAlive ? "On" : "Off"), this::confirmKeepAlive);
         page.addView(keepAlive, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        if (KEEP_ALIVE.equals(focusKey)) focus = keepAlive;
-        View code = actionRow(I18n.t("New sign-in code"),
+        View code = actionRow("token", I18n.t("New sign-in code"),
                 I18n.t("Replaces the management token. Phones and browsers signed in now must sign in again."),
                 "", this::confirmNewSignInCode);
         page.addView(code, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        View stop = actionRow(I18n.t("Stop Seedpipe"),
+        View stop = actionRow("stop", I18n.t("Stop Seedpipe"),
                 I18n.t("Stops the engine and the phone console on this TV and closes the app. Opening Seedpipe starts it again."),
                 "", this::confirmStop);
         page.addView(stop, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        if ("token".equals(focusKey)) focus = code;
 
         page.addView(LibraryActivity.bold(app.label(I18n.t("About"), 32, LibraryActivity.TEXT)), LibraryActivity.margins(-1, -2, 0, app.dp(28), 0, app.dp(14)));
         // Focusable though it does nothing, so the D-pad reaches it and TalkBack reads it.
-        page.addView(actionRow(I18n.t("Version"), I18n.t("Include it when you report a problem."), version(), () -> {}),
+        page.addView(actionRow("version", I18n.t("Version"), I18n.t("Include it when you report a problem."), version(), () -> {}),
                 LibraryActivity.margins(-1, app.dp(76), 0, 0, 0, 0));
         String available = app.updates.available();
-        View check = actionRow(I18n.t("Check for updates"),
+        View check = actionRow("check", I18n.t("Check for updates"),
                 Updater.canInstall(app)
                         ? I18n.t("Looks for a newer Seedpipe on GitHub and installs it once you confirm.")
                         : I18n.t("Looks for a newer Seedpipe on GitHub and names the file to install."),
                 available == null ? "" : I18n.f("%s available", available), app.updates::checkNow);
         page.addView(check, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        View autoCheck = actionRow(I18n.t("Check automatically"),
+        View autoCheck = actionRow(UPDATE_CHECK, I18n.t("Check automatically"),
                 I18n.t("Once a day, ask GitHub for a newer Seedpipe and offer it here and in the phone console. On by default."),
                 I18n.t(updateCheck ? "On" : "Off"), () -> saveUpdateCheck(!updateCheck));
         page.addView(autoCheck, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        if (UPDATE_CHECK.equals(focusKey)) focus = autoCheck;
-        page.addView(actionRow(I18n.t("Recent stops"), I18n.t("When and why Seedpipe last stopped. Include it when you report a problem."), "", this::showStops),
+        page.addView(actionRow("stops", I18n.t("Recent stops"), I18n.t("When and why Seedpipe last stopped. Include it when you report a problem."), "", this::showStops),
                 LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        page.addView(actionRow(I18n.t("Open-source licenses"), I18n.t("Seedpipe's license and the notices for the code it includes."), "", this::showLicenses),
+        page.addView(actionRow("licenses", I18n.t("Open-source licenses"), I18n.t("Seedpipe's license and the notices for the code it includes."), "", this::showLicenses),
                 LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        page.addView(actionRow(I18n.t("Privacy"), I18n.t("What stays on this TV and what others can see."), "", this::showPrivacy),
+        page.addView(actionRow("privacy", I18n.t("Privacy"), I18n.t("What stays on this TV and what others can see."), "", this::showPrivacy),
                 LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        page.addView(actionRow(I18n.t("Donate"), I18n.t("Seedpipe is free. Donations pay for development time and test devices."), "", app::showDonate),
+        page.addView(actionRow("donate", I18n.t("Donate"), I18n.t("Seedpipe is free. Donations pay for development time and test devices."), "", app::showDonate),
                 LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
 
         scroll.addView(page, new FrameLayout.LayoutParams(-1, -2));
         app.settings.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         if (scrolled > 0) scroll.post(() -> scroll.scrollTo(0, scrolled));
-        View target = focus != null ? focus : "actions".equals(focusKey) ? save : first;
-        if (target != null) target.requestFocus();
+        View target = focusKey == null ? null : page.findViewWithTag(focusKey);
+        (target != null ? target : player).requestFocus();
     }
 
     private View row(String key) {
         LinearLayout row = new LinearLayout(app);
+        row.setTag(key);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(app.dp(20), 0, app.dp(20), 0);
         row.setFocusable(true);
@@ -263,8 +264,9 @@ final class SettingsScreen {
     }
 
     /** A row that applies at once (no engine restart): a title, a hint and the current value. */
-    private View actionRow(String name, String hintText, String current, Runnable action) {
+    private View actionRow(String key, String name, String hintText, String current, Runnable action) {
         LinearLayout row = new LinearLayout(app);
+        row.setTag(key);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(app.dp(20), 0, app.dp(20), 0);
         row.setFocusable(true);
@@ -677,30 +679,30 @@ final class SettingsScreen {
             if (btPortError != null) {
                 int fallback = running.optInt(key);
                 String now = fallback != 0 ? I18n.f("Running on %d", fallback) : I18n.t("Not listening");
-                return port != 0 && port != btPortFailed ? now + RESTART_NOTE : now;
+                return port != 0 && port != btPortFailed ? now + restartNote : now;
             }
-            return port != 0 && port != running.optInt(key) ? I18n.f("Running on %d", running.optInt(key)) + RESTART_NOTE : null;
+            return port != 0 && port != running.optInt(key) ? I18n.f("Running on %d", running.optInt(key)) + restartNote : null;
         }
         if (key.equals("dht") || key.equals("public_trackers") || key.equals("upnp") || key.equals("natpmp")) {
             boolean now = running.optBoolean(key);
-            return next.optBoolean(key) != now ? I18n.t(now ? "Running on" : "Running off") + RESTART_NOTE : null;
+            return next.optBoolean(key) != now ? I18n.t(now ? "Running on" : "Running off") + restartNote : null;
         }
         if (key.equals(CACHE_BURST)) {
             int now = CacheBurst.ceiling(running.optInt(CACHE_BURST), running.optInt("cache_mib"));
             int then = CacheBurst.ceiling(nextInt(CACHE_BURST), nextInt("cache_mib"));
             if (then == now) return null;
-            return (now == 0 ? I18n.t("Running off") : then == 0 ? I18n.t("Running on") : I18n.f("Running %s", now + " MiB")) + RESTART_NOTE;
+            return (now == 0 ? I18n.t("Running off") : then == 0 ? I18n.t("Running on") : I18n.f("Running %s", now + " MiB")) + restartNote;
         }
         int now = running.optInt(key);
         if (nextInt(key) == now) return null;
         String unit = key.equals("cache_mib") ? " MiB" : key.equals("stall_timeout_secs") ? " " + I18n.t("s") : "";
-        return I18n.f("Running %s", now + unit) + RESTART_NOTE;
+        return I18n.f("Running %s", now + unit) + restartNote;
     }
 
     /** Whether the next start would run with something else than the engine does now. */
     private boolean pending(String key) {
         String text = pendingText(key);
-        return text != null && text.endsWith(RESTART_NOTE);
+        return text != null && text.endsWith(restartNote);
     }
 
     private void edit(String key) {

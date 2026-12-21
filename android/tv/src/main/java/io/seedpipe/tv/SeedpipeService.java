@@ -34,8 +34,6 @@ public final class SeedpipeService extends Service {
     private static final int UPDATE_NOTIFICATION = 2;
     /** To LibraryActivity, from the update notification: check GitHub for the release now and offer it. */
     static final String EXTRA_UPDATE = "io.seedpipe.tv.UPDATE";
-    private static final String READY_TEXT = I18n.t("Ready to stream on this TV");
-    private static final String SLOW_TEXT = I18n.t("Connection too slow for smooth playback");
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     static volatile SeedpipeApi api;
     static volatile String failure;
@@ -54,7 +52,7 @@ public final class SeedpipeService extends Service {
     private boolean polling;
     /** Polls in a row that found nothing streaming ({@link StreamWatch#idlePolls}). */
     private int idlePolls = StreamWatch.IDLE_POLLS;
-    private String shownText = READY_TEXT;
+    private String shownText = I18n.t("Ready to stream on this TV");
     /** When {@link #checkMemory} last trimmed (elapsedRealtime), -1 before; worker thread only. */
     private long lastSelfTrimMs = -1;
     /** How far the cache may grow while a stream downloads flat out, from the device's memory. */
@@ -554,8 +552,10 @@ public final class SeedpipeService extends Service {
             // Allowed in the web console: the app hears of it here.
             keepOpened(this);
             int active = status == null ? -1 : SeedpipeApi.streamsActive(status);
+            String ready = I18n.t("Ready to stream on this TV");
             String verdict = status == null ? null
-                    : active > 0 && SeedpipeApi.slowStreams(status) > 0 ? SLOW_TEXT : READY_TEXT;
+                    : active > 0 && SeedpipeApi.slowStreams(status) > 0
+                            ? I18n.t("Connection too slow for smooth playback") : ready;
             boolean answered = status != null;
             String available = answered ? SeedpipeApi.availableVersion(status) : null;
             main.post(() -> {
@@ -572,9 +572,9 @@ public final class SeedpipeService extends Service {
                 idlePolls = StreamWatch.idlePolls(idlePolls, active);
                 // Failed polls keep the last verdict; once nothing is watched closely, a
                 // "too slow" from a stream that has ended must not stay up.
-                if (!StreamWatch.watching(idlePolls) && !READY_TEXT.equals(shownText)) {
-                    shownText = READY_TEXT;
-                    getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(READY_TEXT));
+                if (!StreamWatch.watching(idlePolls) && !ready.equals(shownText)) {
+                    shownText = ready;
+                    getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(ready));
                 }
                 schedulePoll(StreamWatch.delayMs(idlePolls));
             });

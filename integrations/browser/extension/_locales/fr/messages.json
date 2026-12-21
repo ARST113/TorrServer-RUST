@@ -1,0 +1,290 @@
+{
+ "description": {
+  "message": "Envoyez des liens magnet et des fichiers .torrent à votre serveur Seedpipe et lisez-les dans le navigateur ou votre lecteur."
+ },
+ "action_add": {
+  "message": "Ajouter à Seedpipe"
+ },
+ "action_play": {
+  "message": "Ajouter et lire"
+ },
+ "action_temporary": {
+  "message": "Lire sans conserver"
+ },
+ "errorNoAccess": {
+  "message": "Chrome n’a pas autorisé l’accès à $1. Ouvrez les paramètres et enregistrez le profil."
+ },
+ "errorUnreachable": {
+  "message": "Aucune réponse de $1. Vérifiez l’adresse et assurez-vous que Seedpipe est lancé."
+ },
+ "errorStatus": {
+  "message": "Le serveur a renvoyé l’erreur $1."
+ },
+ "errorToken": {
+  "message": "Le serveur a refusé le jeton. Vérifiez-le dans les paramètres."
+ },
+ "errorNeedsToken": {
+  "message": "Ce serveur exige un jeton. Saisissez-le dans les paramètres."
+ },
+ "errorOpenServer": {
+  "message": "Sans jeton, ce serveur refuse les modifications depuis un navigateur. Lancez-le avec SEEDPIPE_TOKEN et saisissez le même jeton dans les paramètres."
+ },
+ "errorNoProfile": {
+  "message": "Configurez d’abord un serveur dans les paramètres."
+ },
+ "errorNotTorrent": {
+  "message": "Saisissez un lien magnet, un infohash ou un fichier .torrent."
+ },
+ "errorLarge": {
+  "message": "Ce fichier dépasse la limite de 16 MiB du serveur."
+ },
+ "errorDownload": {
+  "message": "Impossible de télécharger le fichier depuis $1."
+ },
+ "errorUnexpected": {
+  "message": "Une erreur est survenue. $1"
+ },
+ "errorNoDownloads": {
+  "message": "Chrome n’a pas autorisé les téléchargements nécessaires au lecteur système. Ouvrez les paramètres et enregistrez le profil."
+ },
+ "errorNoConsole": {
+  "message": "Torrent ajouté. Pour le lire, lancez le serveur avec --web-ui ou choisissez le lecteur système dans les paramètres."
+ },
+ "errorAddress": {
+  "message": "Saisissez une adresse comme http://192.168.1.50:7373"
+ },
+ "allowInPopup": {
+  "message": "Pour télécharger avec votre compte sur ce site, cliquez sur l’icône Seedpipe et autorisez l’accès au site."
+ },
+ "allowAndRetry": {
+  "message": "Autoriser $1 et réessayer"
+ },
+ "sending": {
+  "message": "Envoi à $1…"
+ },
+ "findingDetails": {
+  "message": "Récupération des métadonnées auprès des pairs…"
+ },
+ "peersFound": {
+  "message": "Pairs trouvés : $1"
+ },
+ "added": {
+  "message": "Ajouté : $1"
+ },
+ "alreadyThere": {
+  "message": "Déjà dans Seedpipe : $1"
+ },
+ "playing": {
+  "message": "Ouverture de $1"
+ },
+ "playingKept": {
+  "message": "Ouverture de $1. Cette version du serveur ne permet pas la lecture sans conservation. Le torrent restera dans la bibliothèque."
+ },
+ "buffering": {
+  "message": "Mise en mémoire tampon…"
+ },
+ "bufferingNote": {
+  "message": "$1 Mo/s"
+ },
+ "batchDone": {
+  "message": "Ajouts : $1 sur $2."
+ },
+ "profile": {
+  "message": "Profil du serveur"
+ },
+ "openConsole": {
+  "message": "Ouvrir la console"
+ },
+ "connecting": {
+  "message": "Connexion…"
+ },
+ "connected": {
+  "message": "Connecté"
+ },
+ "pasteLabel": {
+  "message": "Lien magnet, infohash ou adresse d’un fichier .torrent"
+ },
+ "pastePlaceholder": {
+  "message": "Lien magnet ou infohash"
+ },
+ "add": {
+  "message": "Ajouter"
+ },
+ "linksOnPage": {
+  "message": "Torrents sur cette page : $1"
+ },
+ "selectAll": {
+  "message": "Tout sélectionner"
+ },
+ "addSelected": {
+  "message": "Ajouter la sélection"
+ },
+ "checkUpdates": {
+  "message": "Rechercher de nouvelles versions"
+ },
+ "settings": {
+  "message": "Paramètres"
+ },
+ "settingsIntro": {
+  "message": "Chaque profil correspond à un serveur Seedpipe et à ses réglages. Les paramètres restent dans ce navigateur."
+ },
+ "server": {
+  "message": "Adresse du serveur"
+ },
+ "serverHint": {
+  "message": "http://127.0.0.1:7373 sur cet ordinateur, ou l’adresse de votre boîtier TV ou NAS. Sur un autre appareil, activez le contrôle réseau."
+ },
+ "token": {
+  "message": "Jeton de gestion"
+ },
+ "tokenHint": {
+  "message": "SEEDPIPE_TOKEN du serveur ou jeton affiché sur l’écran Téléphone de l’application TV. En HTTP, il circule en clair. Utilisez un réseau de confiance."
+ },
+ "magnetClick": {
+  "message": "Au clic sur un lien magnet"
+ },
+ "magnetOff": {
+  "message": "Laisser le système gérer"
+ },
+ "magnetHint": {
+  "message": "Chrome demandera l’accès à tous les sites. Maintenez Ctrl ou Cmd pour ignorer un clic."
+ },
+ "player": {
+  "message": "Lire avec"
+ },
+ "playerBrowser": {
+  "message": "Le navigateur (console web de Seedpipe)"
+ },
+ "playerSystem": {
+  "message": "Le lecteur système (liste .m3u)"
+ },
+ "playerBrowserHint": {
+  "message": "Connectez-vous une fois à la console. Si le navigateur ne prend pas en charge le format, la page du torrent s’ouvre."
+ },
+ "playerSystemHint": {
+  "message": "Après le premier téléchargement, ouvrez le menu de seedpipe.m3u dans les téléchargements de Chrome et choisissez de toujours ouvrir ce type de fichier."
+ },
+ "tidy": {
+  "message": "Retirer la liste de lecture de l’historique des téléchargements"
+ },
+ "category": {
+  "message": "Catégorie des torrents ajoutés"
+ },
+ "categoryNone": {
+  "message": "Aucune"
+ },
+ "categoryMovie": {
+  "message": "Films"
+ },
+ "categorySeries": {
+  "message": "Séries"
+ },
+ "categoryMusic": {
+  "message": "Musique"
+ },
+ "categoryOther": {
+  "message": "Autre"
+ },
+ "profileName": {
+  "message": "Nom du profil"
+ },
+ "profileNameHint": {
+  "message": "Laissez vide pour afficher l’adresse du serveur."
+ },
+ "color": {
+  "message": "Couleur"
+ },
+ "save": {
+  "message": "Enregistrer et vérifier"
+ },
+ "addProfile": {
+  "message": "+ Ajouter un profil"
+ },
+ "removeProfile": {
+  "message": "Supprimer le profil"
+ },
+ "removeConfirm": {
+  "message": "Supprimer le profil « $1 » ?"
+ },
+ "profileRemoved": {
+  "message": "Profil supprimé."
+ },
+ "savedConnected": {
+  "message": "Profil enregistré. Serveur connecté."
+ },
+ "savedNoToken": {
+  "message": "Profil enregistré. Pour ajouter des torrents, lancez le serveur avec SEEDPIPE_TOKEN. Sans jeton, il refuse les modifications depuis le navigateur."
+ },
+ "savedFailed": {
+  "message": "Profil enregistré. Échec de la vérification. $1"
+ },
+ "savedNotAllowed": {
+  "message": "Profil enregistré. Chrome n’a pas obtenu les autorisations nécessaires. Enregistrez à nouveau et accordez l’accès."
+ },
+ "updatesTitle": {
+  "message": "Nouvelles versions de vos torrents"
+ },
+ "updatesIntro": {
+  "message": "Seedpipe ouvre la page d’origine de chaque torrent et compare son lien magnet. La nouvelle version remplace l’ancienne et conserve votre progression."
+ },
+ "updateAll": {
+  "message": "Tout mettre à jour"
+ },
+ "update": {
+  "message": "Mettre à jour"
+ },
+ "checking": {
+  "message": "Vérification…"
+ },
+ "upToDate": {
+  "message": "Aucune nouvelle version"
+ },
+ "manyMagnets": {
+  "message": "Plusieurs torrents sur cette page. Vérifiez-les vous-même."
+ },
+ "noMagnet": {
+  "message": "Aucun lien magnet sur cette page. Vous devez peut-être vous connecter au site."
+ },
+ "updateFound": {
+  "message": "Nouvelle version : $1"
+ },
+ "pageFailed": {
+  "message": "Impossible d’ouvrir la page. $1"
+ },
+ "updating": {
+  "message": "Mise à jour…"
+ },
+ "updated": {
+  "message": "Mis à jour"
+ },
+ "updateFailed": {
+  "message": "Mise à jour incomplète. Ancien torrent conservé. $1"
+ },
+ "updateConfirm": {
+  "message": "Remplacer « $1 » par la nouvelle version « $2 » ? L’ancien torrent sera supprimé de Seedpipe."
+ },
+ "updateAllConfirm": {
+  "message": "Remplacer les torrents par leurs nouvelles versions ($1) ? Les anciens seront supprimés de Seedpipe."
+ },
+ "updatesFound": {
+  "message": "Nouvelles versions : $1"
+ },
+ "updatesNone": {
+  "message": "Aucun torrent n’a de page d’origine enregistrée. Utilisez cette extension pour ajouter les torrents depuis leur page."
+ },
+ "updatesNotAllowed": {
+  "message": "Chrome doit pouvoir accéder à ces sites pour les vérifier."
+ },
+ "updateLoses": {
+  "message": "Nouvelle version « $1 » ajoutée. Impossible de transférer votre progression pour ces fichiers : $2. Supprimer quand même l’ancien torrent ?"
+ },
+ "updatedBoth": {
+  "message": "Nouvelle version ajoutée, ancien torrent conservé"
+ },
+ "language": {
+  "message": "Langue de l’extension"
+ },
+ "languageAuto": {
+  "message": "Langue de Chrome"
+ }
+}

@@ -38,7 +38,7 @@ public final class Tests {
 
     public static void main(String[] args) {
         // The suites expect English whatever the machine's language (I18nTest switches it itself).
-        I18n.language = I18n.Language.EN;
+        java.util.Locale.setDefault(java.util.Locale.ENGLISH);
         int passed = 0;
         int failed = 0;
         for (Class<?> suite : SUITES) {

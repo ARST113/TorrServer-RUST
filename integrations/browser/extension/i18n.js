@@ -5,6 +5,8 @@ const paths = {
   ru: '_locales/ru/messages.json',
   uk: '_locales/uk/messages.json',
   be: 'locales/be.json',
+  fr: '_locales/fr/messages.json',
+  'zh-Hans': '_locales/zh_CN/messages.json',
 };
 
 let messages;
@@ -13,9 +15,10 @@ export let language;
 export async function loadLanguage() {
   const { language: saved } = await chrome.storage.local.get('language');
   const choice = Object.hasOwn(paths, saved) ? saved : '';
-  const browser = chrome.i18n.getUILanguage().split('-')[0];
+  const [primary, region] = chrome.i18n.getUILanguage().split(/[-_]/);
+  const browser = primary === 'zh' && (!region || /^(CN|SG|Hans)$/i.test(region)) ? 'zh-Hans' : primary;
   const code = choice || (Object.hasOwn(paths, browser) ? browser : 'en');
-  const catalog = choice || code === 'be'
+  const catalog = choice || code === 'be' || code === 'zh-Hans'
     ? await fetch(chrome.runtime.getURL(paths[code])).then((response) => response.json())
     : null;
   language = code;

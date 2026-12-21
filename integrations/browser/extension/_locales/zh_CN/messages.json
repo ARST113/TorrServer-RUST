@@ -1,0 +1,290 @@
+{
+ "description": {
+  "message": "将磁力链接和 .torrent 文件发送到自己的 Seedpipe 服务器，并在浏览器或媒体播放器中播放。"
+ },
+ "action_add": {
+  "message": "添加到 Seedpipe"
+ },
+ "action_play": {
+  "message": "添加并播放"
+ },
+ "action_temporary": {
+  "message": "播放但不保存"
+ },
+ "errorNoAccess": {
+  "message": "Chrome 未允许访问 $1。请打开设置并保存配置。"
+ },
+ "errorUnreachable": {
+  "message": "$1 无响应。请检查地址并确认 Seedpipe 正在运行。"
+ },
+ "errorStatus": {
+  "message": "服务器返回错误 $1。"
+ },
+ "errorToken": {
+  "message": "服务器拒绝了令牌。请在设置中检查。"
+ },
+ "errorNeedsToken": {
+  "message": "此服务器需要令牌。请在设置中输入。"
+ },
+ "errorOpenServer": {
+  "message": "此服务器未设置令牌，无法从浏览器更改数据。请使用 SEEDPIPE_TOKEN 启动服务器，并在设置中输入相同的令牌。"
+ },
+ "errorNoProfile": {
+  "message": "请先在设置中配置服务器。"
+ },
+ "errorNotTorrent": {
+  "message": "请输入磁力链接、种子哈希值或 .torrent 文件。"
+ },
+ "errorLarge": {
+  "message": "此文件超过服务器的 16 MiB 限制。"
+ },
+ "errorDownload": {
+  "message": "无法从 $1 下载文件。"
+ },
+ "errorUnexpected": {
+  "message": "发生错误。$1"
+ },
+ "errorNoDownloads": {
+  "message": "Chrome 未允许系统播放器所需的下载权限。请打开设置并保存配置。"
+ },
+ "errorNoConsole": {
+  "message": "已添加，但服务器未启用网页控制台。请使用 --web-ui 启动服务器，或在设置中选择系统播放器。"
+ },
+ "errorAddress": {
+  "message": "请输入地址，例如 http://192.168.1.50:7373"
+ },
+ "allowInPopup": {
+  "message": "若要使用您的登录状态下载，请点击 Seedpipe 图标并允许访问该网站。"
+ },
+ "allowAndRetry": {
+  "message": "允许访问 $1 并重试"
+ },
+ "sending": {
+  "message": "正在发送到 $1…"
+ },
+ "findingDetails": {
+  "message": "正在从节点获取种子信息…"
+ },
+ "peersFound": {
+  "message": "已找到 $1 个节点"
+ },
+ "added": {
+  "message": "已添加：$1"
+ },
+ "alreadyThere": {
+  "message": "Seedpipe 中已存在：$1"
+ },
+ "playing": {
+  "message": "正在打开：$1"
+ },
+ "playingKept": {
+  "message": "正在打开 $1。服务器版本过旧，不支持播放后移除，种子将保留在媒体库中。"
+ },
+ "buffering": {
+  "message": "缓冲中…"
+ },
+ "bufferingNote": {
+  "message": "$1 MB/s"
+ },
+ "batchDone": {
+  "message": "已添加 $1 个，共 $2 个。"
+ },
+ "profile": {
+  "message": "服务器配置"
+ },
+ "openConsole": {
+  "message": "打开控制台"
+ },
+ "connecting": {
+  "message": "正在连接…"
+ },
+ "connected": {
+  "message": "已连接"
+ },
+ "pasteLabel": {
+  "message": "磁力链接、种子哈希值或 .torrent 文件地址"
+ },
+ "pastePlaceholder": {
+  "message": "磁力链接或种子哈希值"
+ },
+ "add": {
+  "message": "添加"
+ },
+ "linksOnPage": {
+  "message": "本页有 $1 个种子"
+ },
+ "selectAll": {
+  "message": "全选"
+ },
+ "addSelected": {
+  "message": "添加所选项"
+ },
+ "checkUpdates": {
+  "message": "检查新版种子"
+ },
+ "settings": {
+  "message": "设置"
+ },
+ "settingsIntro": {
+  "message": "每个配置对应一台 Seedpipe 服务器及其设置。所有设置均保存在此浏览器中。"
+ },
+ "server": {
+  "message": "服务器地址"
+ },
+ "serverHint": {
+  "message": "本机使用 http://127.0.0.1:7373，也可输入电视盒子或 NAS 的地址。其他设备需要启用网络控制。"
+ },
+ "token": {
+  "message": "管理令牌"
+ },
+ "tokenHint": {
+  "message": "服务器的 SEEDPIPE_TOKEN 或电视应用“手机”页面上的令牌。HTTP 会以明文传输令牌，请仅在可信网络上使用。"
+ },
+ "magnetClick": {
+  "message": "点击磁力链接时"
+ },
+ "magnetOff": {
+  "message": "由系统处理"
+ },
+ "magnetHint": {
+  "message": "Chrome 将请求访问所有网站。按住 Ctrl 或 Cmd 可跳过本次点击。"
+ },
+ "player": {
+  "message": "播放方式"
+ },
+ "playerBrowser": {
+  "message": "浏览器（Seedpipe 网页控制台）"
+ },
+ "playerSystem": {
+  "message": "系统播放器（.m3u 播放列表）"
+ },
+ "playerBrowserHint": {
+  "message": "首次使用请登录控制台。如果浏览器不支持该格式，将打开种子页面。"
+ },
+ "playerSystemHint": {
+  "message": "首次下载后，在 Chrome 下载记录中打开 seedpipe.m3u 的菜单，选择“始终打开此类文件”。"
+ },
+ "tidy": {
+  "message": "从下载记录中移除播放列表"
+ },
+ "category": {
+  "message": "添加种子时使用的分类"
+ },
+ "categoryNone": {
+  "message": "无"
+ },
+ "categoryMovie": {
+  "message": "电影"
+ },
+ "categorySeries": {
+  "message": "剧集"
+ },
+ "categoryMusic": {
+  "message": "音乐"
+ },
+ "categoryOther": {
+  "message": "其他"
+ },
+ "profileName": {
+  "message": "配置名称"
+ },
+ "profileNameHint": {
+  "message": "留空则显示服务器地址。"
+ },
+ "color": {
+  "message": "颜色"
+ },
+ "save": {
+  "message": "保存并检查"
+ },
+ "addProfile": {
+  "message": "+ 添加配置"
+ },
+ "removeProfile": {
+  "message": "删除配置"
+ },
+ "removeConfirm": {
+  "message": "删除配置“$1”？"
+ },
+ "profileRemoved": {
+  "message": "已删除配置。"
+ },
+ "savedConnected": {
+  "message": "已保存并连接到服务器。"
+ },
+ "savedNoToken": {
+  "message": "已保存。添加种子需要令牌，否则服务器不接受浏览器的更改。请使用 SEEDPIPE_TOKEN 启动服务器。"
+ },
+ "savedFailed": {
+  "message": "已保存，但检查失败。$1"
+ },
+ "savedNotAllowed": {
+  "message": "已保存，但 Chrome 未获得所需权限。请再次保存并允许访问。"
+ },
+ "updatesTitle": {
+  "message": "种子更新"
+ },
+ "updatesIntro": {
+  "message": "Seedpipe 会打开每个种子的来源页面并比较磁力链接。新版将替换旧版，并保留观看进度。"
+ },
+ "updateAll": {
+  "message": "全部更新"
+ },
+ "update": {
+  "message": "更新"
+ },
+ "checking": {
+  "message": "检查中…"
+ },
+ "upToDate": {
+  "message": "暂无新版本"
+ },
+ "manyMagnets": {
+  "message": "页面上有多个种子，请手动检查。"
+ },
+ "noMagnet": {
+  "message": "页面上没有磁力链接。您可能需要登录该网站。"
+ },
+ "updateFound": {
+  "message": "新版本：$1"
+ },
+ "pageFailed": {
+  "message": "无法打开页面。$1"
+ },
+ "updating": {
+  "message": "更新中…"
+ },
+ "updated": {
+  "message": "已更新"
+ },
+ "updateFailed": {
+  "message": "更新未完成，旧种子已保留。$1"
+ },
+ "updateConfirm": {
+  "message": "将“$1”替换为新版“$2”？旧种子将从 Seedpipe 中移除。"
+ },
+ "updateAllConfirm": {
+  "message": "将 $1 个种子替换为新版？旧种子将从 Seedpipe 中移除。"
+ },
+ "updatesFound": {
+  "message": "发现 $1 个新版本"
+ },
+ "updatesNone": {
+  "message": "没有种子保存了来源页面。请通过此扩展从各自的页面添加种子。"
+ },
+ "updatesNotAllowed": {
+  "message": "Chrome 需要访问这些网站才能检查更新。"
+ },
+ "updateLoses": {
+  "message": "已添加新版“$1”，但无法转移以下文件的观看进度：$2。仍要移除旧种子吗？"
+ },
+ "updatedBoth": {
+  "message": "已添加新版并保留旧种子"
+ },
+ "language": {
+  "message": "扩展程序语言"
+ },
+ "languageAuto": {
+  "message": "跟随 Chrome"
+ }
+}

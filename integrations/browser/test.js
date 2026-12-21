@@ -103,11 +103,12 @@ const en = JSON.parse(read('_locales/en/messages.json'));
 const values = (text) => [...new Set(text.match(/\$\d+/g))].sort();
 const locales = readdirSync(new URL('_locales/', root), { withFileTypes: true })
   .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-assert.deepEqual(locales.sort(), ['en', 'ru', 'uk']);
+assert.deepEqual(locales.sort(), ['en', 'fr', 'ru', 'uk', 'zh_CN']);
 // Belarusian is a packaged override, outside the set accepted by Chrome.
 locales.push('be');
 for (const locale of locales) {
-  assert.ok(read('options.html').includes(`value="${locale}" lang="${locale}"`), locale);
+  const tag = locale === 'zh_CN' ? 'zh-Hans' : locale;
+  assert.ok(read('options.html').includes(`value="${tag}" lang="${tag}"`), locale);
   const messages = JSON.parse(read(locale === 'be' ? 'locales/be.json' : `_locales/${locale}/messages.json`));
   assert.deepEqual(Object.keys(messages).sort(), Object.keys(en).sort(), locale);
   for (const [key, { message }] of Object.entries(messages)) {
@@ -146,7 +147,7 @@ try {
   };
   assert.equal(await loadLanguage(), '');
   assert.equal(t('settings'), 'from Chrome');
-  for (const [locale, title] of [['uk', 'Налаштування'], ['be', 'Налады'], ['en', 'Settings'], ['ru', 'Настройки']]) {
+  for (const [locale, title] of [['uk', 'Налаштування'], ['be', 'Налады'], ['en', 'Settings'], ['ru', 'Настройки'], ['fr', 'Paramètres'], ['zh-Hans', '设置']]) {
     saved = locale;
     assert.equal(await loadLanguage(), locale);
     assert.equal(t('settings'), title);
@@ -161,6 +162,12 @@ try {
   browser = 'be-BY';
   await loadLanguage();
   assert.equal(t('settings'), 'Налады');
+  browser = 'zh-CN';
+  await loadLanguage();
+  assert.equal(t('settings'), '设置');
+  browser = 'zh-TW';
+  await loadLanguage();
+  assert.equal(t('settings'), 'from Chrome');
 } finally {
   globalThis.fetch = originalFetch;
   delete globalThis.chrome;

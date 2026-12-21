@@ -42,13 +42,13 @@ final class BufferChoiceTest {
         eq("Auto: measuring", BufferChoice.autoStatus(true, -1));
         eq("Auto: 12 s", BufferChoice.autoStatus(true, 12.4));
         eq("Auto: 3 s", BufferChoice.autoStatus(true, 3));
-        I18n.language = I18n.Language.RU;
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ru"));
         try {
             eq("Авто: 12 с", BufferChoice.autoStatus(true, 12));
             eq("Авто: измерение", BufferChoice.autoStatus(true, -1));
             eq("Авто (по умолчанию)", BufferChoice.choiceLabel(BufferChoice.AUTO));
         } finally {
-            I18n.language = I18n.Language.EN;
+            java.util.Locale.setDefault(java.util.Locale.ENGLISH);
         }
     }
 }

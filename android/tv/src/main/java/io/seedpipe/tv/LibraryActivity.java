@@ -115,19 +115,20 @@ public final class LibraryActivity extends Activity {
     private static final int SEARCH_W = 170;
     /** Size of the colour glow in Home's top right corner, in dp. */
     private static final int GLOW = 440;
-    private static final String TOO_SLOW_TEXT = I18n.t("Connection is slower than the video needs. Expect pauses.");
-    private static final String[] TAB_NAMES = I18n.all("Home", "Movies", "Series", "Music", "Other");
-    /** The Music tab's index in {@link #TAB_NAMES}: hidden when no installed app plays audio. */
+    private final I18n.Language screenLanguage = I18n.language();
+    private final String tooSlowText = I18n.t("Connection is slower than the video needs. Expect pauses.");
+    private final String[] tabNames = I18n.all("Home", "Movies", "Series", "Music", "Other");
+    /** The Music tab's index in {@link #tabNames}: hidden when no installed app plays audio. */
     private static final int MUSIC_TAB = 3;
     private static final String[] TAB_KEYS = {"", "movie", "series", "music", "other"};
     /** Each tab's torrents in the empty-tab notices ("No movies yet"), English keys for {@link I18n}. */
     private static final String[] TAB_WORDS = {"torrents", "movies", "series", "music", "other"};
     private static final String[] CATEGORY_KEYS = {"movie", "series", "music", "other", "none"};
-    private static final String[] CATEGORY_ROWS = I18n.all("Movies", "Series", "Music", "Other", "Uncategorized");
-    private static final String[] CATEGORY_NAMES = I18n.all("Movie", "Series", "Music", "Other", "Uncategorized");
+    private final String[] categoryRows = I18n.all("Movies", "Series", "Music", "Other", "Uncategorized");
+    private final String[] categoryNames = I18n.all("Movie", "Series", "Music", "Other", "Uncategorized");
     private static final int STREAMING = 0, READY = 1, SLOW = 2, ASLEEP = 3, STORED = 4;
-    private static final String[] STATE_NAMES = I18n.all("Streaming", "Ready", "Slow", "Asleep", "Stored");
-    private static final String[] STATE_LINES = I18n.all("Streaming now", "Ready to play", "Slow connection",
+    private final String[] stateNames = I18n.all("Streaming", "Ready", "Slow", "Asleep", "Stored");
+    private final String[] stateLines = I18n.all("Streaming now", "Ready to play", "Slow connection",
             "Asleep · wakes on play", "Stored · loads on play");
     private static final int[] STATE_COLORS = {ACCENT, OK, WARNING, MUTED, SOFT};
 
@@ -154,7 +155,7 @@ public final class LibraryActivity extends Activity {
      * The Detail page (its torrent's hash) or Settings (its unsaved edits, as JSON) open when the
      * activity was rebuilt, to open again once the library loads.
      */
-    private String restoreDetail, restoreSettings;
+    private String restoreDetail, restoreSettings, restoreSettingsFocus;
     private JSONArray torrents = new JSONArray();
     private final HashMap<String, JSONObject> byHash = new HashMap<>();
     /** The Home cards by info hash, to return focus to the same card. */
@@ -196,7 +197,7 @@ public final class LibraryActivity extends Activity {
     private LinearLayout topBar;
     private Button searchButton;
     private Button addButton;
-    private final Button[] tabs = new Button[TAB_NAMES.length];
+    private final Button[] tabs = new Button[tabNames.length];
     private String filter = "";
     private int tab;
     private String focusHash;
@@ -295,7 +296,7 @@ public final class LibraryActivity extends Activity {
         posters = new PosterLoader(main, getCacheDir());
         if (state != null) {
             filter = state.getString("filter", "");
-            tab = Math.max(0, Math.min(TAB_NAMES.length - 1, state.getInt("tab")));
+            tab = Math.max(0, Math.min(tabNames.length - 1, state.getInt("tab")));
             playing = state.getString("playing");
             playingLast = state.getInt("playing_last", -1);
             playAll = state.getString("play_all");
@@ -305,6 +306,7 @@ public final class LibraryActivity extends Activity {
             playedFileWithoutResult = state.getInt("played_file_without_result", -1);
             restoreDetail = state.getString("detail");
             restoreSettings = state.getString("settings_draft");
+            restoreSettingsFocus = state.getString("settings_focus");
         } else {
             // A recreated activity gets its first intent again: act on it only once.
             pendingOpen = opened(getIntent());
@@ -440,13 +442,13 @@ public final class LibraryActivity extends Activity {
      */
     @Override public void onConfigurationChanged(Configuration next) {
         super.onConfigurationChanged(next);
-        if (tv || java.util.Arrays.equals(windowSize(this), fittedSize)) return;
+        if (screenLanguage == I18n.language() && (tv || java.util.Arrays.equals(windowSize(this), fittedSize))) return;
         refitPending = true;
         refitWhenIdle();
     }
 
     /**
-     * Rebuilds the activity for a new window size ({@link #onConfigurationChanged}), but not while
+     * Rebuilds the activity for a new language or window size ({@link #onConfigurationChanged}), but not while
      * buffering, a waiting player start or a request is in flight: a recreation would drop them
      * (the saved state holds none), so the screen keeps the old fit until they end.
      */
@@ -618,11 +620,14 @@ public final class LibraryActivity extends Activity {
         if (detailHash != null && detail.getVisibility() == View.VISIBLE) state.putString("detail", detailHash);
         if (settingsScreen != null && settings.getVisibility() == View.VISIBLE) {
             state.putString("settings_draft", settingsScreen.edits().toString());
+            state.putString("settings_focus", settingsScreen.focusedKey());
         }
     }
 
     @Override protected void onStart() {
         super.onStart();
+        // A stopped activity may miss the configuration callback until it becomes visible.
+        if (screenLanguage != I18n.language()) refitPending = true;
         // Back from the TV's accessibility settings: Keep running in the background as it is now.
         if (settingsScreen != null) settingsScreen.resumed();
         stopped = false;
@@ -809,9 +814,9 @@ public final class LibraryActivity extends Activity {
         mark.setImageResource(R.drawable.seedpipe);
         mark.setContentDescription("Seedpipe");
         bar.addView(mark, margins(dp(30), dp(22), 0, 0, dp(14), 0));
-        for (int i = 0; i < TAB_NAMES.length; i++) {
+        for (int i = 0; i < tabNames.length; i++) {
             int index = i;
-            Button button = button(TAB_NAMES[i], TAB, () -> selectTab(index));
+            Button button = button(tabNames[i], TAB, () -> selectTab(index));
             button.setSelected(i == tab);
             if (i == MUSIC_TAB && !audioPlayable) button.setVisibility(View.GONE);
             tabs[i] = button;
@@ -1256,10 +1261,10 @@ public final class LibraryActivity extends Activity {
                     }
                     // Without an audio player a music torrent has nothing to play: say so.
                     boolean silent = !audioPlayable && "music".equals(CATEGORY_KEYS[c]);
-                    addRow(silent ? CATEGORY_ROWS[c] + "  ·  " + I18n.t("install an app that plays audio") : CATEGORY_ROWS[c], group);
+                    addRow(silent ? categoryRows[c] + "  ·  " + I18n.t("install an app that plays audio") : categoryRows[c], group);
                 }
             } else {
-                addGrid(TAB_NAMES[tab] + "  ·  " + visible.size(), visible);
+                addGrid(tabNames[tab] + "  ·  " + visible.size(), visible);
             }
         }
         keepFocus(focused);
@@ -1347,7 +1352,7 @@ public final class LibraryActivity extends Activity {
     }
 
     /** A Home card's state chip (dot and name) and spoken description, changed in place. */
-    private static final class Chip {
+    private final class Chip {
         final View card;
         final TextView name;
         final GradientDrawable dot;
@@ -1366,9 +1371,9 @@ public final class LibraryActivity extends Activity {
         void set(int next) {
             if (next == state) return;
             state = next;
-            name.setText(STATE_NAMES[next]);
+            name.setText(stateNames[next]);
             dot.setColor(STATE_COLORS[next]);
-            card.setContentDescription(title + ", " + STATE_NAMES[next] + ", " + category);
+            card.setContentDescription(title + ", " + stateNames[next] + ", " + category);
         }
     }
 
@@ -1399,20 +1404,24 @@ public final class LibraryActivity extends Activity {
         LinearLayout chip = new LinearLayout(this);
         chip.setGravity(Gravity.CENTER_VERTICAL);
         chip.setBackground(round(0xd90f1114, 999));
-        chip.setPadding(dp(8), dp(2), dp(9), dp(2));
+        chip.setPadding(dp(5), dp(2), dp(6), dp(2));
         View dot = new View(this);
         GradientDrawable fill = new GradientDrawable();
         fill.setShape(GradientDrawable.OVAL);
         fill.setColor(STATE_COLORS[state]);
         dot.setBackground(fill);
-        chip.addView(dot, margins(dp(8), dp(8), 0, 0, dp(6), 0));
-        TextView stateName = label(STATE_NAMES[state], 14, TEXT);
+        chip.addView(dot, margins(dp(8), dp(8), 0, 0, dp(4), 0));
+        TextView stateName = label(stateNames[state], 14, TEXT);
+        // Keep the full state on one line inside the fixed-width poster.
+        stateName.setMaxLines(1);
+        stateName.setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        stateName.setEllipsize(TextUtils.TruncateAt.END);
         chip.addView(stateName);
         FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         corner.setMargins(dp(6), dp(6), dp(6), 0);
         poster.addView(chip, corner);
         FrameLayout card = posterFrame(poster);
-        Chip holder = new Chip(card, stateName, fill, name, CATEGORY_NAMES[categoryIndex(torrent.optString("category"))]);
+        Chip holder = new Chip(card, stateName, fill, name, categoryNames[categoryIndex(torrent.optString("category"))]);
         holder.set(state);
         chips.put(hash, holder);
         card.setOnFocusChangeListener((view, focused) -> {
@@ -1447,7 +1456,7 @@ public final class LibraryActivity extends Activity {
             glow(Color.TRANSPARENT);
             return;
         }
-        heroEyebrow.setText(STATE_LINES[state(torrent)]);
+        heroEyebrow.setText(stateLines[state(torrent)]);
         heroTitle.setText(title(torrent));
         heroMeta.setText(meta(torrent));
         glow(tint(torrent.optString("info_hash")));
@@ -1462,7 +1471,7 @@ public final class LibraryActivity extends Activity {
 
     /** "Movie · 6.1 GB · Speed OK · 24 seeders", with the speed verdict coloured. */
     private CharSequence meta(JSONObject torrent) {
-        var text = new SpannableStringBuilder(CATEGORY_NAMES[categoryIndex(torrent.optString("category"))]);
+        var text = new SpannableStringBuilder(categoryNames[categoryIndex(torrent.optString("category"))]);
         text.append("  ·  ").append(size(torrent.optLong("size_bytes")));
         if (temporary(torrent)) {
             text.append("  ·  ");
@@ -1524,14 +1533,14 @@ public final class LibraryActivity extends Activity {
     /** Detail or Settings covers Home. */
     /** Opens the Detail page or Settings that was open before the activity was rebuilt, once. */
     private void reopenAfterRebuild() {
-        String hash = restoreDetail, draft = restoreSettings;
-        restoreDetail = restoreSettings = null;
+        String hash = restoreDetail, draft = restoreSettings, focusKey = restoreSettingsFocus;
+        restoreDetail = restoreSettings = restoreSettingsFocus = null;
         if (onSubScreen()) return;
         if (hash != null && byHash.containsKey(hash)) {
             openDetail(hash);
         } else if (draft != null) {
             try {
-                openSettings(null, new JSONObject(draft));
+                openSettings(focusKey, new JSONObject(draft));
             } catch (org.json.JSONException damaged) {
                 openSettings();
             }
@@ -2171,7 +2180,7 @@ public final class LibraryActivity extends Activity {
         LinearLayout body = column();
         body.setClipChildren(false);
         body.setPadding(dp(8), 0, dp(8), dp(27));
-        String category = CATEGORY_NAMES[categoryIndex(torrent.optString("category"))];
+        String category = categoryNames[categoryIndex(torrent.optString("category"))];
         body.addView(caps(label(category + "  ·  " + I18n.plural(videos.size(), "%d video file", "%d video files"),
                 15, MUTED)));
         TextView heading = bold(label(name, 32, TEXT));
@@ -2288,7 +2297,7 @@ public final class LibraryActivity extends Activity {
      */
     private int detailPosterHeight() {
         int state = 0;
-        for (String line : STATE_LINES) state = Math.max(state, factHeight(line, 16));
+        for (String line : stateLines) state = Math.max(state, factHeight(line, 16));
         int facts = 3 * factHeight("0", 15) + 2 * factHeight("0", 16) + state + dp(16 + 8 + 8);
         int room = getResources().getDisplayMetrics().heightPixels - 2 * dp(27) - facts;
         return Math.max(120, Math.min(300, (int) (room / density)));
@@ -2313,7 +2322,7 @@ public final class LibraryActivity extends Activity {
 
     private void showSeedersAndState(JSONObject torrent) {
         String seeders = I18n.f("%d connected", Math.max(0, torrent.optInt("connected_seeders")));
-        String state = STATE_LINES[state(torrent)];
+        String state = stateLines[state(torrent)];
         // Unchanged text would still lay the page out again.
         if (!seeders.contentEquals(detailSeeders.getText())) detailSeeders.setText(seeders);
         if (!state.contentEquals(detailState.getText())) detailState.setText(state);
@@ -2500,7 +2509,7 @@ public final class LibraryActivity extends Activity {
         if (torrent == null) return;
         String name = title(torrent);
         new AlertDialog.Builder(this).setTitle(I18n.f("Edit “%s”", name))
-                .setItems(new String[]{I18n.f("Category: %s", CATEGORY_NAMES[categoryIndex(torrent.optString("category"))]),
+                .setItems(new String[]{I18n.f("Category: %s", categoryNames[categoryIndex(torrent.optString("category"))]),
                         I18n.f("Title: %s", name)}, (dialog, which) -> {
                     // Back or Cancel in either editor returns here.
                     Runnable back = () -> editDetails(hash);
@@ -2520,7 +2529,7 @@ public final class LibraryActivity extends Activity {
         JSONObject torrent = byHash.get(hash);
         int checked = categoryIndex(torrent == null ? null : torrent.optString("category"));
         new AlertDialog.Builder(this).setTitle(heading)
-                .setSingleChoiceItems(CATEGORY_NAMES, checked, (dialog, which) -> {
+                .setSingleChoiceItems(categoryNames, checked, (dialog, which) -> {
                     dialog.dismiss();
                     if (which != checked) saveDetails(hash, "category", CATEGORY_KEYS[which]);
                     else if (back != null) back.run();
@@ -2741,7 +2750,7 @@ public final class LibraryActivity extends Activity {
         // Before buffering: without a player there is nothing to buffer for.
         if (players(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("http://127.0.0.1/stream"), mime)).isEmpty()
                 && players(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("http://127.0.0.1/stream"), anyType(mime))).isEmpty()) {
-            showError(NO_PLAYER);
+            showError(noPlayer);
             return;
         }
         int buffer = prebufferSetting();
@@ -2812,7 +2821,7 @@ public final class LibraryActivity extends Activity {
         if (players.isEmpty()) {
             // Uninstalled while buffering: drop the lease rather than let it hold memory until it lapses.
             cancelLease(hash, index);
-            showError(NO_PLAYER);
+            showError(noPlayer);
             return;
         }
         String preferred = preferredPlayer();
@@ -2829,7 +2838,7 @@ public final class LibraryActivity extends Activity {
         choosePlayer(view, players, hash, index);
     }
 
-    private static final String NO_PLAYER = I18n.t("No installed app can play this. Install a player such as VLC, then try again.");
+    private final String noPlayer = I18n.t("No installed app can play this. Install a player such as VLC, then try again.");
 
     /** "audio/*" for an audio type, else "video/*": what most players register for. */
     private static String anyType(String mime) {
@@ -3254,7 +3263,7 @@ public final class LibraryActivity extends Activity {
             setWarning(!status.tooSlow() ? "" : status.neededBytesPerSec > 0
                     ? I18n.f("Connection is slower than the video needs (%s/s of %s/s). Expect pauses.",
                     size(status.downloadBytesPerSec), size(status.neededBytesPerSec))
-                    : TOO_SLOW_TEXT);
+                    : tooSlowText);
         }
 
         private void failed(String problem) {

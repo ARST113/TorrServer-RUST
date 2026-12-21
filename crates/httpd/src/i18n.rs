@@ -22,8 +22,10 @@ use axum::{
 };
 
 mod be;
+mod fr;
 mod ru;
 mod uk;
+mod zh;
 
 /// The languages the console and the API speak.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,13 +35,15 @@ pub enum Lang {
     Ru,
     Uk,
     Be,
+    Fr,
+    Zh,
 }
 
 /// The console's language choice, which wins over `Accept-Language`.
 pub const LANG_COOKIE: &str = "seedpipe_lang";
 
 impl Lang {
-    pub(crate) const ALL: &[Self] = &[Self::En, Self::Ru, Self::Uk, Self::Be];
+    pub(crate) const ALL: &[Self] = &[Self::En, Self::Ru, Self::Uk, Self::Be, Self::Fr, Self::Zh];
 
     #[cfg(feature = "web-ui")]
     pub(crate) fn name(self) -> &'static str {
@@ -48,6 +52,8 @@ impl Lang {
             Self::Ru => "Русский",
             Self::Uk => "Українська",
             Self::Be => "Беларуская",
+            Self::Fr => "Français",
+            Self::Zh => "简体中文",
         }
     }
 
@@ -57,12 +63,24 @@ impl Lang {
             Self::Ru => "ru",
             Self::Uk => "uk",
             Self::Be => "be",
+            Self::Fr => "fr",
+            Self::Zh => "zh-Hans",
         }
     }
 
     /// A language tag (`ru`, `ru-RU`, `en-GB`) this server speaks.
     pub fn from_tag(tag: &str) -> Option<Self> {
-        let primary = tag.trim().split(['-', '_']).next().unwrap_or_default();
+        let mut parts = tag.trim().split(['-', '_']);
+        let primary = parts.next().unwrap_or_default();
+        if primary.eq_ignore_ascii_case("zh") {
+            // An explicit script wins over the region. Only Simplified Chinese ships.
+            let subtag = parts.next().unwrap_or_default();
+            return (subtag.is_empty()
+                || ["Hans", "CN", "SG"]
+                    .iter()
+                    .any(|tag| subtag.eq_ignore_ascii_case(tag)))
+            .then_some(Self::Zh);
+        }
         Self::ALL
             .iter()
             .copied()
@@ -197,6 +215,8 @@ fn entries(lang: Lang) -> impl Iterator<Item = &'static (&'static str, &'static 
         Lang::Ru => ru::API,
         Lang::Uk => uk::API,
         Lang::Be => be::API,
+        Lang::Fr => fr::API,
+        Lang::Zh => zh::API,
     };
     #[cfg(feature = "web-ui")]
     let ui: &[(&str, &str)] = match lang {
@@ -204,6 +224,8 @@ fn entries(lang: Lang) -> impl Iterator<Item = &'static (&'static str, &'static 
         Lang::Ru => ru::UI,
         Lang::Uk => uk::UI,
         Lang::Be => be::UI,
+        Lang::Fr => fr::UI,
+        Lang::Zh => zh::UI,
     };
     #[cfg(not(feature = "web-ui"))]
     let ui = &[];
@@ -347,6 +369,8 @@ fn plural<'a>(lang: Lang, number: &str, forms: &'a str) -> &'a str {
     let n = digits[..whole_len].parse::<u64>().unwrap_or(0);
     let index = match lang {
         Lang::En => usize::from(n != 1 || fraction),
+        Lang::Fr => usize::from(n >= 2),
+        Lang::Zh => 0,
         Lang::Ru | Lang::Uk | Lang::Be => slavic_form(n, fraction),
     };
     forms.split('|').nth(index).unwrap_or_default()
@@ -848,13 +872,28 @@ mod tests {
         assert_eq!(Lang::of(&request), Lang::Be);
         assert_eq!(Lang::from_tag("BE_by"), Some(Lang::Be));
         assert_eq!(Lang::from_tag("ua"), None);
+        assert_eq!(Lang::from_tag("fr-CA"), Some(Lang::Fr));
+        for tag in ["zh", "zh_CN", "zh-SG", "zh-Hans-TW"] {
+            assert_eq!(Lang::from_tag(tag), Some(Lang::Zh));
+        }
+        for tag in ["zh-TW", "zh-HK", "zh-MO", "zh-Hant-CN"] {
+            assert_eq!(Lang::from_tag(tag), None);
+        }
+        assert_eq!(
+            Lang::accepted(&headers(&[("accept-language", "zh-TW,fr;q=0.8")])),
+            Lang::Fr
+        );
     }
 
     #[cfg(feature = "web-ui")]
     #[test]
     fn live_updates_and_pages_share_the_requested_catalog() {
-        for (lang, title) in [(Lang::Uk, "Бібліотека"), (Lang::Be, "Бібліятэка")]
-        {
+        for (lang, title) in [
+            (Lang::Uk, "Бібліотека"),
+            (Lang::Be, "Бібліятэка"),
+            (Lang::Fr, "Bibliothèque"),
+            (Lang::Zh, "媒体库"),
+        ] {
             let frame = "event: datastar-patch-signals\ndata: signals {\"_toast\":\"Library\"}\n\n";
             let page = html(lang, r#"<html lang="en"><h1>Library</h1></html>"#);
             assert_eq!(
@@ -869,6 +908,11 @@ mod tests {
     fn plurals_follow_the_selected_language() {
         assert_eq!(plural(Lang::En, "1", "file|files"), "file");
         assert_eq!(plural(Lang::En, "21", "file|files"), "files");
+        for n in ["0", "1", "1.5"] {
+            assert_eq!(plural(Lang::Fr, n, "fichier|fichiers"), "fichier");
+        }
+        assert_eq!(plural(Lang::Fr, "2", "fichier|fichiers"), "fichiers");
+        assert_eq!(plural(Lang::Zh, "21", "文件"), "文件");
         let forms = "файл|файла|файлов";
         let cases = [
             ("1", "файл"),
@@ -991,6 +1035,8 @@ mod tests {
             (Lang::Ru, "Не найдено", "торрент не найден"),
             (Lang::Uk, "Не знайдено", "торент не знайдено"),
             (Lang::Be, "Не знойдзена", "торэнт не знойдзены"),
+            (Lang::Fr, "Introuvable", "torrent introuvable"),
+            (Lang::Zh, "未找到", "未找到种子"),
         ] {
             let translated: serde_json::Value =
                 serde_json::from_slice(&problem(lang, body).unwrap_or_default())
@@ -1098,7 +1144,8 @@ mod tests {
                 if token.contains(':') {
                     let count = match lang {
                         Lang::Ru | Lang::Uk | Lang::Be => 3,
-                        Lang::En => 2,
+                        Lang::En | Lang::Fr => 2,
+                        Lang::Zh => 1,
                     };
                     assert_eq!(forms.split('|').count(), count, "{en:?} → {value:?}");
                     assert!(forms.split('|').all(|form| !form.is_empty()), "{en:?}");

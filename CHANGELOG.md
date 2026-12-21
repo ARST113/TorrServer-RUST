@@ -16,6 +16,9 @@ date when cutting the release.
 
 ### Added
 
+- French and Simplified Chinese for the web console, player, API errors,
+  Android TV, Chrome extension and Lampa plugin.
+
 - Ukrainian and Belarusian for the web console, player, API errors, Android TV
   and Chrome extension. The Lampa plugin adds Belarusian alongside Ukrainian.
   Choose **Extension language** in the extension settings to override Chrome.

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keep_alive_description">电视关闭后台应用时，让 Seedpipe 保持运行。Seedpipe 不读取屏幕内容，也不监控你的按键操作。</string>
+</resources>

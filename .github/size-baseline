@@ -72,7 +72,9 @@ seedpipe/aarch64-unknown-linux-musl 12244656
 seedpipe/armv7-unknown-linux-musleabihf 12415520
 seedpipe/aarch64-apple-darwin 12828360
 seedpipe/x86_64-apple-darwin 14912432
-web-player-assets 12998
+# French and Simplified Chinese player catalogs add 1159 gzip bytes over
+# Ukrainian and Belarusian (14609 bytes), exceeding the old 12998 + 15% budget.
+web-player-assets 15768
 # v1.1.0 release build, GitHub Actions run 49611607006 (before signing).
 seedpipe/x86_64-pc-windows-msvc 20210688
 seedpipe/aarch64-pc-windows-msvc 17281536

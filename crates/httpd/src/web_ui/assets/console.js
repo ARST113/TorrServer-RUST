@@ -51,6 +51,19 @@
       "stream": "Спасылка на паток скапіявана.",
       "magnet": "Magnet-спасылка скапіявана.",
       "other": "Паказана {shown} з {total}"
+    },
+    "fr": {
+      "playlist": "Lien de la liste de lecture copié.",
+      "stream": "Lien du flux copié.",
+      "magnet": "Lien magnet copié.",
+      "one": "{shown} sur {total} torrent",
+      "other": "{shown} sur {total} torrents"
+    },
+    "zh-Hans": {
+      "playlist": "已复制播放列表链接。",
+      "stream": "已复制流媒体链接。",
+      "magnet": "已复制磁力链接。",
+      "other": "显示 {shown} 个，共 {total} 个种子"
     }
   };
   const locale = document.documentElement.lang;

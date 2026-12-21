@@ -677,7 +677,8 @@ paths:
       description: >-
         Players that report their position (VLC, MX Player and others) send it
         when they stop. The file list then offers resume_position_ms. Within the
-        last 2% or the last minute of duration_ms, the file counts as finished: its
+        last 2% or the last minute of duration_ms (the last tenth of a file under
+        10 minutes), the file counts as finished: its
         mark is cleared and it is marked watched. While a file streams, seedpipe also notes its byte
         offset; once the stream moves on, the reported time gives way to that
         offset scaled by the known duration.

@@ -4,6 +4,7 @@
 use std::cmp::Ordering;
 
 use seedpipe_engine::Id20;
+use seedpipe_httpd::{Playable, first_file, next_up};
 
 use crate::daemon::{Failure, FileRow, Remote, TORRENTS};
 
@@ -180,22 +181,6 @@ impl Remote {
     }
 }
 
-/// The first episode when the files look like a series (the two largest are
-/// within a factor of two), else the largest (a movie plus samples or extras).
-/// Index into `lens`.
-pub(crate) fn default_pick(lens: &[u64]) -> usize {
-    let (big, at) = lens
-        .iter()
-        .copied()
-        .enumerate()
-        .max_by_key(|&(_, l)| l)
-        .map_or((0, 0), |(i, l)| (l, i));
-    let mut sorted = lens.to_vec();
-    sorted.sort_unstable();
-    let second = sorted.iter().rev().nth(1).copied().unwrap_or(0);
-    if second * 2 >= big { 0 } else { at }
-}
-
 fn is_media(f: &FileRow) -> bool {
     f.path.last().is_some_and(|n| seedpipe_httpd::is_media(n))
 }
@@ -206,10 +191,11 @@ fn natural(a: &FileRow, b: &FileRow) -> Ordering {
 
 /// Which of `files` to play (a position in it). `sel` is a file index or a
 /// unique, case-insensitive part of the path (media files first). Without it:
-/// the file that stopped part-way most recently; else the media file after the
-/// one finished most recently; else the first episode or the main feature (see
-/// [`default_pick`]); else the largest file. `play --start-over` picks the same
-/// file and only drops its resume point.
+/// the file that stopped part-way most recently; else the one after the last
+/// watched to the end, in episode order; else the first episode or the main
+/// feature ([`seedpipe_httpd::next_up`] and [`seedpipe_httpd::first_file`], as
+/// the web console and the TV app); else the largest file. `play --start-over`
+/// picks the same file and only drops its resume point.
 pub(crate) fn pick_file(files: &[FileRow], sel: Option<&str>) -> Result<usize, String> {
     if files.is_empty() {
         return Err("the torrent has no files".into());
@@ -217,37 +203,34 @@ pub(crate) fn pick_file(files: &[FileRow], sel: Option<&str>) -> Result<usize, S
     if let Some(sel) = sel {
         return match_file(files, sel);
     }
-    let latest = |want: &dyn Fn(&FileRow) -> bool| {
-        files
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| want(f))
-            .max_by_key(|(_, f)| f.resume_at.unwrap_or(0))
-            .map(|(i, _)| i)
-    };
-    if let Some(i) = latest(&|f| f.in_progress()) {
+    let stopped = files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.in_progress())
+        .max_by_key(|(_, f)| f.resume_at.unwrap_or(0));
+    if let Some((i, _)) = stopped {
         return Ok(i);
     }
     let mut media: Vec<usize> = (0..files.len()).filter(|&i| is_media(&files[i])).collect();
     media.sort_by(|&a, &b| natural(&files[a], &files[b]));
-    if let Some(done) = latest(&|f| f.resume_finished && is_media(f))
-        && let Some(next) = media
-            .iter()
-            .position(|&i| i == done)
-            .and_then(|p| media.get(p + 1))
-    {
-        return Ok(*next);
+    let paths: Vec<String> = media.iter().map(|&i| files[i].path.join("/")).collect();
+    let ordered: Vec<Playable<'_>> = media
+        .iter()
+        .zip(&paths)
+        .map(|(&i, path)| Playable {
+            path,
+            len: files[i].bytes,
+            watched: files[i].watched || files[i].resume_finished,
+        })
+        .collect();
+    if let Some(at) = next_up(&ordered).or_else(|| first_file(&ordered)) {
+        return Ok(media[at]);
     }
-    if media.is_empty() {
-        let lens: Vec<u64> = files.iter().map(|f| f.bytes).collect();
-        let at = lens
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(&a.0)));
-        return Ok(at.map_or(0, |(i, _)| i));
-    }
-    let lens: Vec<u64> = media.iter().map(|&i| files[i].bytes).collect();
-    Ok(media[default_pick(&lens)])
+    let largest = files
+        .iter()
+        .enumerate()
+        .max_by(|(i, a), (j, b)| a.bytes.cmp(&b.bytes).then(j.cmp(i)));
+    Ok(largest.map_or(0, |(i, _)| i))
 }
 
 /// A file index, or a case-insensitive part of the path (media files first).
@@ -470,10 +453,38 @@ mod tests {
         );
     }
 
+    /// A player that reports the end, or "mark watched", leaves the watched
+    /// flag and no resume mark.
     #[test]
-    fn default_pick_prefers_series_start_or_feature() {
-        assert_eq!(default_pick(&[1000, 900, 950]), 0);
-        assert_eq!(default_pick(&[50, 5000]), 1);
-        assert_eq!(default_pick(&[]), 0);
+    fn default_goes_on_from_a_watched_file_without_a_mark() {
+        let mut files = vec![
+            row(0, "Show/E01.mkv", 1000),
+            row(1, "Show/E02.mkv", 1000),
+            row(2, "Show/E10.mkv", 1000),
+        ];
+        files[0].watched = true;
+        assert_eq!(pick_file(&files, None), Ok(1));
+        files[1].watched = true;
+        // The first one again since, by its mark: still on with the last watched.
+        files[0].resume_finished = true;
+        files[0].resume_at = Some(900);
+        assert_eq!(
+            pick_file(&files, None),
+            Ok(2),
+            "in episode order, not by time"
+        );
+        files[2].watched = true;
+        assert_eq!(
+            pick_file(&files, None),
+            Ok(0),
+            "all watched: from the first"
+        );
+        // Watching the first one again: it resumes.
+        files[0].resume_finished = false;
+        files[0].resume_in_progress = Some(true);
+        assert_eq!(pick_file(&files, None), Ok(0));
+        let mut film = vec![row(0, "Film.mkv", 5000), row(1, "sample.mkv", 50)];
+        film[0].watched = true;
+        assert_eq!(pick_file(&film, None), Ok(0), "not its sample");
     }
 }

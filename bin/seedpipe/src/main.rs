@@ -1615,14 +1615,18 @@ async fn choose_file(
     }
 }
 
-/// [`select::default_pick`] over `media`: the first episode or the main
+/// [`seedpipe_httpd::first_file`] over `media`: the first episode or the main
 /// feature. Index into `media`.
 fn default_pick(meta: &Meta, media: &[(FileIdx, String)]) -> usize {
-    let lens: Vec<u64> = media
+    let ordered: Vec<seedpipe_httpd::Playable<'_>> = media
         .iter()
-        .map(|(f, _)| meta.file(*f).map_or(0, |x| x.len))
+        .map(|(f, path)| seedpipe_httpd::Playable {
+            path,
+            len: meta.file(*f).map_or(0, |x| x.len),
+            watched: false,
+        })
         .collect();
-    select::default_pick(&lens)
+    seedpipe_httpd::first_file(&ordered).unwrap_or(0)
 }
 
 /// `--file`: an index, or a case-insensitive part of the name (media files first).
@@ -2167,6 +2171,13 @@ mod pick_tests {
         let movie = meta(&[("sample.mkv", 50), ("Movie.mkv", 5000)]);
         let media = seedpipe_httpd::media_files(&movie);
         assert_eq!(media[default_pick(&movie, &media)].1, "Movie.mkv");
+        let extras = meta(&[
+            ("Bonus trailer.mkv", 50),
+            ("S01E01.mkv", 1000),
+            ("S01E02.mkv", 900),
+        ]);
+        let media = seedpipe_httpd::media_files(&extras);
+        assert_eq!(media[default_pick(&extras, &media)].1, "S01E01.mkv");
     }
 }
 

@@ -632,8 +632,8 @@ impl Engine {
     }
 
     /// Save the time a player reported when it stopped `file`. Near the end
-    /// (the last 2%, or under a minute left) the file counts as finished: its
-    /// mark is cleared and it is marked watched instead. Durable when it returns.
+    /// ([`stopped_at_end`]) the file counts as finished: its mark is cleared and
+    /// it is marked watched instead. Durable when it returns.
     pub async fn set_resume_time(
         &self,
         info_hash: Id20,
@@ -641,11 +641,7 @@ impl Engine {
         position_ms: u64,
         duration_ms: Option<u64>,
     ) -> Result<(), EngineError> {
-        let finished = duration_ms.is_some_and(|d| {
-            d > 0
-                && (position_ms.saturating_mul(50) >= d.saturating_mul(49)
-                    || d.saturating_sub(position_ms) < 60_000)
-        });
+        let finished = duration_ms.is_some_and(|d| stopped_at_end(position_ms, d));
         let position_ms = duration_ms.map_or(position_ms, |d| position_ms.min(d));
         let now = unix_now();
         let open = self.open_streams(&info_hash, file);
@@ -1074,6 +1070,15 @@ impl Engine {
     }
 }
 
+/// Whether a player that stopped at `position_ms` of `duration_ms` was at the
+/// end: in the last 2%, or with under a minute left, but no more than the last
+/// tenth, so a short clip or a song is not over when it has barely begun.
+fn stopped_at_end(position_ms: u64, duration_ms: u64) -> bool {
+    duration_ms > 0
+        && (position_ms.saturating_mul(50) >= duration_ms.saturating_mul(49)
+            || duration_ms.saturating_sub(position_ms) < (duration_ms / 10).min(60_000))
+}
+
 /// A file played to the end: nothing left to resume, and it is watched.
 fn finish(rec: &mut TorrentRecord, file: u32, now: u64) -> bool {
     let cleared = rec.clear_resume(file);
@@ -1134,6 +1139,25 @@ mod tests {
 
     use super::*;
     use crate::{DHT_NODES_KEY, EngineConfig, MemStore};
+
+    #[test]
+    fn the_end_of_a_short_file_is_its_last_tenth() {
+        for (secs, still, over) in [
+            (45, 40, 41),
+            (90, 81, 82),
+            (180, 162, 163),
+            // From 10 minutes the last minute, from 50 the last 2%.
+            (600, 540, 541),
+            (2700, 2640, 2641),
+            (7200, 7055, 7056),
+        ] {
+            let ends = |at: u64| stopped_at_end(at * 1000, secs * 1000);
+            assert!(!ends(1) && !ends(still), "{still} s of {secs} s");
+            assert!(ends(over) && ends(secs), "{over} s of {secs} s");
+        }
+        assert!(!stopped_at_end(5, 0), "no duration");
+        assert!(stopped_at_end(u64::MAX, u64::MAX));
+    }
 
     /// CORE-25: the DHT starts from the node id and routing table the last run
     /// saved, and saves them again at shutdown. Without persistence nothing is read.

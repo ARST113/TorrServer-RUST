@@ -25,6 +25,7 @@ public final class Tests {
         MemoryPressureTest.class,
         PosterCacheTest.class,
         PosterHostsTest.class,
+        StartFileTest.class,
         StreamWatchTest.class,
         UpdatesTest.class,
         VideoTest.class,

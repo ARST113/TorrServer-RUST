@@ -36,15 +36,20 @@ final class VideoTest {
         eq(0, video(500_000, false, -1, -1, false, true, false).resumeBytes());
     }
 
-    /** Detail's Play next: the file after the last one watched to the end, in episode order. */
-    static void testNextUpFollowsTheLastWatched() {
-        Video watched = video(-1, false, -1, -1, false, false, true);
-        Video finished = video(990_000, false, 1_000_000, -1, true, false, false);
-        Video fresh = video(-1, false, -1, -1, false, true, false);
-        eq(2, Video.nextUp(java.util.List.of(watched, finished, fresh, fresh)));
-        eq(2, Video.nextUp(java.util.List.of(fresh, watched, fresh)));
-        eq(-1, Video.nextUp(java.util.List.of(fresh, fresh)));
-        eq(-1, Video.nextUp(java.util.List.of(fresh, watched)));
+    /** What the listing says after a player reported where it stopped. */
+    static void testEndedAfterAReportedStop() {
+        // In the last 2% or minute: watched, and the server cleared the mark (no resume_at).
+        check(at(0, false, true).ended(), "watched, no mark");
+        // A little earlier the mark stays, as finished.
+        check(at(100, true, true).ended(), "finished mark");
+        // Stopped part-way, the first time and in a rewatch.
+        check(!at(100, false, false).ended(), "part-way");
+        check(!at(100, false, true).ended(), "part-way in a rewatch");
+    }
+
+    private static Video at(long resumeAt, boolean finished, boolean watched) {
+        return new Video(0, "Film.mkv", "Film.mkv", "video/x-matroska", 1_000_000_000L, resumeAt > 0 ? 300_000 : -1,
+                false, 1_000_000, -1, resumeAt, finished, !finished, watched, null);
     }
 
     static void testWatchedAndPartlyWatched() {

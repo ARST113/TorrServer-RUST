@@ -39,6 +39,7 @@ pub mod recent;
 mod routes;
 mod self_signed;
 mod settings_api;
+mod start_file;
 mod subtitles;
 mod telemetry;
 pub mod update;
@@ -85,6 +86,7 @@ pub use self_signed::{
     self_signed,
 };
 pub use settings_api::{Restart, SaveError, SettingsService, SettingsView, with_settings_api};
+pub use start_file::{Playable, first_file, next_up};
 pub use subtitles::{
     Subtitle, decode as decode_subtitle, preferred as preferred_subtitle, srt_to_vtt,
     subtitle_path, subtitles_of, vtt_path,

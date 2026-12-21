@@ -57,14 +57,13 @@ final class Video {
     boolean resumable() { return resumeMs > 0 && inProgress && !finished; }
 
     /**
-     * In {@code ordered} (episode order), the position of the file after the last one watched to
-     * the end, or -1 when none is watched or the last watched one is the last file.
+     * Whether the stop just reported was at the end: the server then clears the mark and only
+     * says watched, or (a little earlier) keeps the mark as finished. A watched file with a mark
+     * part-way is being watched again.
      */
-    static int nextUp(List<Video> ordered) {
-        int last = -1;
-        for (int i = 0; i < ordered.size(); i++) if (ordered.get(i).watched || ordered.get(i).finished) last = i;
-        return last >= 0 && last + 1 < ordered.size() ? last + 1 : -1;
-    }
+    boolean ended() { return finished || (watched && resumeAt == 0); }
+
+    boolean isVideo() { return mime != null && mime.startsWith("video/"); }
 
     /** Where Resume starts: an estimate a little earlier, as the byte offset runs ahead of the picture. */
     long startMs() { return estimated ? Math.max(0, resumeMs - ESTIMATE_REWIND_MS) : resumeMs; }

@@ -2071,12 +2071,16 @@ public final class LibraryActivity extends Activity {
                 .show();
     }
 
-    /** Whether file {@code index} of a listing is watched to the end by its resume mark. */
-    private static boolean finishedIn(JSONArray files, int index) {
-        return finishedIn(files, index, 0);
+    /** Whether the stop just reported for file {@code index} of a listing was at its end. */
+    private boolean endedIn(JSONArray files, int index) {
+        for (Video video : playable(files)) if (video.index == index) return video.ended();
+        return false;
     }
 
-    /** {@link #finishedIn(JSONArray, int)} by a mark noted at or after {@code since} (Unix seconds). */
+    /**
+     * Whether file {@code index} of a listing is watched to the end by its resume mark, noted at
+     * or after {@code since} (Unix seconds).
+     */
     private static boolean finishedIn(JSONArray files, int index, long since) {
         for (int i = 0; i < files.length(); i++) {
             JSONObject file = files.optJSONObject(i);
@@ -2174,7 +2178,7 @@ public final class LibraryActivity extends Activity {
             Video latest = null;
             for (Video video : videos) if (video.resumable() && (latest == null || video.resumeAt > latest.resumeAt)) latest = video;
             // Where Play and Play all start: the file stopped part-way last, else the one after
-            // the last watched to the end, else the first.
+            // the last watched to the end, else the first episode or the film (not its sample).
             Video start;
             boolean resume = latest != null;
             if (latest != null) {
@@ -2182,11 +2186,11 @@ public final class LibraryActivity extends Activity {
                 String which = videos.size() > 1 ? " " + episode(start, videos) : "";
                 play = button(I18n.t("Resume") + which + " · " + start.resumeClock(), PRIMARY,
                         () -> play(hash, start, name, true));
-            } else if (Video.nextUp(videos) >= 0) {
-                start = videos.get(Video.nextUp(videos));
+            } else if (StartFile.nextUp(videos) >= 0) {
+                start = videos.get(StartFile.nextUp(videos));
                 play = button(I18n.t("Play next") + " · " + episode(start, videos), PRIMARY, () -> play(hash, start, name, false));
             } else {
-                start = videos.get(0);
+                start = videos.get(StartFile.first(videos));
                 String label = videos.size() > 1 && "series".equals(torrent.optString("category")) ? I18n.t("Play episode 1") : I18n.t("Play");
                 play = button(label, PRIMARY, () -> play(hash, start, name, false));
             }
@@ -4084,13 +4088,14 @@ public final class LibraryActivity extends Activity {
                     JSONArray files = client.files(hash);
                     main.post(() -> {
                         refreshContinue();
-                        if (!finished) showError(I18n.f("Saved your place at %s.", clock(position)));
+                        // A reported time near the end counts as finished too: no place was saved.
+                        boolean ended = finished || endedIn(files, index);
+                        if (!ended) showError(I18n.f("Saved your place at %s.", clock(position)));
                         JSONObject torrent = byHash.get(hash);
                         if (torrent != null && hash.equals(detailHash) && detail.getVisibility() == View.VISIBLE && !busy) {
                             rerenderDetail(torrent, files);
                         }
-                        // A reported time near the end counts as finished too.
-                        if (finished || finishedIn(files, index)) offerNext(hash, index, files);
+                        if (ended) offerNext(hash, index, files);
                         else if (hash.equals(playAll)) playAll = null; // Stopped part-way: Play all ends.
                     });
                 } catch (Exception error) {

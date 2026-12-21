@@ -826,21 +826,18 @@ pub(super) fn next_in_queue(
     (at + 1 < queue.len()).then(|| queue.swap_remove(at + 1))
 }
 
-/// "Play all", where the browser plays two files or more, starting where the
-/// TV app's main button does: the file stopped part-way most recently, else
-/// the one after the last file watched or finished in episode order (not the
-/// latest by time, so a rewatch of an early episode does not pull it back),
-/// else (the last one watched too) the first.
+/// "Play all", where the browser plays two files or more, starting by the rule
+/// of the TV app's main button, among those files: the file stopped part-way
+/// most recently, else the one after the last file watched
+/// ([`crate::next_up`]), else the first episode or the main feature
+/// ([`crate::first_file`]).
 fn play_all(
     hash: &str,
     files: &[seedpipe_engine::StoredFile],
     record: Option<&seedpipe_engine::TorrentRecord>,
     hls: bool,
 ) -> String {
-    let queue: Vec<u32> = watch_queue(files, hls)
-        .into_iter()
-        .map(|(index, _)| index)
-        .collect();
+    let queue = watch_queue(files, hls);
     if queue.len() < 2 {
         return String::new();
     }
@@ -848,20 +845,24 @@ fn play_all(
     let mark = |index: u32| record.and_then(|r| r.resume_of(index));
     let stopped = queue
         .iter()
-        .filter_map(|&i| mark(i).filter(|m| m.in_progress(len(i))).map(|m| (m.at, i)))
+        .filter_map(|&(i, _)| mark(i).filter(|m| m.in_progress(len(i))).map(|m| (m.at, i)))
         .max();
-    let finished = || {
-        let done = |i: u32| {
-            record.is_some_and(|r| r.watched_at(i).is_some())
-                || mark(i).is_some_and(|m| m.is_finished(len(i)))
-        };
-        let last = queue.iter().rposition(|&i| done(i))?;
-        queue.get(last + 1).copied()
-    };
-    let start = stopped
-        .map(|(_, i)| i)
-        .or_else(finished)
-        .unwrap_or(queue[0]);
+    let start = stopped.map_or_else(
+        || {
+            let ordered: Vec<crate::Playable<'_>> = queue
+                .iter()
+                .map(|(i, path)| crate::Playable {
+                    path,
+                    len: len(*i),
+                    watched: record.is_some_and(|r| r.watched_at(*i).is_some())
+                        || mark(*i).is_some_and(|m| m.is_finished(len(*i))),
+                })
+                .collect();
+            let at = crate::next_up(&ordered).or_else(|| crate::first_file(&ordered));
+            queue[at.unwrap_or(0)].0
+        },
+        |(_, i)| i,
+    );
     format!(
         r#"<a class="btn btn-sm btn-primary" href="/ui/torrents/{hash}/watch?file={start}&amp;all=1">{}Play all</a>"#,
         icons::glyph("play", 20)

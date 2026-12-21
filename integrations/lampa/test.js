@@ -109,7 +109,16 @@ $.ajax = function (options) {
 var strings = {};
 var Lampa = {
     Lang: {
-        add: function (table) { for (var k in table) strings[k] = table[k].en; },
+        add: function (table) {
+            var locales = ['en', 'ru', 'uk'];
+            for (var key in table) {
+                assert.deepStrictEqual(Object.keys(table[key]).sort(), locales, key);
+                locales.forEach(function (locale) {
+                    assert.ok(table[key][locale].trim(), key + ' ' + locale);
+                });
+                strings[key] = table[key].en;
+            }
+        },
         translate: function (key) { return strings[key] || key; }
     },
     Storage: {

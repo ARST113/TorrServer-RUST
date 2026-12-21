@@ -296,7 +296,7 @@ pub(super) fn login(error: Option<SignInError>, pairing: bool) -> String {
         .replace("{{css}}", &super::asset_url("app.css"))
         .replace("{{login}}", &super::asset_url("login.js"))
         .replace("{{pairing}}", pairing)
-        .replace("{{language}}", LANGUAGE)
+        .replace("{{language}}", language_menu())
         .replace("{{error}}", &error)
 }
 
@@ -322,10 +322,19 @@ impl Page {
     }
 }
 
-/// The link that switches the console's language: to Russian, labelled in
-/// Russian; a Russian page is translated to the way back (`/ui/lang`).
-pub(super) const LANGUAGE: &str =
-    r#"<a class="btn btn-sm btn-ghost" href="/ui/lang" title="Switch to Russian">Русский</a>"#;
+/// Native names stay readable even if the current language is unfamiliar.
+fn language_menu() -> &'static str {
+    static MENU: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MENU.get_or_init(|| {
+        let mut menu = String::from(r#"<details class="dropdown dropdown-end" id="language-menu"><summary class="btn btn-sm btn-ghost list-none">Language</summary><ul class="menu dropdown-content sp-menu" translate="no">"#);
+        for &lang in crate::Lang::ALL {
+            let code = lang.code();
+            let _ = write!(menu, r#"<li><a href="/ui/lang?lang={code}" lang="{code}">{}</a></li>"#, escape(lang.name()));
+        }
+        menu.push_str("</ul></details>");
+        menu
+    })
+}
 
 /// This build for the console's footer, HTML-escaped: "0.1.0 (3f2a9c1d0b7e 2027-01-15)".
 fn build_line() -> &'static str {
@@ -377,7 +386,7 @@ fn layout_with(page: Page, show_logout: bool, body: &str, script: &str) -> Strin
         .replace("{{script}}", &script)
         .replace("{{sprite}}", icons::sprite())
         .replace("{{navigation}}", &navigation)
-        .replace("{{language}}", LANGUAGE)
+        .replace("{{language}}", language_menu())
         .replace("{{logout}}", logout)
         .replace("{{version}}", build_line())
         .replace("{{body}}", body)
@@ -2570,7 +2579,10 @@ mod tests {
             chose.contains("Buffering 25% · 2.0 MiB of 8.0 MiB · Auto: 12 s · about 6 s left"),
             "{chose}"
         );
-        assert!(crate::i18n::html(&chose).contains("Авто: 12 с"), "{chose}");
+        assert!(
+            crate::i18n::russian_html(&chose).contains("Авто: 12 с"),
+            "{chose}"
+        );
         let measuring = Prebuffer {
             auto: true,
             seconds: None,
@@ -2579,7 +2591,7 @@ mod tests {
         let measuring = prebuffer_progress(id, 2, Some(&measuring), false);
         assert!(measuring.contains(" · Auto: measuring · "), "{measuring}");
         assert!(
-            crate::i18n::html(&measuring).contains("Авто: измерение"),
+            crate::i18n::russian_html(&measuring).contains("Авто: измерение"),
             "{measuring}"
         );
         let fixed = prebuffer_progress(

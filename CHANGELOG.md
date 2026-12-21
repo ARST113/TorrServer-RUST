@@ -16,6 +16,8 @@ date when cutting the release.
 
 ### Added
 
+- The web console now has a **Language** menu on the sign-in page and in the header.
+
 - [Lampa](docs/lampa.md) connects without typing the token. The first torrent
   you select asks Seedpipe for access: choose **Allow** in the question that
   opens over Lampa on the same Android TV, in the TV app, or in the web

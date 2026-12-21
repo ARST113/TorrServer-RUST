@@ -98,12 +98,21 @@ for (const name of [...Object.values(manifest.icons), ...Object.values(manifest.
 for (const name of scripts) assert.doesNotMatch(read(name), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/, name);
 for (const name of pages) assert.doesNotMatch(read(name), /(?:src|href)="https?:/, name);
 
-// Both languages have the same messages and values, none missing and none unused.
-const [en, ru] = ['en', 'ru'].map((language) => JSON.parse(read(`_locales/${language}/messages.json`)));
-assert.deepEqual(Object.keys(en), Object.keys(ru));
-const values = (text) => [...new Set(text.match(/\$\d/g))].sort();
-for (const key of Object.keys(en)) assert.deepEqual(values(en[key].message), values(ru[key].message), key);
-for (const { description } of [en, ru]) assert.ok(description.message.length <= 132);
+// Each shipped catalog must have the same keys and substitutions as English.
+const en = JSON.parse(read('_locales/en/messages.json'));
+const values = (text) => [...new Set(text.match(/\$\d+/g))].sort();
+const locales = readdirSync(new URL('_locales/', root), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+assert.ok(locales.includes('ru'));
+for (const locale of locales) {
+  const messages = JSON.parse(read(`_locales/${locale}/messages.json`));
+  assert.deepEqual(Object.keys(messages).sort(), Object.keys(en).sort(), locale);
+  for (const [key, { message }] of Object.entries(messages)) {
+    assert.ok(message.trim(), `${locale}: ${key}`);
+    assert.deepEqual(values(message), values(en[key].message), `${locale}: ${key}`);
+  }
+  assert.ok(messages.description.message.length <= 132, locale);
+}
 const source = [...scripts, ...pages, 'manifest.json'].map(read).join('\n');
 const used = new Set([...source.matchAll(/(?:\bt\(|\? |: |data-t(?:-\w+)?=|__MSG_)['"]?([a-z]\w+?)(?:['"]|__)/g)].map(([, key]) => key));
 for (const action of ['add', 'play', 'temporary']) used.add(`action_${action}`);

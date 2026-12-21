@@ -17,11 +17,11 @@ final class I18nTest {
 
     /** Runs {@code body} with Russian on, then back to English (Tests runs everything in English). */
     private static void inRussian(Runnable body) {
-        I18n.russian = true;
+        I18n.language = I18n.Language.RU;
         try {
             body.run();
         } finally {
-            I18n.russian = false;
+            I18n.language = I18n.Language.EN;
         }
     }
 
@@ -58,8 +58,8 @@ final class I18nTest {
             eq("осталось около 5 с", I18n.f("about %d s left", 5));
         });
         Pattern latin = Pattern.compile("/s\\b|(%d|%\\.0f|%s) s\\b");
-        for (int i = 1; i < I18n.RU.length; i += 2) {
-            check(!latin.matcher(I18n.RU[i]).find(), "Latin seconds in: " + I18n.RU[i]);
+        for (int i = 1; i < I18nRu.WORDS.length; i += 2) {
+            check(!latin.matcher(I18nRu.WORDS[i]).find(), "Latin seconds in: " + I18nRu.WORDS[i]);
         }
     }
 
@@ -67,25 +67,52 @@ final class I18nTest {
         int[] one = {1, 21, 101, 1001};
         int[] few = {2, 3, 4, 22, 34, 102};
         int[] many = {0, 5, 11, 12, 14, 19, 20, 25, 111, 112};
-        for (int n : one) eq(0, I18n.russianForm(n));
-        for (int n : few) eq(1, I18n.russianForm(n));
-        for (int n : many) eq(2, I18n.russianForm(n));
+        for (int n : one) eq(0, I18n.Language.RU.form(n));
+        for (int n : few) eq(1, I18n.Language.RU.form(n));
+        for (int n : many) eq(2, I18n.Language.RU.form(n));
     }
 
     /** Pairs, unique and trimmed keys, and every translation formats with its English arguments. */
     static void testTableIsWellFormed() {
-        String[] table = I18n.RU;
+        var reference = keys(I18n.Language.RU);
+        for (I18n.Language language : I18n.Language.values()) {
+            eq(language, I18n.Language.forLocale(java.util.Locale.forLanguageTag(language.code)));
+            if (language == I18n.Language.EN) continue;
+            if (language != I18n.Language.RU) eq(reference, keys(language));
+            try {
+                I18n.language = language;
+                eq(language.code + ", en;q=0.5", I18n.acceptLanguage());
+                String[] words = language.words();
+                for (int i = 0; i < words.length; i += 2) eq(words[i + 1], I18n.t(words[i]));
+            } finally {
+                I18n.language = I18n.Language.EN;
+            }
+        }
+    }
+
+    static void testLanguageSelectionAndFallback() {
+        eq(I18n.Language.RU, I18n.Language.forLocale(java.util.Locale.forLanguageTag("ru-RU")));
+        eq(I18n.Language.EN, I18n.Language.forLocale(java.util.Locale.forLanguageTag("zz")));
+        inRussian(() -> eq("3 cats", I18n.plural(3, "%d cat", "%d cats")));
+    }
+
+    private static HashSet<String> keys(I18n.Language language) {
+        String[] table = language.words();
         eq(0, table.length % 2);
         var keys = new HashSet<String>();
         for (int i = 0; i < table.length; i += 2) {
-            String en = table[i], ru = table[i + 1];
+            String en = table[i], translated = table[i + 1];
             check(keys.add(en), "duplicate key: " + en);
             check(en.equals(en.trim()) && !en.isEmpty(), "untrimmed key: " + en);
-            check(!ru.isEmpty() && ru.equals(ru.trim()), "untrimmed translation of " + en);
+            check(!translated.isEmpty() && translated.equals(translated.trim()), "untrimmed translation of " + en);
             Object[] args = arguments(en);
-            String[] forms = ru.split("\\|", -1);
-            check(forms.length == 1 || forms.length == 3, "one form or three: " + en);
-            if (forms.length == 3) check(en.contains("%d"), "plural without a count: " + en);
+            String[] forms = translated.split("\\|", -1);
+            int count = switch (language) {
+                case EN -> 2;
+                case RU -> 3;
+            };
+            check(forms.length == 1 || forms.length == count, "wrong form count: " + en);
+            if (forms.length > 1) check(en.contains("%d"), "plural without a count: " + en);
             // Text without specifiers goes through t() alone and may hold a plain "100%".
             boolean pattern = SPEC.matcher(en).find();
             for (String form : forms) {
@@ -95,10 +122,11 @@ final class I18nTest {
                 } catch (IllegalFormatException error) {
                     throw new AssertionError("translation of \"" + en + "\" does not format: " + error);
                 }
-                // A count shown in English is shown in Russian too.
+                // A count shown in English is present in the translation too.
                 if (en.contains("%d") || en.contains("%s")) check(form.contains("%"), "translation drops the values: " + en);
             }
         }
+        return keys;
     }
 
     /** Sample arguments for the specifiers in {@code pattern}, in argument order. */

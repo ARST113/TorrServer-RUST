@@ -425,8 +425,7 @@ pub(super) const UI: &[(&str, &str)] = &[
     ("Settings", "Настройки"),
     ("API reference", "Справочник API"),
     ("Sign out", "Выйти"),
-    ("Русский", "English"),
-    ("Switch to Russian", "Переключить на английский"),
+    ("Language", "Язык"),
     // Access requests.
     ("asks for access.", "просит доступ."),
     (

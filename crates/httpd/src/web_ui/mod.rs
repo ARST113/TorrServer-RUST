@@ -491,15 +491,24 @@ fn sign_in_again() -> Response {
 
 const SIGN_IN_AGAIN: &str = r#"<div hidden data-init="window.location.assign('/ui')"></div>"#;
 
-/// `GET /ui/lang`: switch the console between English and Russian (a
-/// cookie that outweighs `Accept-Language`), then go back to the console page
-/// it was clicked on. Only the Referer's path is used, so this never leads
-/// off the console.
-async fn switch_language(headers: HeaderMap) -> Response {
+#[derive(Deserialize)]
+struct LanguageChoice {
+    lang: Option<String>,
+}
+
+/// The cookie wins over Accept-Language. Keep the original toggle for old pages.
+async fn switch_language(
+    headers: HeaderMap,
+    axum::extract::Query(choice): axum::extract::Query<LanguageChoice>,
+) -> Response {
     use crate::i18n::{LANG_COOKIE, Lang};
-    let next = match Lang::of(&headers) {
-        Lang::En => Lang::Ru,
-        Lang::Ru => Lang::En,
+    let next = match choice.lang {
+        Some(code) => match Lang::from_tag(&code) {
+            Some(lang) => lang,
+            None => return StatusCode::BAD_REQUEST.into_response(),
+        },
+        None if Lang::of(&headers) == Lang::En => Lang::Ru,
+        None => Lang::En,
     };
     let back = headers
         .get(header::REFERER)
@@ -1875,7 +1884,7 @@ mod tests {
         engine.shutdown().await;
     }
 
-    /// Words a Russian page keeps in Latin letters: names, units and commands.
+    /// Words a localized page keeps in Latin letters: names, units and commands.
     const KEPT_LATIN: [&str; 29] = [
         "seedpipe.example.net",
         "app.example.net",
@@ -1908,13 +1917,12 @@ mod tests {
         "custom",
     ];
 
-    /// Every console page, dialog and update reads in Russian for a Russian
-    /// browser: nothing but names, units and commands stays English. The
+    /// Across all catalogs only names, units and commands may stay in English. The
     /// pages are fetched in English and run through the translator, which
     /// notes what it could not translate; one page is fetched in Russian to
     /// check that the console translates what it sends.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn russian_pages_leave_no_english() {
+    async fn localized_pages_leave_no_english() {
         use futures::StreamExt;
         use tower::ServiceExt;
         let engine = Engine::start(seedpipe_engine::EngineConfig::default()).await;
@@ -2065,7 +2073,7 @@ mod tests {
         }
         assert!(
             missed.is_empty(),
-            "English left on Russian pages:\n{}",
+            "English left on translated pages:\n{}",
             missed.join("\n")
         );
         // The build is named in the console's footer, never to a visitor who
@@ -2193,11 +2201,11 @@ mod tests {
         let store = Arc::new(seedpipe_engine::MemStore::default());
         let engine = Engine::start(seedpipe_engine::EngineConfig::default()).await;
         let app = console(&engine, &store).await;
-        let switch = |referer: &'static str, cookie: Option<&'static str>| {
+        let switch = |uri: String, referer: &'static str, cookie: Option<&'static str>| {
             let app = app.clone();
             async move {
                 let mut request = axum::http::Request::builder()
-                    .uri("/ui/lang")
+                    .uri(uri)
                     .header(header::HOST, "192.168.0.9:7373")
                     .header(header::REFERER, referer);
                 if let Some(cookie) = cookie {
@@ -2225,24 +2233,58 @@ mod tests {
                 )
             }
         };
-        let (status, location, cookie) =
-            switch("http://192.168.0.9:7373/ui/settings?x=1", None).await;
+        let (status, location, cookie) = switch(
+            "/ui/lang".to_owned(),
+            "http://192.168.0.9:7373/ui/settings?x=1",
+            None,
+        )
+        .await;
         assert_eq!(status, StatusCode::SEE_OTHER);
         assert_eq!(location, "/ui/settings?x=1");
         assert!(
             cookie.starts_with("seedpipe_lang=ru;") && cookie.contains("Path=/ui"),
             "{cookie}"
         );
-        let (_, _, cookie) = switch("http://192.168.0.9:7373/ui", Some("seedpipe_lang=ru")).await;
+        let (_, _, cookie) = switch(
+            "/ui/lang".to_owned(),
+            "http://192.168.0.9:7373/ui",
+            Some("seedpipe_lang=ru"),
+        )
+        .await;
         assert!(cookie.starts_with("seedpipe_lang=en;"), "{cookie}");
-        let (_, location, _) = switch("https://evil.example/elsewhere", None).await;
+        let (_, location, _) = switch(
+            "/ui/lang".to_owned(),
+            "https://evil.example/elsewhere",
+            None,
+        )
+        .await;
         assert_eq!(location, "/ui");
+        for &lang in crate::Lang::ALL {
+            let uri = format!("/ui/lang?lang={}", lang.code());
+            let (status, location, cookie) =
+                switch(uri, "http://tv/ui/settings", Some("seedpipe_lang=ru")).await;
+            assert_eq!(status, StatusCode::SEE_OTHER);
+            assert_eq!(location, "/ui/settings");
+            assert!(cookie.starts_with(&format!("seedpipe_lang={};", lang.code())));
+        }
+        let (status, _, cookie) = switch("/ui/lang?lang=zz".to_owned(), "http://tv/ui", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(cookie.is_empty());
         // The sign-in page is in the cookie's language.
         let login = send(&app, "/ui", Some("seedpipe_lang=ru"), false).await;
         let login = axum::body::to_bytes(login.into_body(), 1 << 20)
             .await
             .unwrap_or_default();
-        assert!(String::from_utf8_lossy(&login).contains("Вход в seedpipe"));
+        let login = String::from_utf8_lossy(&login);
+        assert!(login.contains("Вход в seedpipe") && login.contains(">Язык</summary>"));
+        for &lang in crate::Lang::ALL {
+            assert!(login.contains(&format!(
+                r#"href="/ui/lang?lang={}" lang="{}">{}</a>"#,
+                lang.code(),
+                lang.code(),
+                lang.name()
+            )));
+        }
         engine.shutdown().await;
     }
 

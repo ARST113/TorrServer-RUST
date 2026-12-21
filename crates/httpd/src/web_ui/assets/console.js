@@ -24,20 +24,28 @@
       .replace(/[^\p{L}\p{N}]+/gu, " ")
       .trim();
 
-  // The page's few messages of its own, in the page's language (the server
-  // translates the rest of a Russian page, html lang="ru").
-  const RU = document.documentElement.lang === "ru";
-  const russianPlural = (n, one, few, many) =>
-    n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many;
-  const said = {
-    playlist: RU ? "Ссылка на плейлист скопирована." : "Playlist link copied.",
-    stream: RU ? "Ссылка на поток скопирована." : "Stream link copied.",
-    magnet: RU ? "Magnet-ссылка скопирована." : "Magnet link copied.",
+  // Keep the catalogs as JSON for the locale coverage test.
+  const catalogs = {
+    "en": {
+      "playlist": "Playlist link copied.",
+      "stream": "Stream link copied.",
+      "magnet": "Magnet link copied.",
+      "one": "{shown} of {total} torrent",
+      "other": "{shown} of {total} torrents"
+    },
+    "ru": {
+      "playlist": "Ссылка на плейлист скопирована.",
+      "stream": "Ссылка на поток скопирована.",
+      "magnet": "Магнет-ссылка скопирована.",
+      "one": "{shown} из {total} торрента",
+      "other": "{shown} из {total} торрентов"
+    }
   };
+  const locale = document.documentElement.lang;
+  const said = catalogs[locale] || catalogs.en;
+  const plurals = new Intl.PluralRules(locale || "en");
   const shownOf = (shown, total) =>
-    RU
-      ? `${shown} из ${total} ${russianPlural(total, "торрента", "торрентов", "торрентов")}`
-      : `${shown} of ${total} torrent${total === 1 ? "" : "s"}`;
+    (said[plurals.select(total)] || said.other).replace("{shown}", shown).replace("{total}", total);
 
   // Copy `text` (a string or a promise of one). On a plain-HTTP LAN address
   // the page has no clipboard API, so a hidden field next to `el` (inside an

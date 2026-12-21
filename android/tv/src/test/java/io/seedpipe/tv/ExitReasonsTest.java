@@ -41,11 +41,11 @@ final class ExitReasonsTest {
     }
 
     static void testRussian() {
-        I18n.russian = true;
+        I18n.language = I18n.Language.RU;
         try {
             eq("Android не хватило памяти", ExitReasons.name(ExitReasons.LOW_MEMORY, 0));
         } finally {
-            I18n.russian = false;
+            I18n.language = I18n.Language.EN;
         }
     }
 }

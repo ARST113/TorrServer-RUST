@@ -39,37 +39,45 @@
   const languageNames = typeof Intl.DisplayNames === "function" ?
     new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "language", fallback: "none" }) : null;
 
-  const russian = {
-    "Play": "Смотреть", "Pause": "Пауза", "Retry": "Повторить", "Replay": "Смотреть сначала",
-    "Mute": "Выключить звук", "Unmute": "Включить звук", "Subtitles": "Субтитры",
-    "Fullscreen": "Полноэкранный режим", "Exit fullscreen": "Выйти из полноэкранного режима",
-    "Loading…": "Загрузка…", "Preparing playback…": "Подготовка воспроизведения…",
-    "Browser playback stopped. Try again or open the original stream.":
-      "Воспроизведение остановлено. Повторите попытку или откройте исходный поток.",
-    "This browser cannot decode the video codec on this device.":
-      "Браузер не поддерживает видеокодек на этом устройстве.",
-    "This browser cannot play HLS. Open the original stream in an app.":
-      "Браузер не поддерживает HLS. Откройте исходный поток в приложении.",
-    "Too many active browser streams. Close one and retry.":
-      "Слишком много потоков. Закройте один и повторите попытку.",
-    "Could not start browser playback.": "Не удалось запустить воспроизведение.",
-    "The browser playback session expired.": "Срок действия сеанса истёк.",
-    "This file requires H.264 or HEVC video and a supported audio track.":
-      "Для этого файла требуется видео H.264 или HEVC и поддерживаемая звуковая дорожка.",
-    "This file could not seek to the requested position.":
-      "Не удалось перейти к выбранной позиции.",
-    "Conversion stopped. Try again or open the original stream.":
-      "Преобразование остановлено. Повторите попытку или откройте исходный поток.",
-    "forced": "принудительно", "Track": "Дорожка",
-    "Video": "Видео", "Audio": "Звук", "Selected": "Выбрано",
-    "Direct": "Напрямую", "HLS · video passthrough": "HLS · видео без перекодирования",
-    "Torrent statistics unavailable.": "Статистика торрента недоступна.",
-    "Reading media tracks…": "Чтение дорожек…",
-    "Track details unavailable.": "Сведения о дорожках недоступны.",
-    "The next file starts in 5 seconds.": "Следующий файл начнётся через 5 секунд.",
-    "Cancel": "Отмена",
+  // Keep the catalogs as JSON for the locale coverage test.
+  const catalogs = {
+    "ru": {
+      "Play": "Смотреть",
+      "Pause": "Пауза",
+      "Retry": "Повторить",
+      "Replay": "Смотреть сначала",
+      "Mute": "Выключить звук",
+      "Unmute": "Включить звук",
+      "Subtitles": "Субтитры",
+      "Fullscreen": "Полноэкранный режим",
+      "Exit fullscreen": "Выйти из полноэкранного режима",
+      "Loading…": "Загрузка…",
+      "Preparing playback…": "Подготовка воспроизведения…",
+      "Browser playback stopped. Try again or open the original stream.": "Воспроизведение остановлено. Повторите попытку или откройте исходный поток.",
+      "This browser cannot decode the video codec on this device.": "Браузер не поддерживает видеокодек на этом устройстве.",
+      "This browser cannot play HLS. Open the original stream in an app.": "Браузер не поддерживает HLS. Откройте исходный поток в приложении.",
+      "Too many active browser streams. Close one and retry.": "Слишком много потоков. Закройте один и повторите попытку.",
+      "Could not start browser playback.": "Не удалось запустить воспроизведение.",
+      "The browser playback session expired.": "Срок действия сеанса истёк.",
+      "This file requires H.264 or HEVC video and a supported audio track.": "Для этого файла требуется видео H.264 или HEVC и поддерживаемая звуковая дорожка.",
+      "This file could not seek to the requested position.": "Не удалось перейти к выбранной позиции.",
+      "Conversion stopped. Try again or open the original stream.": "Преобразование остановлено. Повторите попытку или откройте исходный поток.",
+      "forced": "принудительно",
+      "Track": "Дорожка",
+      "Video": "Видео",
+      "Audio": "Звук",
+      "Selected": "Выбрано",
+      "Direct": "Напрямую",
+      "HLS · video passthrough": "HLS · видео без перекодирования",
+      "Torrent statistics unavailable.": "Статистика торрента недоступна.",
+      "Reading media tracks…": "Чтение дорожек…",
+      "Track details unavailable.": "Сведения о дорожках недоступны.",
+      "The next file starts in 5 seconds.": "Следующий файл начнётся через 5 секунд.",
+      "Cancel": "Отмена"
+    }
   };
-  const t = (message) => document.documentElement.lang === "ru" ? russian[message] || message : message;
+  const messages = catalogs[document.documentElement.lang];
+  const t = (message) => messages?.[message] || message;
 
   let stream;
   let session;

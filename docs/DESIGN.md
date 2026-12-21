@@ -237,7 +237,7 @@ impl Stream for FileReader { type Item = Result<Bytes, StreamError>; }
 - **Torrent actor (one tokio task per torrent).** It owns the `Scheduler`, the peer table, the reader table, the PeerBook and the lifecycle state. Its loop is `select! { biased; ctl, peer_events, hash_results, sleep_until(next_wakeup) }`. It has a single timer, so an idle actor makes no wakeups.
   - Inputs come over a bounded mpsc of 4096. When the actor falls behind, `send().await` slows socket reads, so backpressure flows into TCP.
 - **Peer task (one per connection).** It owns the socket and runs read, write and timers in one `select!`.
-  - Writes go through an `Outbox`: a leaf mutex holding priority lanes control > cancel > request > upload, with up to 64 messages coalesced per write. The actor can retract unsent requests from it.
+  - Writes go through an `Outbox`: a leaf mutex holding priority lanes control > cancel > request > upload, with up to 64 messages coalesced per write. The actor can retract unsent requests from it. A peer that lets 2048 answers (control messages other than Have) or 2048 cancels pile up is closed: it makes us send more than it reads. Haves do not count, as only our own download makes them.
 - **Hash pool:** min(2, cores − 1) std threads, at least 1, behind a bounded crossbeam queue of 2 × threads jobs.
 - **Process-wide tasks:** one each for DHT, trackers, UPnP and NetMonitor, plus a socket supervisor.
 - **Watchdog (planned, not built):** one std thread. Every 1 s it checks a runtime heartbeat (a 250 ms ticker) and each actor's `last_turn` atomic. A heartbeat more than 5 s stale produces a state dump and a metric. The watchdog never kills anything.

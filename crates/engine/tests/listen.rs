@@ -120,10 +120,20 @@ async fn a_saved_port_now_taken_picks_and_saves_another_without_an_error() {
 async fn a_fixed_port_is_never_replaced_by_the_saved_one() {
     let store: Arc<dyn MetaStore> = Arc::new(MemStore::default());
     store.put_value("bt_port_auto_v1", b"1").unwrap();
-    let probe = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let fixed = probe.local_addr().unwrap();
-    drop(probe);
-    let engine = Engine::start_with_store(config(fixed), store.clone()).await;
+    let mut tries = 0;
+    let (engine, fixed) = loop {
+        let probe = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let fixed = probe.local_addr().unwrap();
+        drop(probe);
+        let engine = Engine::start_with_store(config(fixed), store.clone()).await;
+        // Anything else on this host may take the port before the engine does,
+        // and then the engine says so.
+        tries += 1;
+        if engine.listen_error().is_none() || tries == 5 {
+            break (engine, fixed);
+        }
+        engine.shutdown().await;
+    };
     assert_eq!(engine.peer_port(), fixed.port());
     engine.shutdown().await;
     assert_eq!(

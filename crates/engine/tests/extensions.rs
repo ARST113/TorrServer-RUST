@@ -436,3 +436,61 @@ async fn the_peers_reqq_sets_its_request_depth() {
     drain.abort();
     assert!(report.contains("KB/s d2 "), "{report}");
 }
+
+/// Bytes of `n` requests for a block of the first piece, which a peer we choke
+/// gets a reject for each.
+fn requests(n: usize) -> Vec<u8> {
+    let mut one = vec![0, 0, 0, 13, 6];
+    for word in [0u32, 0, 16 * 1024] {
+        one.extend_from_slice(&word.to_be_bytes());
+    }
+    one.repeat(n)
+}
+
+/// A peer that asks without end and hardly reads the answers is dropped: they
+/// would pile up in memory for as long as it goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_that_asks_and_does_not_read_is_dropped() {
+    let fx = Fixture::new(16 * 1024, &[256 * 1024], 9);
+    let eng = engine().await;
+    let (_t, _reader) = add(&eng, fx.meta()).await;
+    let (mut rd, mut wr, _) = dial(&eng, fx.info_hash, 3, 6000).await;
+    let batch = requests(1000);
+    let mut sent = 0;
+    let dropped = timeout(Duration::from_secs(20), async {
+        // One answer read for every thousand requests: no write of the engine
+        // ever times out.
+        while wr.write(&batch, &[]).await.is_ok() && rd.receive().await.is_ok() {
+            sent += 1000;
+        }
+    })
+    .await;
+    assert!(dropped.is_ok(), "still connected after {sent} requests");
+    eng.shutdown().await;
+}
+
+/// A peer may ask for far more than the 32 blocks we queue, and before we
+/// unchoke it: it gets a reject for each (BEP 6) and stays connected.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_that_asks_too_much_and_reads_gets_every_reject() {
+    let fx = Fixture::new(16 * 1024, &[256 * 1024], 9);
+    let eng = engine().await;
+    let (_t, _reader) = add(&eng, fx.meta()).await;
+    let (mut rd, mut wr, _) = dial(&eng, fx.info_hash, 3, 6000).await;
+    for _ in 0..20 {
+        wr.write(&requests(1000), &[]).await.unwrap();
+        let mut rejects = 0;
+        timeout(Duration::from_secs(10), async {
+            while rejects < 1000 {
+                if let Frame::Control(Control::Fast(FastMessage::Reject { .. })) =
+                    rd.receive().await.unwrap()
+                {
+                    rejects += 1;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{rejects} rejects for 1000 requests"));
+    }
+    eng.shutdown().await;
+}

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use seedpipe_engine::{AddOptions, Engine, EngineConfig, EngineError, Link};
 use seedpipe_types::SLAB_LEN;
-use support::{Faults, Fixture, seeder};
+use support::{Fixture, late_seeder};
 
 const MIB: u64 = 1 << 20;
 
@@ -68,7 +68,9 @@ async fn payload_cap_follows_registered_torrents_within_the_ceiling() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn magnet_add_continues_after_the_caller_gives_up() {
     let fx = Fixture::new(64 * 1024, &[300_000], 4);
-    let peers = vec![seeder(&fx, Faults::default()).await];
+    // Silent until told, so the add cannot finish within its one poll.
+    let (peer, answer) = late_seeder(&fx).await;
+    let peers = vec![peer];
     let eng = engine(8 * MIB).await;
     let link = Link::parse(&fx.info_hash.as_string()).unwrap();
     let opts = AddOptions {
@@ -78,6 +80,7 @@ async fn magnet_add_continues_after_the_caller_gives_up() {
     // Poll once (which starts the add), then drop the call.
     let gave_up = futures::FutureExt::now_or_never(eng.add_link(&link, opts));
     assert!(gave_up.is_none(), "metadata resolved without any I/O");
+    answer.notify_one();
     // Without peers these can only succeed through the first call's resolution.
     let (a, b) = tokio::join!(
         eng.add_link_with_outcome(&link, AddOptions::default()),
@@ -135,7 +138,9 @@ async fn a_cancelled_add_leaves_a_newer_add_of_its_hash_alone() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_keeping_add_that_gives_up_still_keeps_a_joined_temporary_add() {
     let fx = Fixture::new(64 * 1024, &[300_000], 6);
-    let peers = vec![seeder(&fx, Faults::default()).await];
+    // Silent until told, so the first add still waits when the second joins.
+    let (peer, answer) = late_seeder(&fx).await;
+    let peers = vec![peer];
     let eng = engine(8 * MIB).await;
     let link = Link::parse(&fx.info_hash.as_string()).unwrap();
     let temporary = AddOptions {
@@ -160,6 +165,7 @@ async fn a_keeping_add_that_gives_up_still_keeps_a_joined_temporary_add() {
         Default::default(),
     ));
     assert!(gave_up.is_none(), "metadata resolved without any I/O");
+    answer.notify_one();
     let (t, _) = first.await.unwrap().unwrap();
     assert!(!t.is_temporary(), "the joining add's keep was lost");
     eng.shutdown().await;

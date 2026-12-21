@@ -20,6 +20,12 @@ date when cutting the release.
   now start Seedpipe if it has stopped. With **Web apps** enabled, the plugin
   waits for the engine and continues the selection in Lampa.
 
+### Fixed
+
+- A peer that sent requests without end and hardly read the answers could use
+  up memory, by about 11 MB a second. It is now disconnected once 2048 answers
+  wait for it.
+
 ## [1.4.0] - 2026-12-20
 
 ### Added

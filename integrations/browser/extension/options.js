@@ -1,10 +1,11 @@
 import { call } from './api.js';
-import { t, translate } from './i18n.js';
+import { loadLanguage, t, translate } from './i18n.js';
 import { COLORS, EVERY_SITE, label, load, newProfile } from './settings.js';
 import { serverOrigin, sitePattern } from './torrent.js';
 
 const $ = (id) => document.getElementById(id);
 const form = $('form');
+$('language').value = await loadLanguage();
 translate();
 
 let { profiles, active } = await load();
@@ -69,6 +70,7 @@ function show(one) {
     return button;
   });
   const more = Object.assign(document.createElement('button'), { type: 'button', textContent: t('addProfile') });
+  more.dataset.t = 'addProfile';
   more.onclick = () => {
     say('');
     const fresh = newProfile(profiles);
@@ -77,6 +79,22 @@ function show(one) {
   };
   $('profiles').replaceChildren(...buttons, more);
 }
+
+// Changing language must not reset unsaved profile edits or request site access.
+$('language').onchange = async () => {
+  const select = $('language');
+  select.disabled = true;
+  try {
+    await chrome.storage.local.set({ language: select.value });
+    await loadLanguage();
+    translate();
+    players();
+    form.server.setCustomValidity('');
+    say('');
+  } finally {
+    select.disabled = false;
+  }
+};
 
 form.player.onchange = players;
 form.server.oninput = () => form.server.setCustomValidity('');

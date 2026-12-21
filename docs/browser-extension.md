@@ -4,6 +4,8 @@
 
 The Seedpipe extension for Chrome sends magnet links and `.torrent` files from any page to your seedpipe server and plays them. It needs Chrome 140 or newer; other Chromium browsers have not been tested.
 
+The extension follows Chrome by default. In **Settings → Extension language**, choose English, Russian, Ukrainian or Belarusian. The choice applies to every profile in this browser. The web console has its own language menu.
+
 You need a seedpipe server with a token, and about five minutes.
 
 ## 1. Start the server with a token

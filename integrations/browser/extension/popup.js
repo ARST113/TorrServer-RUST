@@ -1,9 +1,10 @@
 import { call } from './api.js';
-import { t, translate } from './i18n.js';
+import { loadLanguage, t, translate } from './i18n.js';
 import { label, load } from './settings.js';
 import { linkIn } from './torrent.js';
 
 const $ = (id) => document.getElementById(id);
+await loadLanguage();
 translate();
 
 const { profiles, active } = await load();

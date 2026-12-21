@@ -280,5 +280,11 @@
  },
  "updatedBoth": {
   "message": "The new release is added, and the old torrent is kept"
+ },
+ "language": {
+  "message": "Extension language"
+ },
+ "languageAuto": {
+  "message": "Use Chrome’s language"
  }
 }

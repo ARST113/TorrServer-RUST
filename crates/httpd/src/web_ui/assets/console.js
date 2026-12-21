@@ -39,6 +39,18 @@
       "magnet": "Магнет-ссылка скопирована.",
       "one": "{shown} из {total} торрента",
       "other": "{shown} из {total} торрентов"
+    },
+    "uk": {
+      "playlist": "Посилання на список відтворення скопійовано.",
+      "stream": "Посилання на потік скопійовано.",
+      "magnet": "Magnet-посилання скопійовано.",
+      "other": "Показано {shown} з {total}"
+    },
+    "be": {
+      "playlist": "Спасылка на спіс прайгравання скапіявана.",
+      "stream": "Спасылка на паток скапіявана.",
+      "magnet": "Magnet-спасылка скапіявана.",
+      "other": "Паказана {shown} з {total}"
     }
   };
   const locale = document.documentElement.lang;

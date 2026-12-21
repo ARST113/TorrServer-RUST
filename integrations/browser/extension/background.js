@@ -1,7 +1,7 @@
 // Menus, magnet clicks and the work behind them. State lives in chrome.storage:
 // Chrome stops this worker whenever it is idle.
 import { Failure, addTorrent, call, hasAccess, play, playlist, prebuffered } from './api.js';
-import { t } from './i18n.js';
+import { loadLanguage, t } from './i18n.js';
 import { ACTIONS, EVERY_SITE, label, load, newProfile, profile as profileOf } from './settings.js';
 import { cleanDetails, isTorrentFile, linkIn, magnetHash, normalHash, sitePattern } from './torrent.js';
 
@@ -33,8 +33,12 @@ chrome.permissions.onAdded.addListener(async () => {
   else run(last.retry.jobs[0]);
 });
 chrome.permissions.onRemoved.addListener(refresh);
+// Register event listeners synchronously, including on a cold worker start.
+let languageReady = loadLanguage();
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (changes.profiles || changes.active)) refresh();
+  if (area !== 'local') return;
+  if (changes.language) languageReady = languageReady.then(loadLanguage, loadLanguage);
+  if (changes.language || changes.profiles || changes.active) refresh();
 });
 
 let refreshing = Promise.resolve();
@@ -46,6 +50,7 @@ function refresh() {
 }
 
 async function apply() {
+  await languageReady;
   const { profiles, active } = await load();
   await chrome.contextMenus.removeAll();
   const contexts = ['link', 'selection'];
@@ -107,6 +112,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 });
 
 async function batch(jobs) {
+  await languageReady;
   // One server for all, even if the user switches profiles meanwhile.
   const profileId = (await profileOf())?.id;
   const failed = [];
@@ -153,6 +159,7 @@ async function inPage(job, name, argument, frame = false) {
  * {sites, jobs}: jobs to do again once the user allows those sites.
  */
 async function run(asked, progress) {
+  await languageReady;
   const job = { ...asked };
   const say = (text, more = {}) => inPage(job, 'toast', { text: progress ? `${progress.at}/${progress.of} · ${text}` : text, ...more });
   let result;

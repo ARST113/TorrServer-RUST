@@ -280,5 +280,11 @@
  },
  "updatedBoth": {
   "message": "Новая раздача добавлена, старая сохранена"
+ },
+ "language": {
+  "message": "Язык расширения"
+ },
+ "languageAuto": {
+  "message": "Как в Chrome"
  }
 }

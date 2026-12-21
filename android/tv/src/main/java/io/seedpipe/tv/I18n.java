@@ -9,7 +9,7 @@ final class I18n {
     private I18n() {}
 
     enum Language {
-        EN("en"), RU("ru");
+        EN("en"), RU("ru"), UK("uk"), BE("be");
 
         final String code;
         private Map<String, String> table;
@@ -29,6 +29,8 @@ final class I18n {
             return switch (this) {
                 case EN -> new String[0];
                 case RU -> I18nRu.WORDS;
+                case UK -> I18nUk.WORDS;
+                case BE -> I18nBe.WORDS;
             };
         }
 
@@ -45,7 +47,7 @@ final class I18n {
         int form(long n) {
             return switch (this) {
                 case EN -> n == 1 ? 0 : 1;
-                case RU -> slavicForm(n);
+                case RU, UK, BE -> slavicForm(n);
             };
         }
     }

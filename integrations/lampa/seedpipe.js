@@ -57,152 +57,174 @@
     // ------------------------------------------------------------------ text
 
     var TEXT = {
-        seedpipe_name: { en: 'Seedpipe', ru: 'Seedpipe', uk: 'Seedpipe' },
+        seedpipe_name: { en: 'Seedpipe', ru: 'Seedpipe', uk: 'Seedpipe', be: 'Seedpipe' },
         seedpipe_instruction: {
             en: 'Plays torrents from search results through a Seedpipe server and lists its torrents under Torrents. The first time, allow access in Seedpipe. The server address is under Settings > Seedpipe.',
             ru: 'Воспроизводит торренты из результатов поиска через сервер Seedpipe и показывает его торренты в разделе «Торренты». В первый раз разрешите доступ в Seedpipe. Адрес сервера задаётся в Настройки > Seedpipe.',
-            uk: 'Відтворює торенти з результатів пошуку через сервер Seedpipe і показує його торенти в розділі «Торенти». Першого разу дозвольте доступ у Seedpipe. Адресу сервера задайте в Налаштування > Seedpipe.'
+            uk: 'Відтворює торенти з результатів пошуку через сервер Seedpipe і показує його торенти в розділі «Торенти». Першого разу дозвольте доступ у Seedpipe. Адресу сервера задайте в Налаштування > Seedpipe.',
+            be: 'Прайграе торэнты з вынікаў пошуку праз сервер Seedpipe і паказвае іх у раздзеле «Торэнты». Пры першым запуску дазвольце доступ у Seedpipe. Адрас сервера можна задаць у раздзеле «Налады» → Seedpipe.'
         },
-        seedpipe_url: { en: 'Server address', ru: 'Адрес сервера', uk: 'Адреса сервера' },
+        seedpipe_url: { en: 'Server address', ru: 'Адрес сервера', uk: 'Адреса сервера', be: 'Адрас сервера' },
         seedpipe_url_descr: {
             en: 'For example http://127.0.0.1:7373 for the app on this TV. Empty: where this plugin was loaded from.',
             ru: 'Например http://127.0.0.1:7373 для приложения на этом ТВ. Пусто: откуда загружен плагин.',
-            uk: 'Наприклад http://127.0.0.1:7373 для застосунку на цьому ТВ. Порожньо: звідки завантажено плагін.'
+            uk: 'Наприклад http://127.0.0.1:7373 для застосунку на цьому ТВ. Порожньо: звідки завантажено плагін.',
+            be: 'Напрыклад, http://127.0.0.1:7373 для праграмы на гэтым тэлевізары. Калі поле пустое, выкарыстоўваецца адрас, з якога загружана ўбудова.'
         },
-        seedpipe_token: { en: 'Management token', ru: 'Токен управления', uk: 'Токен керування' },
+        seedpipe_token: { en: 'Management token', ru: 'Токен управления', uk: 'Токен керування', be: 'Токен кіравання' },
         seedpipe_token_descr: {
             en: 'Filled in when you allow access in Seedpipe. You can also type it.',
             ru: 'Заполняется сам, когда вы разрешаете доступ в Seedpipe. Можно ввести и вручную.',
-            uk: 'Заповнюється сам, коли ви дозволяєте доступ у Seedpipe. Можна ввести й вручну.'
+            uk: 'Заповнюється сам, коли ви дозволяєте доступ у Seedpipe. Можна ввести й вручну.',
+            be: 'Запаўняецца аўтаматычна, калі вы дазваляеце доступ у Seedpipe. Можна ўвесці і ўручную.'
         },
-        seedpipe_intercept: { en: 'Open search results in Seedpipe', ru: 'Открывать результаты поиска в Seedpipe', uk: 'Відкривати результати пошуку в Seedpipe' },
+        seedpipe_intercept: { en: 'Open search results in Seedpipe', ru: 'Открывать результаты поиска в Seedpipe', uk: 'Відкривати результати пошуку в Seedpipe', be: 'Адкрываць вынікі пошуку ў Seedpipe' },
         seedpipe_intercept_descr: {
             en: 'A torrent picked from a movie\'s search results is added to Seedpipe and played from it. Off: Lampa opens it as it would without this plugin; Seedpipe stays in the long-press menu.',
             ru: 'Торрент, выбранный в результатах поиска фильма, добавляется в Seedpipe и воспроизводится из него. Выкл.: Lampa открывает его как без плагина; Seedpipe остаётся в меню долгого нажатия.',
-            uk: 'Торент, вибраний у результатах пошуку фільму, додається до Seedpipe і відтворюється з нього. Вимк.: Lampa відкриває його як без плагіна; Seedpipe лишається в меню довгого натискання.'
+            uk: 'Торент, вибраний у результатах пошуку фільму, додається до Seedpipe і відтворюється з нього. Вимк.: Lampa відкриває його як без плагіна; Seedpipe лишається в меню довгого натискання.',
+            be: 'Выбраны ў выніках пошуку фільма торэнт дадаецца ў Seedpipe і прайграецца праз яго. Калі выключыць, Lampa адкрые торэнт як звычайна. Seedpipe застанецца ў меню доўгага націскання.'
         },
-        seedpipe_keep: { en: 'Keep torrents in Seedpipe', ru: 'Сохранять раздачи в Seedpipe', uk: 'Зберігати роздачі в Seedpipe' },
+        seedpipe_keep: { en: 'Keep torrents in Seedpipe', ru: 'Сохранять раздачи в Seedpipe', uk: 'Зберігати роздачі в Seedpipe', be: 'Захоўваць раздачы ў Seedpipe' },
         seedpipe_keep_descr: {
             en: 'A torrent you play stays in Seedpipe with its poster and position. Off: it plays without being saved and is removed 5 minutes after you stop watching.',
             ru: 'Раздача, которую вы смотрите, остаётся в Seedpipe с постером и позицией просмотра. Выкл.: раздача воспроизводится без сохранения и удаляется через 5 минут после окончания просмотра.',
-            uk: 'Роздача, яку ви дивитеся, лишається в Seedpipe з постером і позицією перегляду. Вимк.: роздача відтворюється без збереження й видаляється через 5 хвилин після завершення перегляду.'
+            uk: 'Роздача, яку ви дивитеся, лишається в Seedpipe з постером і позицією перегляду. Вимк.: роздача відтворюється без збереження й видаляється через 5 хвилин після завершення перегляду.',
+            be: 'Раздача застаецца ў Seedpipe з постарам і пазіцыяй прагляду. Калі выключыць, раздача прайграецца без захавання і выдаляецца праз 5 хвілін пасля спынення прагляду.'
         },
-        seedpipe_prebuffer: { en: 'Buffer before playing', ru: 'Буфер перед воспроизведением', uk: 'Буфер перед відтворенням' },
-        seedpipe_resume_release: { en: 'Continue from another release', ru: 'Продолжить с позиции другой раздачи', uk: 'Продовжити з позиції іншої роздачі' },
-        seedpipe_same_cut: { en: 'Use only with the same cut of the film', ru: 'Только для той же монтажной версии фильма', uk: 'Лише для тієї самої монтажної версії фільму' },
-        seedpipe_duration_differs: { en: 'This release has a different duration', ru: 'У этой раздачи другая длительность', uk: 'Ця роздача має іншу тривалість' },
-        seedpipe_details: { en: 'Media details', ru: 'Что внутри файла', uk: 'Дані про файл' },
-        seedpipe_details_missing: { en: 'Embedded track details unavailable', ru: 'Данные о встроенных дорожках недоступны', uk: 'Дані про вбудовані доріжки недоступні' },
-        seedpipe_details_sidecar: { en: 'External subtitle', ru: 'Внешние субтитры', uk: 'Зовнішні субтитри' },
-        seedpipe_details_video: { en: 'Video', ru: 'Видео', uk: 'Відео' },
-        seedpipe_details_audio: { en: 'Audio', ru: 'Звук', uk: 'Звук' },
-        seedpipe_details_subtitle: { en: 'Subtitle', ru: 'Субтитры', uk: 'Субтитри' },
-        seedpipe_prepare: { en: 'Prepare for playback', ru: 'Подготовить к просмотру', uk: 'Підготувати до перегляду' },
-        seedpipe_preparing: { en: 'Preparing', ru: 'Подготовка', uk: 'Підготовка' },
-        seedpipe_prepared: { en: 'Ready to play', ru: 'Готово к просмотру', uk: 'Готово до перегляду' },
-        seedpipe_prepare_waiting: { en: 'Still waiting for data', ru: 'Ожидание данных', uk: 'Очікування даних' },
+        seedpipe_prebuffer: { en: 'Buffer before playing', ru: 'Буфер перед воспроизведением', uk: 'Буфер перед відтворенням', be: 'Буфер перад прайграваннем' },
+        seedpipe_resume_release: { en: 'Continue from another release', ru: 'Продолжить с позиции другой раздачи', uk: 'Продовжити з позиції іншої роздачі', be: 'Працягнуць з пазіцыі ў іншай раздачы' },
+        seedpipe_same_cut: { en: 'Use only with the same cut of the film', ru: 'Только для той же монтажной версии фильма', uk: 'Лише для тієї самої монтажної версії фільму', be: 'Толькі для той жа мантажнай версіі фільма' },
+        seedpipe_duration_differs: { en: 'This release has a different duration', ru: 'У этой раздачи другая длительность', uk: 'Ця роздача має іншу тривалість', be: 'Працягласць гэтай раздачы адрозніваецца' },
+        seedpipe_details: { en: 'Media details', ru: 'Что внутри файла', uk: 'Дані про файл', be: 'Звесткі пра файл' },
+        seedpipe_details_missing: { en: 'Embedded track details unavailable', ru: 'Данные о встроенных дорожках недоступны', uk: 'Дані про вбудовані доріжки недоступні', be: 'Звесткі пра ўбудаваныя дарожкі недаступныя' },
+        seedpipe_details_sidecar: { en: 'External subtitle', ru: 'Внешние субтитры', uk: 'Зовнішні субтитри', be: 'Знешнія субцітры' },
+        seedpipe_details_video: { en: 'Video', ru: 'Видео', uk: 'Відео', be: 'Відэа' },
+        seedpipe_details_audio: { en: 'Audio', ru: 'Звук', uk: 'Звук', be: 'Гук' },
+        seedpipe_details_subtitle: { en: 'Subtitle', ru: 'Субтитры', uk: 'Субтитри', be: 'Субцітры' },
+        seedpipe_prepare: { en: 'Prepare for playback', ru: 'Подготовить к просмотру', uk: 'Підготувати до перегляду', be: 'Падрыхтаваць да прагляду' },
+        seedpipe_preparing: { en: 'Preparing', ru: 'Подготовка', uk: 'Підготовка', be: 'Падрыхтоўка' },
+        seedpipe_prepared: { en: 'Ready to play', ru: 'Готово к просмотру', uk: 'Готово до перегляду', be: 'Гатова да прагляду' },
+        seedpipe_prepare_waiting: { en: 'Still waiting for data', ru: 'Ожидание данных', uk: 'Очікування даних', be: 'Чаканне даных' },
         seedpipe_prebuffer_descr: {
             en: 'How much video to load before the player opens. Auto waits just long enough for your connection: a few seconds when it is fast, longer when it is slow. Off starts at once but may pause early.',
             ru: 'Сколько видео загрузить до открытия плеера. «Авто» ждёт ровно столько, сколько нужно вашему соединению: несколько секунд на быстром, дольше на медленном. «Выкл.» запускает сразу, но возможны паузы в начале.',
-            uk: 'Скільки відео завантажити до відкриття плеєра. «Авто» чекає рівно стільки, скільки потрібно вашому з\'єднанню: кілька секунд на швидкому, довше на повільному. «Вимк.» запускає одразу, але можливі паузи на початку.'
+            uk: 'Скільки відео завантажити до відкриття плеєра. «Авто» чекає рівно стільки, скільки потрібно вашому з\'єднанню: кілька секунд на швидкому, довше на повільному. «Вимк.» запускає одразу, але можливі паузи на початку.',
+            be: 'Колькі відэа загрузіць да адкрыцця прайгравальніка. У рэжыме «Аўта» час чакання залежыць ад хуткасці злучэння. На хуткім хопіць некалькіх секунд, на павольным трэба больш часу. У рэжыме «Выкл.» прайграванне пачынаецца адразу, але спачатку магчымыя паўзы.'
         },
-        seedpipe_prebuffer_auto: { en: 'Auto', ru: 'Авто', uk: 'Авто' },
-        seedpipe_prebuffer_measuring: { en: 'measuring', ru: 'измерение', uk: 'вимірювання' },
-        seedpipe_prebuffer_off: { en: 'Off', ru: 'Выкл.', uk: 'Вимк.' },
-        seedpipe_seconds: { en: 's', ru: 'с', uk: 'с' },
-        seedpipe_test: { en: 'Connect', ru: 'Подключиться', uk: 'Підключитися' },
+        seedpipe_prebuffer_auto: { en: 'Auto', ru: 'Авто', uk: 'Авто', be: 'Аўта' },
+        seedpipe_prebuffer_measuring: { en: 'measuring', ru: 'измерение', uk: 'вимірювання', be: 'вымярэнне' },
+        seedpipe_prebuffer_off: { en: 'Off', ru: 'Выкл.', uk: 'Вимк.', be: 'Выкл.' },
+        seedpipe_seconds: { en: 's', ru: 'с', uk: 'с', be: 'с' },
+        seedpipe_test: { en: 'Connect', ru: 'Подключиться', uk: 'Підключитися', be: 'Падключыцца' },
         seedpipe_asking: {
             en: 'Allow access for Lampa in Seedpipe',
             ru: 'Разрешите доступ для Lampa в Seedpipe',
-            uk: 'Дозвольте доступ для Lampa у Seedpipe'
+            uk: 'Дозвольте доступ для Lampa у Seedpipe',
+            be: 'Дазвольце доступ для Lampa ў Seedpipe'
         },
         seedpipe_asking_where: {
             en: 'Open the Seedpipe app on the TV, or its web console, and select Allow if it shows this number:',
             ru: 'Откройте приложение Seedpipe на ТВ или его веб-консоль и выберите «Разрешить», если там показано это число:',
-            uk: 'Відкрийте застосунок Seedpipe на ТВ або його вебконсоль і виберіть «Дозволити», якщо там показано це число:'
+            uk: 'Відкрийте застосунок Seedpipe на ТВ або його вебконсоль і виберіть «Дозволити», якщо там показано це число:',
+            be: 'Адкрыйце праграму Seedpipe на тэлевізары або яе вэб-кансоль і выберыце «Дазволіць», калі там паказаны гэты лік:'
         },
         seedpipe_err_denied: {
             en: 'Access was not allowed in Seedpipe.',
             ru: 'В Seedpipe не разрешили доступ.',
-            uk: 'У Seedpipe не дозволили доступ.'
+            uk: 'У Seedpipe не дозволили доступ.',
+            be: 'У Seedpipe не дазволілі доступ.'
         },
         seedpipe_err_expired: {
             en: 'Nobody allowed access in Seedpipe in time. Try again.',
             ru: 'В Seedpipe не успели разрешить доступ. Попробуйте ещё раз.',
-            uk: 'У Seedpipe не встигли дозволити доступ. Спробуйте ще раз.'
+            uk: 'У Seedpipe не встигли дозволити доступ. Спробуйте ще раз.',
+            be: 'У Seedpipe не паспелі дазволіць доступ. Паспрабуйце яшчэ раз.'
         },
-        seedpipe_connected: { en: 'Connected to Seedpipe', ru: 'Подключено к Seedpipe', uk: 'Підключено до Seedpipe' },
-        seedpipe_empty: { en: 'Your Seedpipe torrents', ru: 'Ваши торренты Seedpipe', uk: 'Ваші торенти Seedpipe' },
+        seedpipe_connected: { en: 'Connected to Seedpipe', ru: 'Подключено к Seedpipe', uk: 'Підключено до Seedpipe', be: 'Падключана да Seedpipe' },
+        seedpipe_empty: { en: 'Your Seedpipe torrents', ru: 'Ваши торренты Seedpipe', uk: 'Ваші торенти Seedpipe', be: 'Вашы торэнты ў Seedpipe' },
         seedpipe_empty_descr: {
             en: 'Torrents played through Seedpipe show here, what you are watching first.',
             ru: 'Здесь появятся торренты, просмотренные через Seedpipe, начатые первыми.',
-            uk: 'Тут з\'являться торенти, переглянуті через Seedpipe, розпочаті першими.'
+            uk: 'Тут з’являться торенти, які ви дивилися через Seedpipe. Першими будуть ті, які ви ще дивитеся.',
+            be: 'Тут з’явяцца торэнты, якія вы глядзелі праз Seedpipe. Спачатку тыя, якія вы яшчэ глядзіце.'
         },
-        seedpipe_mytorrents: { en: 'Show in My torrents', ru: 'Показывать в «Мои торренты»', uk: 'Показувати в «Мої торенти»' },
+        seedpipe_mytorrents: { en: 'Show in My torrents', ru: 'Показывать в «Мои торренты»', uk: 'Показувати в «Мої торенти»', be: 'Паказваць у раздзеле «Мае торэнты»' },
         seedpipe_mytorrents_descr: {
             en: 'Lampa\'s Torrents page lists Seedpipe\'s torrents. Off: Seedpipe gets its own menu entry.',
             ru: 'Страница «Торренты» Lampa показывает торренты Seedpipe. Выкл.: у Seedpipe свой пункт меню.',
-            uk: 'Сторінка «Торенти» Lampa показує торенти Seedpipe. Вимк.: у Seedpipe свій пункт меню.'
+            uk: 'Сторінка «Торенти» Lampa показує торенти Seedpipe. Вимк.: у Seedpipe свій пункт меню.',
+            be: 'На старонцы «Торэнты» ў Lampa паказваюцца торэнты Seedpipe. Калі выключыць, у Seedpipe будзе асобны пункт меню.'
         },
         seedpipe_delete_descr: {
             en: 'Also forgets where you stopped',
             ru: 'Также забывает, где вы остановились',
-            uk: 'Також забуває, де ви зупинилися'
+            uk: 'Також забуває, де ви зупинилися',
+            be: 'Таксама выдаляе пазіцыю прагляду'
         },
-        seedpipe_play: { en: 'Play with Seedpipe', ru: 'Смотреть через Seedpipe', uk: 'Дивитися через Seedpipe' },
-        seedpipe_delete: { en: 'Remove from Seedpipe', ru: 'Удалить из Seedpipe', uk: 'Видалити з Seedpipe' },
-        seedpipe_deleted: { en: 'Removed', ru: 'Удалено', uk: 'Видалено' },
-        seedpipe_added: { en: 'Added to Seedpipe', ru: 'Добавлено в Seedpipe', uk: 'Додано до Seedpipe' },
-        seedpipe_starting: { en: 'Starting Seedpipe…', ru: 'Запуск Seedpipe…', uk: 'Запуск Seedpipe…' },
-        seedpipe_resolving: { en: 'Getting the torrent\'s details from peers…', ru: 'Получение данных торрента от пиров…', uk: 'Отримання даних торента від пірів…' },
-        seedpipe_no_video: { en: 'This torrent has no video files', ru: 'В этом торренте нет видеофайлов', uk: 'У цьому торенті немає відеофайлів' },
-        seedpipe_no_link: { en: 'This result has no magnet or .torrent link', ru: 'У этого результата нет magnet или ссылки на .torrent', uk: 'У цього результату немає magnet чи посилання на .torrent' },
+        seedpipe_play: { en: 'Play with Seedpipe', ru: 'Смотреть через Seedpipe', uk: 'Дивитися через Seedpipe', be: 'Глядзець праз Seedpipe' },
+        seedpipe_delete: { en: 'Remove from Seedpipe', ru: 'Удалить из Seedpipe', uk: 'Видалити з Seedpipe', be: 'Выдаліць з Seedpipe' },
+        seedpipe_deleted: { en: 'Removed', ru: 'Удалено', uk: 'Видалено', be: 'Выдалена' },
+        seedpipe_added: { en: 'Added to Seedpipe', ru: 'Добавлено в Seedpipe', uk: 'Додано до Seedpipe', be: 'Дададзена ў Seedpipe' },
+        seedpipe_starting: { en: 'Starting Seedpipe…', ru: 'Запуск Seedpipe…', uk: 'Запуск Seedpipe…', be: 'Запуск Seedpipe…' },
+        seedpipe_resolving: { en: 'Getting the torrent\'s details from peers…', ru: 'Получение данных торрента от пиров…', uk: 'Отримання даних торента від пірів…', be: 'Атрыманне звестак пра торэнт ад піраў…' },
+        seedpipe_no_video: { en: 'This torrent has no video files', ru: 'В этом торренте нет видеофайлов', uk: 'У цьому торенті немає відеофайлів', be: 'У гэтым торэнце няма відэафайлаў' },
+        seedpipe_no_link: { en: 'This result has no magnet or .torrent link', ru: 'У этого результата нет magnet или ссылки на .torrent', uk: 'У цьому результаті немає magnet-посилання чи посилання на файл .torrent', be: 'У гэтым выніку няма magnet-спасылкі або спасылкі на файл .torrent' },
         seedpipe_too_slow: {
             en: 'The download is slower than the video needs: expect pauses',
             ru: 'Загрузка медленнее, чем нужно видео: возможны паузы',
-            uk: 'Завантаження повільніше, ніж потрібно відео: можливі паузи'
+            uk: 'Завантаження повільніше, ніж потрібно відео: можливі паузи',
+            be: 'Відэа загружаецца павольней, чым прайграецца. Магчымыя паўзы'
         },
-        seedpipe_mark_watched: { en: 'Mark as watched', ru: 'Отметить просмотренным', uk: 'Позначити переглянутим' },
-        seedpipe_mark_unwatched: { en: 'Clear progress', ru: 'Сбросить прогресс', uk: 'Скинути прогрес' },
+        seedpipe_mark_watched: { en: 'Mark as watched', ru: 'Отметить просмотренным', uk: 'Позначити переглянутим', be: 'Пазначыць як прагледжанае' },
+        seedpipe_mark_unwatched: { en: 'Clear progress', ru: 'Сбросить прогресс', uk: 'Скинути прогрес', be: 'Скінуць прагрэс' },
         seedpipe_err_unreachable: {
             en: 'Seedpipe cannot be reached. Check the address, that Web apps is on in the TV app (or serve --cors-origin), and that Lampa is opened over http.',
             ru: 'Seedpipe недоступен. Проверьте адрес, что в приложении на ТВ включены Web apps (или serve --cors-origin) и что Lampa открыта по http.',
-            uk: 'Seedpipe недоступний. Перевірте адресу, що в застосунку на ТВ увімкнено Web apps (або serve --cors-origin) і що Lampa відкрита через http.'
+            uk: 'Seedpipe недоступний. Перевірте адресу. Переконайтеся, що в застосунку на ТВ увімкнено «Вебзастосунки» (або serve --cors-origin), а Lampa відкрито через HTTP.',
+            be: 'Seedpipe недаступны. Праверце адрас. Пераканайцеся, што ў праграме на тэлевізары ўключаны «Вэб-праграмы» (або serve --cors-origin), а Lampa адкрыта праз HTTP.'
         },
         seedpipe_err_down: {
             en: 'Seedpipe is not running. Open the Seedpipe app on the TV (or start seedpipe serve), then try again.',
             ru: 'Seedpipe не запущен. Откройте приложение Seedpipe на ТВ (или запустите seedpipe serve) и повторите.',
-            uk: 'Seedpipe не запущено. Відкрийте застосунок Seedpipe на ТВ (або запустіть seedpipe serve) і повторіть.'
+            uk: 'Seedpipe не запущено. Відкрийте застосунок Seedpipe на ТВ (або запустіть seedpipe serve) і повторіть.',
+            be: 'Seedpipe не запушчаны. Адкрыйце праграму Seedpipe на тэлевізары (або запусціце seedpipe serve) і паўтарыце спробу.'
         },
         seedpipe_err_blocked: {
             en: 'Seedpipe is running but does not let this page use it. Turn on Web apps in the TV app (or serve --cors-origin).',
             ru: 'Seedpipe запущен, но не разрешает этой странице обращаться к нему. Включите Web apps в приложении на ТВ (или serve --cors-origin).',
-            uk: 'Seedpipe запущено, але він не дозволяє цій сторінці звертатися до нього. Увімкніть Web apps у застосунку на ТВ (або serve --cors-origin).'
+            uk: 'Seedpipe запущено, але він не дозволяє цій сторінці звертатися до нього. Увімкніть «Вебзастосунки» у застосунку на ТВ (або serve --cors-origin).',
+            be: 'Seedpipe працуе, але не дазваляе доступ з гэтай старонкі. Уключыце «Вэб-праграмы» ў праграме на тэлевізары (або serve --cors-origin).'
         },
         seedpipe_err_token: {
             en: 'Seedpipe refused the token. Select Connect under Settings > Seedpipe.',
             ru: 'Seedpipe не принял токен. Выберите «Подключиться» в Настройки > Seedpipe.',
-            uk: 'Seedpipe не прийняв токен. Виберіть «Підключитися» в Налаштування > Seedpipe.'
+            uk: 'Seedpipe не прийняв токен. Виберіть «Підключитися» в Налаштування > Seedpipe.',
+            be: 'Seedpipe не прыняў токен. У раздзеле «Налады» → Seedpipe выберыце «Падключыцца».'
         },
         seedpipe_err_type_token: {
             en: 'This address takes no access requests. Enter the management token under Settings > Seedpipe.',
             ru: 'Этот адрес не принимает запросы доступа. Введите токен управления в Настройки > Seedpipe.',
-            uk: 'Ця адреса не приймає запити доступу. Введіть токен керування в Налаштування > Seedpipe.'
+            uk: 'Ця адреса не приймає запити доступу. Введіть токен керування в Налаштування > Seedpipe.',
+            be: 'Гэты адрас не прымае запыты на доступ. Увядзіце токен кіравання ў раздзеле «Налады» → Seedpipe.'
         },
         seedpipe_err_local: {
             en: 'Seedpipe answers only this device. Turn on Control from network in the TV app (or serve --lan-control).',
             ru: 'Seedpipe отвечает только своему устройству. Включите Control from network в приложении на ТВ (или serve --lan-control).',
-            uk: 'Seedpipe відповідає лише своєму пристрою. Увімкніть Control from network у застосунку на ТВ (або serve --lan-control).'
+            uk: 'Seedpipe відповідає лише своєму пристрою. Увімкніть «Керування з мережі» у застосунку на ТВ (або serve --lan-control).',
+            be: 'Seedpipe адказвае толькі на запыты з гэтай прылады. Уключыце «Кіраванне з сеткі» ў праграме на тэлевізары (або serve --lan-control).'
         },
         seedpipe_err_metadata: {
             en: 'No peer sent the torrent\'s details. Try another release.',
             ru: 'Ни один пир не прислал данные торрента. Попробуйте другую раздачу.',
-            uk: 'Жоден пір не надіслав дані торента. Спробуйте іншу роздачу.'
+            uk: 'Жоден пір не надіслав дані торента. Спробуйте іншу роздачу.',
+            be: 'Ніводзін пір не даслаў звестак пра торэнт. Паспрабуйце іншую раздачу.'
         },
         seedpipe_err_fetch: {
             en: 'Seedpipe could not download the .torrent file from this result.',
             ru: 'Seedpipe не смог скачать .torrent-файл этого результата.',
-            uk: 'Seedpipe не зміг завантажити .torrent-файл цього результату.'
+            uk: 'Seedpipe не зміг завантажити .torrent-файл цього результату.',
+            be: 'Seedpipe не ўдалося загрузіць файл .torrent з гэтага выніку.'
         }
     };
 
@@ -290,6 +312,14 @@
      */
     function api(method, path, body, ok, fail, timeout) {
         var headers = {};
+        // Error details from Seedpipe follow Lampa even when the TV uses another language.
+        if (typeof Lampa.Lang.selected === 'function') {
+            ['en', 'ru', 'uk', 'be'].some(function (code) {
+                if (!Lampa.Lang.selected([code])) return false;
+                headers['Accept-Language'] = code;
+                return true;
+            });
+        }
         var secret = token();
         if (secret) headers.Authorization = 'Bearer ' + secret;
         var base = server();

@@ -4,7 +4,7 @@
 
 The Seedpipe TV app runs the Seedpipe engine on an Android TV or Google TV device and plays torrents in a player installed on it. It keeps the torrent library in the app's private storage and serves playback on `127.0.0.1:7373`. A phone or browser on the same network can manage the library through the web console, other apps such as [Lampa](lampa.md) can use it through the API, and smart TVs elsewhere in the home can play from it over DLNA.
 
-The app needs Android 8.0 (API 26) or later. Fire OS 6 devices (API 25) are not supported. The app follows the TV's language: Russian when the TV is set to Russian, English otherwise.
+The app needs Android 8.0 (API 26) or later. Fire OS 6 devices (API 25) are not supported. The app follows the TV’s language and supports English, Russian, Ukrainian and Belarusian. It falls back to English for other languages.
 
 To run only the command-line `seedpipe` on an Android device, see [Standalone binary](#standalone-binary).
 

@@ -21,7 +21,9 @@ use axum::{
     response::Response,
 };
 
+mod be;
 mod ru;
+mod uk;
 
 /// The languages the console and the API speak.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,19 +31,23 @@ pub enum Lang {
     #[default]
     En,
     Ru,
+    Uk,
+    Be,
 }
 
 /// The console's language choice, which wins over `Accept-Language`.
 pub const LANG_COOKIE: &str = "seedpipe_lang";
 
 impl Lang {
-    pub(crate) const ALL: &[Self] = &[Self::En, Self::Ru];
+    pub(crate) const ALL: &[Self] = &[Self::En, Self::Ru, Self::Uk, Self::Be];
 
     #[cfg(feature = "web-ui")]
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::En => "English",
             Self::Ru => "Русский",
+            Self::Uk => "Українська",
+            Self::Be => "Беларуская",
         }
     }
 
@@ -49,6 +55,8 @@ impl Lang {
         match self {
             Self::En => "en",
             Self::Ru => "ru",
+            Self::Uk => "uk",
+            Self::Be => "be",
         }
     }
 
@@ -187,11 +195,15 @@ fn entries(lang: Lang) -> impl Iterator<Item = &'static (&'static str, &'static 
     let api: &[(&str, &str)] = match lang {
         Lang::En => &[],
         Lang::Ru => ru::API,
+        Lang::Uk => uk::API,
+        Lang::Be => be::API,
     };
     #[cfg(feature = "web-ui")]
     let ui: &[(&str, &str)] = match lang {
         Lang::En => &[],
         Lang::Ru => ru::UI,
+        Lang::Uk => uk::UI,
+        Lang::Be => be::UI,
     };
     #[cfg(not(feature = "web-ui"))]
     let ui = &[];
@@ -335,12 +347,12 @@ fn plural<'a>(lang: Lang, number: &str, forms: &'a str) -> &'a str {
     let n = digits[..whole_len].parse::<u64>().unwrap_or(0);
     let index = match lang {
         Lang::En => usize::from(n != 1 || fraction),
-        Lang::Ru => slavic_form(n, fraction),
+        Lang::Ru | Lang::Uk | Lang::Be => slavic_form(n, fraction),
     };
     forms.split('|').nth(index).unwrap_or_default()
 }
 
-/// Russian counts use one, few and many. Fractions use the second form.
+/// These East Slavic catalogs use one, few and many. Fractions use the second form.
 fn slavic_form(n: u64, fraction: bool) -> usize {
     if fraction {
         return 1;
@@ -827,6 +839,33 @@ mod tests {
     }
 
     #[test]
+    fn regional_tags_and_overrides() {
+        let request = headers(&[
+            ("accept-language", "ru;q=0.3, uk-UA;q=0.9, be-BY;q=0.8"),
+            ("cookie", "seedpipe_lang=be"),
+        ]);
+        assert_eq!(Lang::accepted(&request), Lang::Uk);
+        assert_eq!(Lang::of(&request), Lang::Be);
+        assert_eq!(Lang::from_tag("BE_by"), Some(Lang::Be));
+        assert_eq!(Lang::from_tag("ua"), None);
+    }
+
+    #[cfg(feature = "web-ui")]
+    #[test]
+    fn live_updates_and_pages_share_the_requested_catalog() {
+        for (lang, title) in [(Lang::Uk, "Бібліотека"), (Lang::Be, "Бібліятэка")]
+        {
+            let frame = "event: datastar-patch-signals\ndata: signals {\"_toast\":\"Library\"}\n\n";
+            let page = html(lang, r#"<html lang="en"><h1>Library</h1></html>"#);
+            assert_eq!(
+                page,
+                format!(r#"<html lang="{}"><h1>{title}</h1></html>"#, lang.code())
+            );
+            assert!(sse(lang, frame).is_some_and(|update| update.contains(title)));
+        }
+    }
+
+    #[test]
     fn plurals_follow_the_selected_language() {
         assert_eq!(plural(Lang::En, "1", "file|files"), "file");
         assert_eq!(plural(Lang::En, "21", "file|files"), "files");
@@ -845,7 +884,9 @@ mod tests {
             ("1.5", "файла"),
         ];
         for (n, form) in cases {
-            assert_eq!(plural(Lang::Ru, n, forms), form, "{n}");
+            for lang in [Lang::Ru, Lang::Uk, Lang::Be] {
+                assert_eq!(plural(lang, n, forms), form, "{lang:?}: {n}");
+            }
         }
     }
 
@@ -946,12 +987,19 @@ mod tests {
     #[test]
     fn problems_translate_title_and_detail() {
         let body = br#"{"type":"urn:seedpipe:problem:torrent-not-found","title":"Not Found","status":404,"detail":"torrent not found"}"#;
-        let ru: serde_json::Value =
-            serde_json::from_slice(&problem(Lang::Ru, body).unwrap_or_default())
-                .unwrap_or_default();
-        assert_eq!(ru["title"], "Не найдено");
-        assert_eq!(ru["detail"], "торрент не найден");
-        assert_eq!(ru["type"], "urn:seedpipe:problem:torrent-not-found");
+        for (lang, title, detail) in [
+            (Lang::Ru, "Не найдено", "торрент не найден"),
+            (Lang::Uk, "Не знайдено", "торент не знайдено"),
+            (Lang::Be, "Не знойдзена", "торэнт не знойдзены"),
+        ] {
+            let translated: serde_json::Value =
+                serde_json::from_slice(&problem(lang, body).unwrap_or_default())
+                    .unwrap_or_default();
+            assert_eq!(translated["title"], title);
+            assert_eq!(translated["detail"], detail);
+            assert_eq!(translated["type"], "urn:seedpipe:problem:torrent-not-found");
+            assert_eq!(translated["status"], 404);
+        }
     }
 
     #[test]
@@ -1049,7 +1097,7 @@ mod tests {
                 );
                 if token.contains(':') {
                     let count = match lang {
-                        Lang::Ru => 3,
+                        Lang::Ru | Lang::Uk | Lang::Be => 3,
                         Lang::En => 2,
                     };
                     assert_eq!(forms.split('|').count(), count, "{en:?} → {value:?}");

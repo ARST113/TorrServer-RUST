@@ -4,6 +4,8 @@
 
 [Lampa](https://github.com/yumata/lampa) is a media catalog app (web, Android, Tizen, webOS) that finds torrents through Jackett or Prowlarr. The Seedpipe plugin for it, [`integrations/lampa/seedpipe.js`](../integrations/lampa/seedpipe.js), plays those torrents through seedpipe instead of Lampa's own torrent playback. seedpipe serves it at `/seedpipe.js`: release builds and the TV app include it (cargo feature `lampa`, on by default; about 23 KiB gzipped).
 
+The plugin follows Lampa’s interface language. It includes English, Russian, Ukrainian and Belarusian. The languages you can select depend on your Lampa build.
+
 ## Setup
 
 You enter one address in Lampa, once. You do not type the token: the first time you select a torrent, Lampa asks Seedpipe for access and shows a two-digit number. Select **Allow** where Seedpipe shows the same number, and the torrent opens. Pick the case that fits:

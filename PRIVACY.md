@@ -33,9 +33,9 @@ Where it is kept:
 
 ## The browser extension
 
-The Seedpipe extension for Chrome talks to the seedpipe server you enter and to the sites you use it on, and to nobody else. It sends the developers nothing.
+The Seedpipe extension for Chrome talks to the seedpipe server you enter and to the sites you use it on, and to nobody else. It sends the developers nothing. The extension asks your server for error messages in the selected language using the `Accept-Language` header.
 
-- **Stored in the browser:** your server profiles, with their addresses and management tokens, and the result of the last command until the browser closes. They are not synced to your Google account. Removing the extension deletes them.
+- **Stored in the browser:** your extension language preference, your server profiles, with their addresses and management tokens, and the result of the last command until the browser closes. They are not synced to your Google account. Removing the extension deletes them.
 - **Read from a page:** when you use a command or open the popup, the page's title, poster address, own address and torrent links. With magnet clicks on, which needs your permission for all sites, the extension notices clicks on magnet links and reads nothing else until you click one.
 - **Sent to your server:** the link or `.torrent` file you chose, with that title, poster address and page address, and the token.
 - **Requested from sites:** the `.torrent` file you chose, and the pages of your torrents when you check for new releases. These requests carry your session on that site, as opening the page would.
@@ -117,7 +117,7 @@ When you choose an external player, the app hands it a link to the video on the 
 
 ## Lampa plugin
 
-The plugin talks only to the seedpipe address you enter in Lampa. Once you allow it in Seedpipe, it keeps the management token in Lampa's storage. It sends seedpipe the torrents you choose with their title and poster, and your playback position. Lampa itself, its indexers and image hosts work under their own policies.
+The plugin talks only to the seedpipe address you enter in Lampa. It requests error messages in Lampa’s language when available. Once you allow it in Seedpipe, it keeps the management token in Lampa's storage. It sends seedpipe the torrents you choose with their title and poster, and your playback position. Lampa itself, its indexers and image hosts work under their own policies.
 
 ## Deleting your data
 

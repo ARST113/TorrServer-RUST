@@ -1,12 +1,13 @@
 // Torrents whose page now offers another release: a series that got an episode.
 import { addTorrent, call } from './api.js';
-import { t, translate } from './i18n.js';
+import { loadLanguage, t, translate } from './i18n.js';
 import { label, profile as profileOf } from './settings.js';
 import { carriedMarks, cleanDetails, magnetHash, sitePattern } from './torrent.js';
 
 const $ = (id) => document.getElementById(id);
 /** Pages asked at once, over all sites. Trackers answer bursts with errors. */
 const AT_ONCE = 3;
+await loadLanguage();
 translate();
 
 const profile = await profileOf();

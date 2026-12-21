@@ -5,6 +5,13 @@
 <main>
   <h1 data-t="settings"></h1>
   <p class="dim" data-t="settingsIntro"></p>
+  <label class="row"><span data-t="language"></span><select id="language">
+    <option value="" data-t="languageAuto"></option>
+    <option value="en" lang="en">English</option>
+    <option value="ru" lang="ru">Русский</option>
+    <option value="uk" lang="uk">Українська</option>
+    <option value="be" lang="be">Беларуская</option>
+  </select></label>
   <div id="profiles" class="row tabs"></div>
   <form id="form" class="panel">
     <label class="field"><span data-t="server"></span><input name="server" required spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:7373"><span class="dim" data-t="serverHint"></span></label>

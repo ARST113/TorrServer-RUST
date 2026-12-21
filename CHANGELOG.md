@@ -16,6 +16,10 @@ date when cutting the release.
 
 ### Added
 
+- Ukrainian and Belarusian for the web console, player, API errors, Android TV
+  and Chrome extension. The Lampa plugin adds Belarusian alongside Ukrainian.
+  Choose **Extension language** in the extension settings to override Chrome.
+
 - The web console now has a **Language** menu on the sign-in page and in the header.
 
 - [Lampa](docs/lampa.md) connects without typing the token. The first torrent

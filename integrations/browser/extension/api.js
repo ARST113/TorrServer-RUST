@@ -1,5 +1,5 @@
 // The Seedpipe server's REST API (docs/http-api.md).
-import { t } from './i18n.js';
+import { language, t } from './i18n.js';
 import { magnetHash, normalHash, playlistFrom, sitePattern, startFile } from './torrent.js';
 
 /** Chrome stops a service worker whose fetch has no answer after 30 s. */
@@ -25,6 +25,7 @@ export async function call(profile, path, { method = 'GET', json, body, headers 
     response = await fetch(profile.server + path, {
       method,
       headers: {
+        'Accept-Language': language,
         ...(profile.token && { Authorization: `Bearer ${profile.token}` }),
         ...(json && { 'Content-Type': 'application/json' }),
         ...headers,

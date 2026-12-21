@@ -103,9 +103,12 @@ const en = JSON.parse(read('_locales/en/messages.json'));
 const values = (text) => [...new Set(text.match(/\$\d+/g))].sort();
 const locales = readdirSync(new URL('_locales/', root), { withFileTypes: true })
   .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-assert.ok(locales.includes('ru'));
+assert.deepEqual(locales.sort(), ['en', 'ru', 'uk']);
+// Belarusian is a packaged override, outside the set accepted by Chrome.
+locales.push('be');
 for (const locale of locales) {
-  const messages = JSON.parse(read(`_locales/${locale}/messages.json`));
+  assert.ok(read('options.html').includes(`value="${locale}" lang="${locale}"`), locale);
+  const messages = JSON.parse(read(locale === 'be' ? 'locales/be.json' : `_locales/${locale}/messages.json`));
   assert.deepEqual(Object.keys(messages).sort(), Object.keys(en).sort(), locale);
   for (const [key, { message }] of Object.entries(messages)) {
     assert.ok(message.trim(), `${locale}: ${key}`);
@@ -118,5 +121,49 @@ const used = new Set([...source.matchAll(/(?:\bt\(|\? |: |data-t(?:-\w+)?=|__MSG
 for (const action of ['add', 'play', 'temporary']) used.add(`action_${action}`);
 for (const key of Object.keys(en)) assert.ok(used.has(key), `${key} is not used`);
 for (const [, key] of source.matchAll(/(?:\bt\(|data-t(?:-\w+)?=)['"](\w+)['"]/g)) assert.ok(en[key], `${key} has no text`);
+
+// The popup and worker share a language preference. Chrome still localizes
+// the manifest, while a manual selection must use only bundled catalogs.
+const { loadLanguage, t } = await import('./extension/i18n.js');
+const { call } = await import('./extension/api.js');
+let saved = '';
+let browser = 'uk-UA';
+globalThis.chrome = {
+  storage: { local: { get: async () => ({ language: saved }) } },
+  i18n: { getUILanguage: () => browser, getMessage: () => 'from Chrome' },
+  runtime: { getURL: (file) => file },
+  permissions: { contains: async () => true },
+};
+const originalFetch = globalThis.fetch;
+let sent;
+try {
+  globalThis.fetch = async (url, options) => {
+    if (url === 'http://localhost/api/v1/status') {
+      sent = options.headers['Accept-Language'];
+      return { ok: true, status: 204 };
+    }
+    return { json: async () => JSON.parse(read(url)) };
+  };
+  assert.equal(await loadLanguage(), '');
+  assert.equal(t('settings'), 'from Chrome');
+  for (const [locale, title] of [['uk', 'Налаштування'], ['be', 'Налады'], ['en', 'Settings'], ['ru', 'Настройки']]) {
+    saved = locale;
+    assert.equal(await loadLanguage(), locale);
+    assert.equal(t('settings'), title);
+    assert.ok(t('updateConfirm', '$2 & $&', 'release').includes('$2 & $&'));
+    assert.ok(t('updateConfirm', 'old', 'release').includes('release'));
+    await call({ server: 'http://localhost' }, '/api/v1/status');
+    assert.equal(sent, locale);
+  }
+  saved = '../invalid';
+  assert.equal(await loadLanguage(), '');
+  assert.equal(t('settings'), 'from Chrome');
+  browser = 'be-BY';
+  await loadLanguage();
+  assert.equal(t('settings'), 'Налады');
+} finally {
+  globalThis.fetch = originalFetch;
+  delete globalThis.chrome;
+}
 
 console.log('browser extension: ok');

@@ -34,5 +34,7 @@ Rules to keep:
   marks a copy loaded from the source.
 
 `node integrations/browser/test.js` checks links, addresses, marks, the
-manifest and both languages. `integrations/browser/pack.sh` writes the ZIP that
+manifest and all language catalogs. Chrome handles the native catalogs under
+`_locales/`. The extension also loads Belarusian from `locales/be.json`
+because Chrome does not list it as a native extension locale. `integrations/browser/pack.sh` writes the ZIP that
 each release attaches.

@@ -93,6 +93,7 @@ function $(selector) {
 }
 
 $.ajax = function (options) {
+    if (options.headers) assert.strictEqual(options.headers['Accept-Language'], 'be');
     var route = routes[options.type + ' ' + options.url.replace(store.seedpipe_url, '')];
     assert.ok(route, 'no route for ' + options.type + ' ' + options.url);
     if (route.status) {
@@ -109,8 +110,9 @@ $.ajax = function (options) {
 var strings = {};
 var Lampa = {
     Lang: {
+        selected: function (codes) { return codes.indexOf('be') >= 0; },
         add: function (table) {
-            var locales = ['en', 'ru', 'uk'];
+            var locales = ['be', 'en', 'ru', 'uk'];
             for (var key in table) {
                 assert.deepStrictEqual(Object.keys(table[key]).sort(), locales, key);
                 locales.forEach(function (locale) {

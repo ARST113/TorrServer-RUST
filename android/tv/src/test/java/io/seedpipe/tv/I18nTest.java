@@ -4,7 +4,7 @@ import static io.seedpipe.tv.Tests.check;
 import static io.seedpipe.tv.Tests.eq;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.IllegalFormatException;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -15,13 +15,13 @@ final class I18nTest {
 
     private static final Pattern SPEC = Pattern.compile("%(\\d+\\$)?[-#+ 0,(]*\\d*(\\.\\d+)?([a-zA-Z%])");
 
-    /** Runs {@code body} with Russian on, then back to English (Tests runs everything in English). */
-    private static void inRussian(Runnable body) {
-        I18n.language = I18n.Language.RU;
+    private static void inLanguage(I18n.Language language, Runnable body) {
+        I18n.Language previous = I18n.language;
+        I18n.language = language;
         try {
             body.run();
         } finally {
-            I18n.language = I18n.Language.EN;
+            I18n.language = previous;
         }
     }
 
@@ -34,7 +34,7 @@ final class I18nTest {
     }
 
     static void testRussianWordsAndForms() {
-        inRussian(() -> {
+        inLanguage(I18n.Language.RU, () -> {
             eq("Отмена", I18n.t("Cancel"));
             eq("Not in the table", I18n.t("Not in the table"));
             eq("Остановлено на 1:00 из 2:00", I18n.f("Stopped at %s of %s", "1:00", "2:00"));
@@ -49,27 +49,54 @@ final class I18nTest {
         });
     }
 
-    /** Sizes come from Android in Russian ("146 кБ"), so no Latin "/s" or "s" may follow them. */
-    static void testRussianUnits() {
+    static void testUkrainianWordsAndForms() {
+        inLanguage(I18n.Language.forLocale(java.util.Locale.forLanguageTag("uk-UA")), () -> {
+            eq("uk, en;q=0.5", I18n.acceptLanguage());
+            eq("Налаштування", I18n.t("Settings"));
+            eq("Зупинено на 1:00 із 2:00", I18n.f("Stopped at %s of %s", "1:00", "2:00"));
+            eq("21 торент", I18n.plural(21, "%d torrent", "%d torrents"));
+            eq("22 торенти", I18n.plural(22, "%d torrent", "%d torrents"));
+            eq("12 торентів", I18n.plural(12, "%d torrent", "%d torrents"));
+        });
+    }
+
+    static void testBelarusianWordsAndForms() {
+        inLanguage(I18n.Language.forLocale(java.util.Locale.forLanguageTag("be-BY")), () -> {
+            eq("be, en;q=0.5", I18n.acceptLanguage());
+            eq("Налады", I18n.t("Settings"));
+            eq("Спынена на 1:00 з 2:00", I18n.f("Stopped at %s of %s", "1:00", "2:00"));
+            eq("21 торэнт", I18n.plural(21, "%d torrent", "%d torrents"));
+            eq("22 торэнты", I18n.plural(22, "%d torrent", "%d torrents"));
+            eq("12 торэнтаў", I18n.plural(12, "%d torrent", "%d torrents"));
+        });
+    }
+
+    /** Android provides Cyrillic sizes ("146 кБ"), so no Latin "/s" or "s" may follow them. */
+    static void testCyrillicUnits() {
         eq("146 kB/s", I18n.f("%s/s", "146 kB"));
-        inRussian(() -> {
+        inLanguage(I18n.Language.RU, () -> {
             eq("146 кБ/с", I18n.f("%s/s", "146 кБ"));
             eq("166 с · 24 МБ", I18n.f("%.0f s · %s", 166.0, "24 МБ"));
             eq("осталось около 5 с", I18n.f("about %d s left", 5));
         });
         Pattern latin = Pattern.compile("/s\\b|(%d|%\\.0f|%s) s\\b");
-        for (int i = 1; i < I18nRu.WORDS.length; i += 2) {
-            check(!latin.matcher(I18nRu.WORDS[i]).find(), "Latin seconds in: " + I18nRu.WORDS[i]);
+        for (var language : List.of(I18n.Language.RU, I18n.Language.UK, I18n.Language.BE)) {
+            String[] words = language.words();
+            for (int i = 1; i < words.length; i += 2) {
+                check(!latin.matcher(words[i]).find(), "Latin seconds in: " + words[i]);
+            }
         }
     }
 
-    static void testRussianPluralRule() {
+    static void testSlavicPluralRule() {
         int[] one = {1, 21, 101, 1001};
         int[] few = {2, 3, 4, 22, 34, 102};
         int[] many = {0, 5, 11, 12, 14, 19, 20, 25, 111, 112};
-        for (int n : one) eq(0, I18n.Language.RU.form(n));
-        for (int n : few) eq(1, I18n.Language.RU.form(n));
-        for (int n : many) eq(2, I18n.Language.RU.form(n));
+        for (var language : List.of(I18n.Language.RU, I18n.Language.UK, I18n.Language.BE)) {
+            for (int n : one) eq(0, language.form(n));
+            for (int n : few) eq(1, language.form(n));
+            for (int n : many) eq(2, language.form(n));
+        }
     }
 
     /** Pairs, unique and trimmed keys, and every translation formats with its English arguments. */
@@ -79,37 +106,35 @@ final class I18nTest {
             eq(language, I18n.Language.forLocale(java.util.Locale.forLanguageTag(language.code)));
             if (language == I18n.Language.EN) continue;
             if (language != I18n.Language.RU) eq(reference, keys(language));
-            try {
-                I18n.language = language;
+            inLanguage(language, () -> {
                 eq(language.code + ", en;q=0.5", I18n.acceptLanguage());
                 String[] words = language.words();
                 for (int i = 0; i < words.length; i += 2) eq(words[i + 1], I18n.t(words[i]));
-            } finally {
-                I18n.language = I18n.Language.EN;
-            }
+            });
         }
     }
 
     static void testLanguageSelectionAndFallback() {
         eq(I18n.Language.RU, I18n.Language.forLocale(java.util.Locale.forLanguageTag("ru-RU")));
         eq(I18n.Language.EN, I18n.Language.forLocale(java.util.Locale.forLanguageTag("zz")));
-        inRussian(() -> eq("3 cats", I18n.plural(3, "%d cat", "%d cats")));
+        inLanguage(I18n.Language.RU, () -> eq("3 cats", I18n.plural(3, "%d cat", "%d cats")));
     }
 
-    private static HashSet<String> keys(I18n.Language language) {
+    /** Match both the keys and which ones need plural forms across all catalogs. */
+    private static HashMap<String, Boolean> keys(I18n.Language language) {
         String[] table = language.words();
         eq(0, table.length % 2);
-        var keys = new HashSet<String>();
+        var keys = new HashMap<String, Boolean>();
         for (int i = 0; i < table.length; i += 2) {
             String en = table[i], translated = table[i + 1];
-            check(keys.add(en), "duplicate key: " + en);
+            check(keys.put(en, translated.contains("|")) == null, "duplicate key: " + en);
             check(en.equals(en.trim()) && !en.isEmpty(), "untrimmed key: " + en);
             check(!translated.isEmpty() && translated.equals(translated.trim()), "untrimmed translation of " + en);
             Object[] args = arguments(en);
             String[] forms = translated.split("\\|", -1);
             int count = switch (language) {
                 case EN -> 2;
-                case RU -> 3;
+                case RU, UK, BE -> 3;
             };
             check(forms.length == 1 || forms.length == count, "wrong form count: " + en);
             if (forms.length > 1) check(en.contains("%d"), "plural without a count: " + en);

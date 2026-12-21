@@ -286,6 +286,7 @@ public final class LibraryActivity extends Activity {
     private static final int LOCAL_NETWORK_REQUEST = 1;
     /** The library's own preferences, and the flag set once the viewer declines Nearby devices for good. */
     private static final String LIBRARY_PREFS = "library", LOCAL_NETWORK_DECLINED = "local_network_declined";
+    static final String ASK_CATEGORY = "ask_category";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -3972,7 +3973,7 @@ public final class LibraryActivity extends Activity {
         dialog.show();
     }
 
-    /** Adds a magnet link or info hash, then shows it (and asks for a category). */
+    /** Adds a magnet link or info hash, then shows it (and asks for a category, if set to). */
     private void addLink(String link) {
         request(I18n.t("Adding torrent…"), () -> {
             SeedpipeApi client = api();
@@ -4049,12 +4050,22 @@ public final class LibraryActivity extends Activity {
         }
     }
 
+    /** Settings > Library > Ask for a category: whether adding a torrent asks for one. Off by default. */
+    boolean asksCategory() {
+        return getSharedPreferences(LIBRARY_PREFS, MODE_PRIVATE).getBoolean(ASK_CATEGORY, false);
+    }
+
+    void setAsksCategory(boolean on) {
+        getSharedPreferences(LIBRARY_PREFS, MODE_PRIVATE).edit().putBoolean(ASK_CATEGORY, on).apply();
+    }
+
     /**
-     * Show the new listing, then ask what an uncategorized torrent is: Home and the tabs are
-     * built around categories, so one left uncategorized only shows under "Uncategorized".
+     * Show the new listing, then ask what an uncategorized torrent is, if Settings > Library >
+     * Ask for a category is on. Otherwise it stays under "Uncategorized" until edited.
      */
     private void added(Added added) {
         showLibrary(added.list);
+        if (!asksCategory()) return;
         String hash = added.torrent.optString("info_hash");
         JSONObject torrent = byHash.get(hash);
         if (torrent != null && categoryIndex(torrent.optString("category")) == CATEGORY_KEYS.length - 1) {

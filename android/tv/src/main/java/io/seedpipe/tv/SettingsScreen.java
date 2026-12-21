@@ -101,12 +101,22 @@ final class SettingsScreen {
                 I18n.t("How much video to load before the player opens. Auto waits just long enough for your connection: a few seconds when it is fast, longer when it is slow. Off starts at once but may pause early."),
                 BufferChoice.label(app.prebufferSetting()), this::choosePrebuffer);
         page.addView(prebuffer, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
+        page.addView(LibraryActivity.bold(app.label(I18n.t("Library"), 32, LibraryActivity.TEXT)), LibraryActivity.margins(-1, -2, 0, app.dp(28), 0, app.dp(14)));
+        boolean asksCategory = app.asksCategory();
+        View category = actionRow(I18n.t("Ask for a category"),
+                I18n.t("Ask what a torrent is after you add it. Off adds it without a category."),
+                I18n.t(asksCategory ? "On" : "Off"), () -> {
+                    app.setAsksCategory(!asksCategory);
+                    render(LibraryActivity.ASK_CATEGORY);
+                });
+        page.addView(category, LibraryActivity.margins(-1, app.dp(76), 0, 0, 0, 0));
         page.addView(LibraryActivity.bold(app.label(I18n.t("Streaming engine"), 32, LibraryActivity.TEXT)), LibraryActivity.margins(-1, -2, 0, app.dp(28), 0, 0));
         TextView intro = app.label(I18n.t("These apply when the engine restarts. Playback stops for a few seconds while it does."), 17, LibraryActivity.SOFT);
         page.addView(intro, LibraryActivity.margins(-1, -2, 0, app.dp(6), 0, app.dp(14)));
 
         View first = player, last = null;
         View focus = "player".equals(focusKey) ? player : "prebuffer".equals(focusKey) ? prebuffer : null;
+        if (LibraryActivity.ASK_CATEGORY.equals(focusKey)) focus = category;
         for (String key : SETTING_KEYS) {
             View row = row(key);
             last = row;

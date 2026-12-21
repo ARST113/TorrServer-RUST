@@ -44,6 +44,8 @@ Opening the app starts the engine as an Android foreground service. If another a
 
 **Add** takes a magnet link or info hash, or opens a `.torrent` file through the system document picker where the TV has one. Other apps can hand Seedpipe a `magnet:` link or a `.torrent` file (Open with Seedpipe); it names the torrent and asks before adding it, since any app or web page can send one. Torrents can also be added from a phone through the web console (see [Phone and web console](#phone-and-web-console)).
 
+A torrent added on the TV goes in without a category, under **Uncategorized**; set one later with **Edit** on its detail screen. To be asked each time instead, turn on **Settings > Library > Ask for a category**.
+
 **Search** filters the library by title, original title, torrent name or info hash. Case, accents and separators are ignored and every word must match, so "the matrix" finds `The.Matrix.1999`. It has **Speak** when the TV has voice input, and a remote's search key opens it by voice where the TV passes that key to apps (many TVs keep the microphone button for the Assistant). Seedpipe does not show up in the TV's own or the Assistant's search.
 
 A torrent's detail screen has **Edit** for its category and display title; Back or **Cancel** in either editor returns to the Edit list. The poster and original title are set from the web console. Posters are kept on disk as small thumbnails (up to 8 MiB, least recently used first out, in the app's cache, which Android may clear), so they show without the network after a restart; a torrent changing state (Ready, Asleep, Slow) updates its card in place.
@@ -90,9 +92,11 @@ The management token (also of the form `XXXX-XXXX`) is the API credential. The *
 
 ## Settings
 
-**Settings** (the gear button on Home) has four sections.
+**Settings** (the gear button on Home) has five sections.
 
 **Playback.** **Video player** and **Buffer before play**, as described in [Playing](#playing). They apply at once.
+
+**Library.** **Ask for a category** (off by default) asks what a torrent is after you add it on the TV. It applies at once.
 
 **Streaming engine.** The same engine settings as the web console: **Memory cache for video**, **Grow the cache while downloading**, **Peers per torrent**, **BitTorrent port**, **Stall timeout**, **DHT peer discovery**, **Public trackers**, **UPnP port mapping** and **NAT-PMP and PCP port mapping**. The TV profile's default cache is 32 MiB. **Grow the cache while downloading** (on by default, the setting `cache_burst_mib`) lets it grow up to 128 MiB while a video downloads at full speed, so slower peers can help, and while a video plays with the peers sending faster than it plays, to keep about 20 s of it ahead; the app allows that only on a TV with at least 2 GiB of RAM that Android does not call low-RAM, only while more than 1 GiB is free above Android's low-memory threshold, and gives the memory back at once when Android asks for some, then waits a minute before growing again. When the BitTorrent port could not be bound, its row reads **Running on** the free port used instead, with the reason below it, or **Not listening** when no port could be bound ([outbound-only mode](guide.md#outbound-only-mode)). Changes apply with **Save and restart**, which restarts the engine in place and interrupts playback for a few seconds; it does nothing when no setting changed (a port that just failed to bind does not count), and asks first while a video plays on the TV or another device. **Reset to defaults** clears the edits back to the defaults, to be saved the same way.
 

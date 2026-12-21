@@ -41,6 +41,9 @@ date when cutting the release.
   button now choose where a torrent starts by one rule: the file after the
   last watched, else the first episode or the film. Files named as samples or
   extras, specials and separate sound tracks are passed over.
+- TV app: adding a torrent no longer asks for its category. Turn the question
+  back on with **Settings > Library > Ask for a category**; without it, a
+  torrent is added uncategorized and **Edit** sets the category later.
 - A peer target of 0 (`--peer-target 0`, or `"peers": 0` in the config file)
   is refused at launch: with no peers nothing downloads. `seedpipe config show`
   and `seedpipe doctor` now report every size, port, peer target, timeout and

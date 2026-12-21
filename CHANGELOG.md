@@ -68,6 +68,12 @@ date when cutting the release.
   stays off. `/api/v1/status` no longer reports LSD and port mapping as on
   behind a proxy or a bound interface or address, nor the DHT behind a proxy,
   where they are not used.
+- TV app: **Search** finds a torrent by its words, whatever stands between them:
+  "the matrix" finds `The.Matrix.1999`, by voice too. Accents no longer matter
+  and the original title counts, as in the web console and the API.
+- TV app: the library puts "Show 2" before "Show 10".
+- A Greek title in capitals is found when typed in lower case (`ΟΔΥΣΣΕΑΣ`,
+  "οδυσσεας") in the web console and the API too.
 - With **Keep running in the background** on, selecting an app on the Android TV
   home screen opens the app again, not its menu (Open, Move, Remove from
   favorites). The launcher took Seedpipe's accessibility service for a

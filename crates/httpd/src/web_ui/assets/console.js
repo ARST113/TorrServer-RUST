@@ -13,7 +13,7 @@
   // The letters NFD does not decompose fold as the server's api::fold maps
   // them, so a query matches the cards the API would find (a Rust test in
   // api.rs reads this table).
-  const LETTERS = {ß: "ss", æ: "ae", œ: "oe", þ: "th", ð: "d", ø: "o", đ: "d", ħ: "h", ı: "i", ĳ: "ij", ĸ: "k", ŀ: "l", ł: "l", ŉ: "n", ŋ: "n", ŧ: "t", ſ: "s"};
+  const LETTERS = {ß: "ss", æ: "ae", œ: "oe", þ: "th", ð: "d", ø: "o", đ: "d", ħ: "h", ı: "i", ĳ: "ij", ĸ: "k", ŀ: "l", ł: "l", ŉ: "n", ŋ: "n", ŧ: "t", ſ: "s", ς: "σ"};
   const KEPT = new RegExp(`[${Object.keys(LETTERS).join("")}]`, "gu");
   const fold = (text) =>
     (text || "")

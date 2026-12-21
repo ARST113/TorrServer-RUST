@@ -44,7 +44,7 @@ Opening the app starts the engine as an Android foreground service. If another a
 
 **Add** takes a magnet link or info hash, or opens a `.torrent` file through the system document picker where the TV has one. Other apps can hand Seedpipe a `magnet:` link or a `.torrent` file (Open with Seedpipe); it names the torrent and asks before adding it, since any app or web page can send one. Torrents can also be added from a phone through the web console (see [Phone and web console](#phone-and-web-console)).
 
-**Search** filters the library by title, torrent name or info hash. It has **Speak** when the TV has voice input, and a remote's search key opens it by voice where the TV passes that key to apps (many TVs keep the microphone button for the Assistant). Seedpipe does not show up in the TV's own or the Assistant's search.
+**Search** filters the library by title, original title, torrent name or info hash. Case, accents and separators are ignored and every word must match, so "the matrix" finds `The.Matrix.1999`. It has **Speak** when the TV has voice input, and a remote's search key opens it by voice where the TV passes that key to apps (many TVs keep the microphone button for the Assistant). Seedpipe does not show up in the TV's own or the Assistant's search.
 
 A torrent's detail screen has **Edit** for its category and display title; Back or **Cancel** in either editor returns to the Edit list. The poster and original title are set from the web console. Posters are kept on disk as small thumbnails (up to 8 MiB, least recently used first out, in the app's cache, which Android may clear), so they show without the network after a restart; a torrent changing state (Ready, Asleep, Slow) updates its card in place.
 

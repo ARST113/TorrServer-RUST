@@ -318,10 +318,11 @@ fn latin_base(c: char) -> Option<char> {
 }
 
 /// Text for searching: lower case, accents of Latin letters (and of `ё`)
-/// dropped (`é` is `e`, `ł` is `l`, `ß` is `ss`), and every run of other
+/// dropped (`é` is `e`, `ł` is `l`, `ß` is `ss`), `ς` as `σ`, and every run of other
 /// characters (dots, dashes, underscores, brackets, spaces) one space. The
 /// console folds the same way in the browser (`console.js`, with Unicode
-/// NFD and the few letters NFD keeps, which a test checks against this).
+/// NFD and the few letters NFD keeps, which a test checks against this), and
+/// so does the TV app (`Search.java`).
 pub(crate) fn fold(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut gap = false;
@@ -345,6 +346,7 @@ pub(crate) fn fold(text: &str) -> String {
             'Þ' | 'þ' => out.push_str("th"),
             'Ĳ' | 'ĳ' => out.push_str("ij"),
             'Ё' | 'ё' => out.push('е'),
+            'ς' => out.push('σ'),
             _ => match latin_base(c) {
                 Some(base) => out.push(base),
                 None => out.extend(c.to_lowercase()),
@@ -2016,8 +2018,9 @@ mod tests {
     #[test]
     fn console_search_letters_fold_as_the_server_does() {
         const CONSOLE: &str = include_str!("web_ui/assets/console.js");
-        // Latin letters with no NFD decomposition that fold to ASCII here.
-        const KEPT_BY_NFD: &str = "ßæœþðøđħıĳĸŀłŉŋŧſ";
+        // Latin letters with no NFD decomposition that fold to ASCII here, and
+        // the sigma that ends a word.
+        const KEPT_BY_NFD: &str = "ßæœþðøđħıĳĸŀłŉŋŧſς";
         let table = CONSOLE
             .split_once("const LETTERS = {")
             .and_then(|(_, rest)| rest.split_once('}'))
@@ -2059,6 +2062,10 @@ mod tests {
         );
         assert_eq!(fold("Straße Œuvre ŽIŽEK Łódź"), "strasse oeuvre zizek lodz");
         assert_eq!(fold("Ёлки ÉCOLE"), "елки ecole");
+        // Not an accent: `й` is a letter of its own.
+        assert_eq!(fold("Йога Їжак"), "йога їжак");
+        // The sigma that ends a word is the same letter.
+        assert_eq!(fold("ΟΔΥΣΣΕΑΣ"), fold("οδυσσεας"));
         // A decomposed é (e and a combining accent) folds like the composed one.
         assert_eq!(fold("Cafe\u{301}"), "cafe");
         // Ligatures fold to both letters; Romanian and Vietnamese letters to

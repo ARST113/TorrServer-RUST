@@ -1172,16 +1172,31 @@ public final class LibraryActivity extends Activity {
         if (continueShown()) refreshContinue();
     }
 
+    /** What a search looks in besides the title, as the console and the API do. */
+    private static String searchable(JSONObject torrent) {
+        var text = new StringBuilder();
+        for (String key : new String[]{"name", "original_title", "info_hash"}) {
+            String value = str(torrent, key);
+            if (value != null) text.append(value).append(' ');
+        }
+        return Search.fold(text.toString());
+    }
+
     private void renderHome(boolean force) {
         String key = TAB_KEYS[tab];
-        String query = filter.toLowerCase(Locale.ROOT);
+        String query = Search.fold(filter);
         var visible = new ArrayList<JSONObject>();
+        var names = new HashMap<JSONObject, String>();
         for (JSONObject torrent : byHash.values()) {
             if (!key.isEmpty() && !key.equals(torrent.optString("category"))) continue;
-            String searchable = title(torrent) + "\n" + torrent.optString("name") + "\n" + torrent.optString("info_hash");
-            if (searchable.toLowerCase(Locale.ROOT).contains(query)) visible.add(torrent);
+            String name = Search.fold(title(torrent));
+            if (!query.isEmpty() && !Search.matches(name + " " + searchable(torrent), query)) continue;
+            visible.add(torrent);
+            names.put(torrent, name);
         }
-        visible.sort(Comparator.comparing(LibraryActivity::title, String.CASE_INSENSITIVE_ORDER));
+        // By number ("Show 2" before "Show 10") and without accents, as the console's Name order.
+        visible.sort(Comparator.<JSONObject, String>comparing(names::get, Episodes::natural)
+                .thenComparing(torrent -> torrent.optString("info_hash")));
         var next = new StringBuilder().append(tab).append('\n').append(filter).append('\n').append(byHash.size())
                 .append(audioPlayable);
         for (JSONObject torrent : visible) {

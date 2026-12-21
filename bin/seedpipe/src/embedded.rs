@@ -4,7 +4,7 @@ use std::{path::Path, sync::Arc, time::Duration};
 
 use seedpipe_engine::{Engine, EngineConfig, EngineSettings, Locked, MetaStore};
 use seedpipe_httpd::{
-    Authenticator, NetworkAccess, TokenAuth, local_control, router_with, serve_router,
+    AccessRequests, Authenticator, NetworkAccess, TokenAuth, router_with, serve_router,
     with_host_metrics, with_profile,
 };
 use seedpipe_persist_redb::RedbStore;
@@ -51,6 +51,18 @@ impl Default for Surfaces {
 }
 
 impl Surfaces {
+    /// The access requests of a server with these surfaces: allowing one turns
+    /// `web_apps` and, for an app on another device, `lan_control` on at once.
+    /// Kept across in-place restarts, so what was allowed stays on until a
+    /// fresh start names the surfaces again.
+    pub(crate) fn access(self, token: &str) -> Arc<AccessRequests> {
+        Arc::new(AccessRequests::opening(
+            token,
+            self.web_apps,
+            self.lan_control,
+        ))
+    }
+
     /// Where the listener binds: every interface while something is offered to
     /// other devices (the console, LAN control or DLNA), else loopback only, so
     /// with all off nothing on the network can even connect (playback stays on
@@ -112,6 +124,7 @@ impl Server {
             &[port],
             saved,
             Surfaces::default(),
+            &Surfaces::default().access(token),
             "",
             restart,
         )
@@ -120,13 +133,17 @@ impl Server {
     /// As [`Server::start`], listening on the first of `ports` it can bind, so
     /// another app holding the usual port does not keep Seedpipe from starting.
     /// `device_name` is what TVs list the DLNA server as (with `surfaces.dlna`).
+    /// `access` holds the token's access requests and which surfaces they
+    /// have opened since ([`Surfaces::access`]).
     #[cfg_attr(not(feature = "dlna"), allow(unused_variables))]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn start_on(
         directory: &Path,
         token: &str,
         ports: &[u16],
         saved: bool,
         surfaces: Surfaces,
+        access: &Arc<AccessRequests>,
         device_name: &str,
         restart: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Result<Self, String> {
@@ -219,6 +236,7 @@ impl Server {
                 }
                 let auth: Arc<dyn Authenticator> =
                     Arc::new(TokenAuth::with_playback_secret(token, &secret));
+                let access_auth = auth.clone();
                 let network = NetworkAccess::new(store.clone());
                 let settings = Arc::new(
                     seedpipe_httpd::SettingsService::new(
@@ -267,6 +285,7 @@ impl Server {
                             engine_settings: Some(settings),
                             playback_hosts: None,
                             pairing: Some(pairing),
+                            access: Some(access.clone()),
                             local_name: None,
                             session_secret: None,
                             http_port: None,
@@ -290,19 +309,15 @@ impl Server {
                     crate::host::sampler(Some(directory.to_path_buf())),
                 );
                 network.start(router.clone()).await;
-                // The token is always set here, so LAN control is the token alone.
-                let router = if surfaces.lan_control {
-                    router
-                } else {
-                    local_control(router)
-                };
-                // Web apps send the token in a header, so CORS for every origin
-                // admits no page that lacks it.
-                let router = if surfaces.web_apps {
-                    seedpipe_httpd::with_cors(router, seedpipe_httpd::CorsOrigins::any())
-                } else {
-                    router
-                };
+                // Not on the HTTPS listener above: its origins are listed by hand.
+                let router =
+                    seedpipe_httpd::with_access_requests(router, access_auth, access.clone());
+                // Control from network and Web apps, as they are now: allowing an
+                // access request turns them on without a restart. The token is
+                // always set here, so LAN control is the token alone, and web apps
+                // send it in a header, so CORS for every origin admits no page
+                // that lacks it.
+                let router = seedpipe_httpd::with_opening_surfaces(router, access.clone());
                 // Last, after CORS: no web page may read the DLNA answers.
                 #[cfg(feature = "dlna")]
                 let dlna = if surfaces.dlna {
@@ -804,6 +819,7 @@ mod tests {
             &[0],
             true,
             surfaces,
+            &surfaces.access("test-token"),
             "seedpipe on Test TV",
             None,
         )
@@ -1493,6 +1509,75 @@ mod tests {
         }
     }
 
+    /// Lampa on this TV with Web apps off: it asks, one press allows it, and
+    /// the token it collects works at once; an in-place restart keeps that.
+    #[test]
+    fn allowing_an_app_turns_web_apps_on_without_a_restart() {
+        let directory = tempfile::tempdir().expect("temporary state directory");
+        let surfaces = Surfaces::default();
+        let access = surfaces.access("test-token");
+        let start = || {
+            Server::start_on(
+                directory.path(),
+                "test-token",
+                &[0],
+                true,
+                surfaces,
+                &access,
+                "",
+                None,
+            )
+            .expect("start")
+        };
+        let server = start();
+        let (local, port) = (std::net::IpAddr::from([127, 0, 0, 1]), server.port());
+        let probe = Probe::new();
+        let page = [("origin", "null"), ("content-type", "application/json")];
+        let (status, body, _) = probe.post(
+            local,
+            port,
+            "/api/v1/access/ask",
+            &page,
+            r#"{"name":"Lampa"}"#,
+        );
+        assert_eq!(status, 201, "{body}");
+        let asked: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+        let claim = serde_json::json!({ "secret": asked["secret"] }).to_string();
+        let waiting = access.waiting();
+        assert!(waiting[0].local && !waiting[0].opens_network);
+        assert!(!access.web_apps());
+        assert!(access.allow(&waiting[0].id));
+        let (_, body, _) = probe.post(local, port, "/api/v1/access/claim", &page, &claim);
+        assert!(body.contains("test-token"), "{body}");
+        let cors = |port: u16| {
+            probe.0.block_on(async {
+                let response = probe
+                    .1
+                    .get(format!("http://127.0.0.1:{port}/api/v1/torrents"))
+                    .header("origin", "null")
+                    .bearer_auth("test-token")
+                    .send()
+                    .await
+                    .expect("response");
+                (
+                    response.status().as_u16(),
+                    response
+                        .headers()
+                        .contains_key("access-control-allow-origin"),
+                )
+            })
+        };
+        assert_eq!(cors(port), (200, true));
+        assert!(
+            !access.lan_control(),
+            "an app on this TV needs no network control"
+        );
+        server.stop();
+        let server = start();
+        assert_eq!(cors(server.port()), (200, true));
+        server.stop();
+    }
+
     /// The Phone panel's QR code carries a one-time pairing code instead of
     /// the token: the app issues it over loopback with the token, and a
     /// browser signs in with it once.
@@ -1538,6 +1623,7 @@ mod tests {
             &[busy, 0],
             true,
             Surfaces::default(),
+            &Surfaces::default().access("test-token"),
             "",
             None,
         )

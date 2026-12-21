@@ -534,6 +534,21 @@ enum Cmd {
         #[command(flatten)]
         remote: daemon::RemoteArgs,
     },
+    /// List the apps asking for access, such as Lampa, or allow one.
+    ///
+    /// An app asks instead of having you type the token, and shows a two-digit
+    /// number. Allow it by that number and it gets the token. A request waits
+    /// five minutes. The web console shows the same requests.
+    Access {
+        /// The number the app shows; without it, the requests are listed.
+        #[arg(value_name = "NUMBER", value_parser = clap::value_parser!(u8).range(10..=99))]
+        number: Option<u8>,
+        /// Refuse the app instead.
+        #[arg(long, requires = "number")]
+        deny: bool,
+        #[command(flatten)]
+        remote: daemon::RemoteArgs,
+    },
     /// Run serve in the background: a systemd user unit or a launchd agent.
     ///
     /// The service starts at login and restarts after a crash, not after
@@ -1048,6 +1063,16 @@ async fn run(cmd: Cmd) -> Result<(), daemon::Failure> {
             console_url,
             remote,
         } => remote.connect()?.pair(console_url).await,
+        Cmd::Access {
+            number,
+            deny,
+            remote,
+        } => {
+            remote
+                .connect()?
+                .access(number.map(|number| (number, !deny)))
+                .await
+        }
         Cmd::Play {
             torrent,
             file,

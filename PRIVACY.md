@@ -80,7 +80,7 @@ The desktop daemon (`seedpipe serve`) listens on `127.0.0.1` only by default: no
 
 With `serve --dlna`, or **DLNA for smart TVs** in the TV app, the library is shared on the local network the way DLNA servers share it: without a password, every device there (TVs, phones, computers, a guest's laptop) can list the torrents' titles and file names and play them, and see **Continue watching**: which files you are in the middle of, most recent first. That is part of your viewing history. It is off unless you turn it on, and it answers only devices on the local network (not loopback nor the machine's own advertised address, so not through a reverse proxy or tunnel on the same machine). Its SSDP announcements carry the name `seedpipe on <hostname>` (`seedpipe on <device name or model>` in the TV app), the address and HTTP port, a fixed device ID (UUID), and the operating system family and seedpipe version (for example `linux/1.0 UPnP/1.0 seedpipe/0.1.0`; `android/…` in the TV app, `macos/…` on a Mac), to every device on the network.
 
-In the TV app, **Web console** is on by default, so the app listens on the local network for phones and browsers. Every request needs the management token or a one-time pairing code, which is valid for five minutes and burned after five wrong guesses. **Control from network**, **Web apps** and HTTPS under **Network access** are off by default; a certificate's private key you import there stays in the app's private storage. Turn **Web console** off (and HTTPS, if you turned it on) under **Settings > Phone and service** to keep the app on the TV itself.
+In the TV app, **Web console** is on by default, so the app listens on the local network for phones and browsers. Every request needs the management token or a one-time pairing code, which is valid for five minutes and burned after five wrong guesses. The one exception is an app asking for access, such as Lampa: it gets nothing until you allow it, and its name and address are kept in memory for at most five minutes, to show you who asks. **Control from network**, **Web apps** and HTTPS under **Network access** are off by default; a certificate's private key you import there stays in the app's private storage. Turn **Web console** off (and HTTPS, if you turned it on) under **Settings > Phone and service** to keep the app on the TV itself.
 
 The web console sets two cookies, both strictly functional: `seedpipe_ui` keeps you signed in and `seedpipe_lang` remembers your language. There are no tracking cookies.
 
@@ -117,7 +117,7 @@ When you choose an external player, the app hands it a link to the video on the 
 
 ## Lampa plugin
 
-The plugin talks only to the seedpipe address you enter in Lampa. It sends seedpipe the torrents you choose with their title and poster, and your playback position. Lampa itself, its indexers and image hosts work under their own policies.
+The plugin talks only to the seedpipe address you enter in Lampa. Once you allow it in Seedpipe, it keeps the management token in Lampa's storage. It sends seedpipe the torrents you choose with their title and poster, and your playback position. Lampa itself, its indexers and image hosts work under their own policies.
 
 ## Deleting your data
 

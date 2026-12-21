@@ -1,0 +1,8 @@
+<resources>
+    <!-- ConnectActivity: only its dialog shows, over the app that opened it, in the app's look. -->
+    <style name="Connect" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

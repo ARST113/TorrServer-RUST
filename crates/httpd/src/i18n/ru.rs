@@ -195,6 +195,30 @@ pub(super) const API: &[(&str, &str)] = &[
         "для управления используйте локальное подключение или HTTPS с аутентификацией",
     ),
     (
+        "access was denied; wait before asking again",
+        "в доступе отказано; подождите, прежде чем просить снова",
+    ),
+    (
+        "too many apps are asking for access; answer them or wait a few minutes",
+        "слишком много приложений просят доступ; ответьте им или подождите несколько минут",
+    ),
+    (
+        "the server could not make an access request",
+        "сервер не смог создать запрос доступа",
+    ),
+    (
+        "this access request has expired or was already answered; ask again",
+        "этот запрос доступа истёк или на него уже ответили; запросите снова",
+    ),
+    (
+        "this request has expired or was already answered",
+        "этот запрос истёк или на него уже ответили",
+    ),
+    (
+        "send a small JSON object as the API reference describes",
+        "отправьте небольшой JSON-объект, как описано в справочнике API",
+    ),
+    (
         "the pairing code is wrong, used or expired; issue a new one",
         "код сопряжения неверен, уже использован или истёк; создайте новый",
     ),
@@ -403,6 +427,28 @@ pub(super) const UI: &[(&str, &str)] = &[
     ("Sign out", "Выйти"),
     ("Русский", "English"),
     ("Switch to Russian", "Переключить на английский"),
+    // Access requests.
+    ("asks for access.", "просит доступ."),
+    (
+        "Allow it only if you asked for it and it shows the number",
+        "Разрешайте, только если вы сами это начали и приложение показывает число",
+    ),
+    (
+        "It can then manage torrents and settings.",
+        "Приложение сможет управлять торрентами и настройками.",
+    ),
+    (
+        "This also turns on Control from network: any device on this network that has the token can then manage seedpipe. The token travels unencrypted, so allow it only on a network you trust.",
+        "Заодно включится управление из сети: любое устройство в этой сети, у которого есть токен, сможет управлять seedpipe. Токен передаётся без шифрования, поэтому разрешайте только в сети, которой доверяете.",
+    ),
+    ("Don't allow", "Не разрешать"),
+    ("Allow", "Разрешить"),
+    ("Access allowed.", "Доступ разрешён."),
+    ("Access denied.", "В доступе отказано."),
+    (
+        "This request has expired or was already answered.",
+        "Этот запрос истёк или на него уже ответили.",
+    ),
     // Sign-in.
     ("Sign in to seedpipe", "Вход в seedpipe"),
     ("Management token", "Токен управления"),

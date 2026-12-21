@@ -976,6 +976,11 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
         }
         _ => return Err("HTTPS requires a listen address, certificate and key".to_owned()),
     };
+    // Apps that ask for the token, allowed in the console or with `seedpipe
+    // access`; what other devices and origins may do stays as launched.
+    let access = pairing_token
+        .as_ref()
+        .map(|token| Arc::new(seedpipe_httpd::AccessRequests::new(token.as_str())));
     // Pairing codes outlive engine restarts, like the token they stand for.
     let pairing = pairing_token.map(|token| {
         let pairing = seedpipe_httpd::Pairing::new(token);
@@ -1173,6 +1178,12 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
             }
             None => router,
         };
+        let router = match &access {
+            Some(access) => {
+                seedpipe_httpd::with_access_requests(router, auth.clone(), access.clone())
+            }
+            None => router,
+        };
         // Desktop HLS, for the API and the console alike; a missing worker or
         // GStreamer plugin stops the start, as before.
         #[cfg(all(feature = "web-ui", not(target_os = "android")))]
@@ -1211,6 +1222,7 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
                     engine_settings: Some(settings),
                     playback_hosts: Some(playback_hosts.clone()),
                     pairing: pairing.clone(),
+                    access: access.clone(),
                     local_name: local_name.clone(),
                     session_secret,
                     // Links copied on the HTTPS console point here when
@@ -2428,6 +2440,84 @@ impl Remote {
             "{}",
             crate::pair::show(page.as_str(), &issued.code, issued.expires_in_secs, false)
         );
+        Ok(())
+    }
+
+    /// `seedpipe access`: the apps asking for access, or with `answer` the
+    /// number an app shows and whether to allow it.
+    pub(crate) async fn access(&self, answer: Option<(u8, bool)>) -> Result<(), Failure> {
+        const REQUESTS: &str = "/api/v1/access/requests";
+        const OPENS_NETWORK: &str = "allowing an app on another device also turns on Control from network: any device on that network that has the token can then manage seedpipe. The token travels unencrypted, so allow it only on a network you trust";
+        #[derive(serde::Deserialize)]
+        struct Waiting {
+            id: String,
+            name: String,
+            code: String,
+            origin: Option<String>,
+            address: Option<String>,
+            opens_network: bool,
+        }
+        let response = self
+            .request(reqwest::Method::GET, REQUESTS)?
+            .send()
+            .await
+            .map_err(|e| self.transport_failure(&e))?;
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .map_err(|e| self.transport_failure(&e))?;
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Err("this address takes no access requests: start serve with a token, update an older daemon, and on the TV use its plain HTTP address".into());
+        }
+        if !status.is_success() {
+            return Err(Failure::response(status, &body));
+        }
+        let waiting: Vec<Waiting> = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+        let describe = |app: &Waiting| {
+            let from = [app.address.as_deref(), app.origin.as_deref()];
+            let from: Vec<&str> = from.into_iter().flatten().collect();
+            format!("{}  {}  {}", app.code, app.name, from.join("  "))
+        };
+        let Some((code, allow)) = answer else {
+            for app in &waiting {
+                println!("{}", describe(app));
+            }
+            if waiting.iter().any(|app| app.opens_network) {
+                eprintln!("seedpipe: {OPENS_NETWORK}");
+            }
+            if waiting.is_empty() {
+                eprintln!("seedpipe: no app is asking for access");
+            } else {
+                eprintln!(
+                    "seedpipe: allow one with `seedpipe access NUMBER` if the app shows the same number"
+                );
+            }
+            return Ok(());
+        };
+        let Some(app) = waiting.iter().find(|app| app.code == code.to_string()) else {
+            return Err(format!(
+                "no app is asking for access with the number {code}; `seedpipe access` lists them"
+            )
+            .into());
+        };
+        let request = if allow {
+            self.request(
+                reqwest::Method::POST,
+                &format!("{REQUESTS}/{}/allow", app.id),
+            )?
+        } else {
+            self.request(reqwest::Method::DELETE, &format!("{REQUESTS}/{}", app.id))?
+        };
+        self.send(request).await?;
+        println!(
+            "{}: {}",
+            if allow { "allowed" } else { "denied" },
+            describe(app)
+        );
+        if allow && app.opens_network {
+            eprintln!("seedpipe: Control from network is on now");
+        }
         Ok(())
     }
 

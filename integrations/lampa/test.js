@@ -58,7 +58,11 @@ function element(html) {
         find: function () { return element(); },
         first: function () { return el; },
         before: function () { return el; },
-        text: function () { return ''; }
+        text: function (value) {
+            if (value === undefined) return '';
+            text.push(value);
+            return el;
+        }
     };
     return el;
 }
@@ -676,6 +680,217 @@ console.log('ok - every Template.get value and Noty.show message (' + sites + ' 
     sandbox.setTimeout = timer;
     Lampa.Platform.is = platform;
     Lampa.Modal.open = modal;
+}());
+
+// No token: ask Seedpipe for access, show its number, collect the token, then go on.
+(function () {
+    var timer = sandbox.setTimeout, ajax = $.ajax, platform = Lampa.Platform.is, modal = Lampa.Modal.open;
+    var add = routes['POST /api/v1/torrents'], url = store.seedpipe_url;
+    var ask = 'POST /api/v1/access/ask', claim = 'POST /api/v1/access/claim';
+    var asked = { json: { secret: 's3cret', code: '42', expires_in_secs: 300 } };
+    var pending, back, sent;
+    // Only the wait before the next look at the answer.
+    sandbox.setTimeout = function (fn, ms) { if (ms === 2000) pending.push(fn); };
+    Lampa.Modal.open = function (params) { back = params.onBack; modal(params); };
+    $.ajax = function (options) {
+        sent.push(options.type + ' ' + options.url.replace(store.seedpipe_url, '') +
+            (options.headers && options.headers.Authorization ? ' +token' : ''));
+        ajax(options);
+    };
+    function reset(saved) {
+        pending = [];
+        sent = [];
+        store.seedpipe_token = saved;
+        routes[ask] = asked;
+        routes[claim] = { json: { status: 'pending' } };
+        routes['POST /api/v1/torrents'] = { json: { info_hash: 'aa' } };
+    }
+    function begin(saved) {
+        reset(saved);
+        Lampa.Torrent.start({ InfoHash: 'aa' }, { title: 'Film' });
+    }
+    check('no token: ask, show the number, and play on once allowed', function () {
+        begin('');
+        assert.deepStrictEqual(sent, [ask]);
+        assert.ok(text.indexOf('42') >= 0, text.join());
+        pending.shift()();
+        assert.strictEqual(pending.length, 1, 'still waiting');
+        routes[claim] = { json: { status: 'allowed', token: 'given' } };
+        pending.shift()();
+        assert.strictEqual(store.seedpipe_token, 'given');
+        assert.deepStrictEqual(sent.slice(-2), ['POST /api/v1/torrents +token', 'GET /api/v1/torrents/aa/files +token']);
+        assert.ok(markup.join('').includes('torrent-file'));
+    });
+    check('a refusal or an expired request is told, and nothing is saved', function () {
+        [[{ json: { status: 'denied' } }, 'not allowed'], [{ status: 404, problem: {} }, 'in time']].forEach(function (end) {
+            begin('');
+            routes[claim] = end[0];
+            pending.shift()();
+            assert.strictEqual(store.seedpipe_token, '');
+            assert.ok(markup[markup.length - 1].includes(end[1]), markup[markup.length - 1]);
+            assert.strictEqual(pending.length, 0);
+        });
+    });
+    check('Back stops waiting', function () {
+        markup.push('');
+        begin('');
+        back();
+        pending.shift()();
+        assert.deepStrictEqual(sent, [ask]);
+    });
+    check('a refused token asks once, then the error shows', function () {
+        begin('old');
+        routes['POST /api/v1/torrents'] = { status: 401, problem: {} };
+        sent = [];
+        Lampa.Torrent.start({ InfoHash: 'aa' }, { title: 'Film' });
+        assert.deepStrictEqual(sent, ['POST /api/v1/torrents +token', ask + ' +token']);
+        routes[claim] = { json: { status: 'allowed', token: 'new' } };
+        pending.pop()();
+        assert.strictEqual(store.seedpipe_token, 'new');
+        assert.strictEqual(sent.filter(function (call) { return call.indexOf(ask) === 0; }).length, 1);
+        assert.ok(markup[markup.length - 1].includes('refused the token'));
+    });
+    check('Settings > Connect asks too, then says it is connected', function () {
+        reset('');
+        testButton();
+        routes[claim] = { json: { status: 'allowed', token: 'given' } };
+        pending.shift()();
+        assert.deepStrictEqual(sent.slice(-1), ['GET /api/v1/torrents?limit=1 +token']);
+        assert.ok(markup[markup.length - 1].includes('Connected'));
+    });
+    check('on the same Android TV the question opens over Lampa, after asking', function () {
+        store.seedpipe_url = 'http://127.0.0.1:7373';
+        routes['HEAD /seedpipe.js'] = { json: null };
+        var opened = [];
+        Lampa.Platform.is = function (name) { return name === 'android'; };
+        sandbox.AndroidJS = { openBrowser: function (link) { opened.push([link, sent[sent.length - 1]]); } };
+        begin('');
+        assert.ok(sent[0].indexOf('HEAD ') === 0);
+        assert.deepStrictEqual(opened, [['seedpipe://connect', ask]]);
+        markup.push('');
+        delete sandbox.AndroidJS;
+        Lampa.Platform.is = platform;
+        store.seedpipe_url = url;
+    });
+    check('cold start without a token: the link that needs no Web apps', function () {
+        reset('');
+        store.seedpipe_url = 'http://127.0.0.1:7373';
+        var opened = [], down = true;
+        var plain = $.ajax;
+        $.ajax = function (options) {
+            if (options.type === 'HEAD' && down) return options.error({ status: 0, statusText: 'error' });
+            plain(options);
+        };
+        var wait = sandbox.setTimeout, probes = [];
+        sandbox.setTimeout = function (fn, ms) { if (ms === 500) probes.push(fn); else wait(fn, ms); };
+        Lampa.Platform.is = function (name) { return name === 'android'; };
+        sandbox.AndroidJS = { openBrowser: function (link) { opened.push(link); } };
+        Lampa.Torrent.start({ InfoHash: 'aa' }, { title: 'Film' });
+        assert.deepStrictEqual(opened, ['seedpipe://connect']);
+        assert.deepStrictEqual(sent, [], 'nothing asked of a stopped engine');
+        down = false;
+        probes.shift()();
+        assert.deepStrictEqual(sent.slice(-1), [ask]);
+        assert.deepStrictEqual(opened, ['seedpipe://connect', 'seedpipe://connect'], 'now with a request to show');
+        markup.push('');
+        delete sandbox.AndroidJS;
+        Lampa.Platform.is = platform;
+        store.seedpipe_url = url;
+        sandbox.setTimeout = wait;
+        $.ajax = plain;
+    });
+    check('a server that takes no requests is used without a token', function () {
+        reset('');
+        routes[ask] = { status: 404, problem: {} };
+        Lampa.Torrent.start({ InfoHash: 'aa' }, { title: 'Film' });
+        Lampa.Torrent.start({ InfoHash: 'aa' }, { title: 'Film' });
+        assert.strictEqual(sent.filter(function (call) { return call === ask; }).length, 1);
+        assert.ok(markup.join('').includes('torrent-file'));
+    });
+    check('a server that takes no requests but wants a token: type it, not Connect', function () {
+        reset('');
+        routes[ask] = { status: 404, problem: {} };
+        routes['POST /api/v1/torrents'] = { status: 401, problem: {} };
+        markup.length = 0;
+        Lampa.Torrent.start({ InfoHash: 'aa' }, { title: 'Film' });
+        assert.ok(markup.join('').includes('takes no access requests'), markup.join(''));
+    });
+    store.seedpipe_token = 'token';
+    routes['POST /api/v1/torrents'] = add;
+    $.ajax = ajax;
+    sandbox.setTimeout = timer;
+    Lampa.Modal.open = modal;
+}());
+
+// The Torrents page without a token. Lampa starts a page right after creating it, and that
+// closes whatever modal is open: the question must come after it.
+(function () {
+    var ajax = $.ajax, modal = Lampa.Modal.open, close = Lampa.Modal.close, active = Lampa.Activity.active;
+    var ask = 'POST /api/v1/access/ask', list = 'GET /api/v1/torrents?sort=added&order=desc&limit=500';
+    var url = store.seedpipe_url, open = null, later = [], result = null, handlers = null;
+    var pages = {};
+    var saved = { Maker: Lampa.Maker, add: Lampa.Component.add };
+    Lampa.Modal.open = function (params) { open = params; modal(params); };
+    Lampa.Modal.close = function () { open = null; };
+    Lampa.Component.add = function (name, page) { pages[name] = page; };
+    Lampa.Maker = {
+        make: function () { return { use: function (h) { if (h.onCreate) handlers = h; } }; },
+        module: function () { return { only: function () {} }; }
+    };
+    routes['GET /api/v1/resume'] = { json: [] };
+    var fresh = {};
+    for (var key in sandbox) fresh[key] = sandbox[key];
+    fresh.window = fresh;
+    fresh.seedpipe_plugin_ready = false;
+    fresh.setTimeout = function (fn, ms) { later.push([fn, ms]); };
+    vm.runInNewContext(SOURCE, fresh, { filename: 'seedpipe.js' });
+    function visit(where) {
+        later = [];
+        result = null;
+        open = null;
+        var object = { activity: {} };
+        Lampa.Activity.active = function () { return where === 'left' ? { activity: {} } : object; };
+        pages.seedpipe(object);
+        handlers.onCreate.call({
+            build: function (data) { result = data.results.length; },
+            empty: function () { result = 0; }
+        });
+        if (open) open.onBack();
+        later.splice(0).forEach(function (timer) { if (!timer[1]) timer[0](); });
+    }
+    check('the Torrents page asks once Lampa has started it, then lists', function () {
+        store.seedpipe_url = 'http://tv:7373';
+        store.seedpipe_token = '';
+        routes[list] = { json: [{ info_hash: 'aa', title: 'Film' }] };
+        routes[ask] = { json: { secret: 's', code: '77', expires_in_secs: 300 } };
+        visit();
+        assert.ok(open, 'the question stays open');
+        assert.ok(text.indexOf('77') >= 0);
+        routes['POST /api/v1/access/claim'] = { json: { status: 'allowed', token: 'given' } };
+        later.shift()[0]();
+        assert.strictEqual(open, null);
+        assert.strictEqual(result, 1);
+    });
+    check('a page the user left asks nothing; a server without a token just lists', function () {
+        store.seedpipe_token = '';
+        visit('left');
+        assert.strictEqual(open, null);
+        routes[ask] = { status: 404, problem: {} };
+        visit();
+        assert.strictEqual(result, 1);
+        visit();
+        assert.strictEqual(result, 1);
+        markup.push('');
+    });
+    store.seedpipe_token = 'token';
+    store.seedpipe_url = url;
+    $.ajax = ajax;
+    Lampa.Modal.open = modal;
+    Lampa.Modal.close = close;
+    Lampa.Activity.active = active;
+    Lampa.Maker = saved.Maker;
+    if (!saved.Maker) delete Lampa.Maker;
+    Lampa.Component.add = saved.add;
 }());
 
 // Posters: no account email sent, and a page whose cards Lampa loads itself.

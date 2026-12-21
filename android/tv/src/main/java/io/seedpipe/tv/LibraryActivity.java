@@ -992,6 +992,50 @@ public final class LibraryActivity extends Activity {
         }
     }
 
+    /** The question about an app that asks for access, while it shows. */
+    private AlertDialog accessPrompt;
+    /** The waiting requests asked about: closed with Back, they are not asked again. */
+    private final java.util.Set<String> accessAsked = new java.util.HashSet<>();
+    private boolean accessLooking;
+
+    /** Asks about an app that wants to use Seedpipe, such as Lampa on another device. */
+    private void lookForAccessRequests() {
+        SeedpipeApi client = SeedpipeService.api;
+        if (client == null || accessLooking || accessPrompt != null || buffering != null) return;
+        accessLooking = true;
+        try {
+            poller.execute(() -> {
+                JSONArray waiting = null;
+                try {
+                    waiting = client.accessRequests();
+                } catch (Exception error) {
+                    Log.d(TAG, "Access request poll failed", error);
+                }
+                JSONArray requests = waiting;
+                main.post(() -> {
+                    accessLooking = false;
+                    if (requests == null || stopped || isDestroyed() || accessPrompt != null || buffering != null) return;
+                    java.util.Set<String> ids = new java.util.HashSet<>();
+                    JSONObject next = null;
+                    // The newest one not asked about yet.
+                    for (int i = 0; i < requests.length(); i++) {
+                        JSONObject request = requests.optJSONObject(i);
+                        if (request == null) continue;
+                        String id = request.optString("id");
+                        ids.add(id);
+                        if (!accessAsked.contains(id)) next = request;
+                    }
+                    accessAsked.retainAll(ids);
+                    if (next == null) return;
+                    accessAsked.add(next.optString("id"));
+                    accessPrompt = AccessPrompt.show(this, client, next, () -> accessPrompt = null);
+                });
+            });
+        } catch (RejectedExecutionException closing) {
+            accessLooking = false;
+        }
+    }
+
     /**
      * Every {@link #LIBRARY_POLL_MS} while started: one short {@code GET /api/v1/torrents} on the
      * worker, skipped while a request, a previous listing or buffering is in flight; and the offer
@@ -1002,6 +1046,10 @@ public final class LibraryActivity extends Activity {
         if (stopped || isDestroyed()) return;
         main.postDelayed(autoRefresh, LIBRARY_POLL_MS);
         updates.maybeOffer();
+        lookForAccessRequests();
+        // Allowing an app, here or in the web console, may have turned on what Settings shows.
+        SeedpipeService.keepOpened(this);
+        if (!busy && settingsScreen != null && settings.getVisibility() == View.VISIBLE) settingsScreen.resumed();
         if (busy || listing || buffering != null) return;
         SeedpipeApi client = SeedpipeService.api;
         if (client == null) {
@@ -3689,6 +3737,8 @@ public final class LibraryActivity extends Activity {
     }
 
     void showWebConsole() {
+        // What an app allowed elsewhere turned on, before the addresses are read.
+        SeedpipeService.keepOpened(this);
         SeedpipeApi client = SeedpipeService.api;
         if (client == null) {
             showError(I18n.t("Seedpipe is stopped. Select Retry first."));
@@ -3748,26 +3798,28 @@ public final class LibraryActivity extends Activity {
         screen.show();
     }
 
+    /** The Lampa plugin's path; Lampa then asks for access ({@link AccessPrompt}). */
+    private static final String PLUGIN = "/seedpipe.js";
+
     /**
-     * With Control from network on: the API address and token other devices use. With only Web
-     * apps on: the address and token for web apps (Lampa) on this TV.
+     * Where Lampa finds its plugin, on this TV and (while the engine listens on the network) from
+     * another device; the API address for other devices with Control from network on, and the token
+     * for other apps with that or Web apps on.
      */
     private static void showLanApi(QrPanel screen, SeedpipeApi client) {
-        if (!client.lanControl()) {
-            if (client.webApps()) {
-                screen.value(I18n.t("Address for web apps on this TV (Web apps is on)"), client.localOrigin(), 1);
-                screen.value(I18n.t("Management token"), client.managementToken(), 1);
-            }
-            return;
-        }
         String lan = client.lanOrigin();
-        if (lan == null) {
-            screen.note(I18n.t("This TV is not connected to a network, so other devices cannot reach it."));
-            return;
+        screen.value(I18n.t("Lampa plugin on this TV"), client.localOrigin() + PLUGIN, 1);
+        if (client.lanControl()) {
+            if (lan == null) {
+                screen.note(I18n.t("This TV is not connected to a network, so other devices cannot reach it."));
+                return;
+            }
+            screen.value(I18n.t("Lampa plugin on another device"), lan + PLUGIN, 1);
+            screen.value(I18n.t("API for other devices (Control from network is on)"), lan + "/api/v1", 1);
+        } else if (lan != null && client.webConsole()) {
+            screen.value(I18n.t("Lampa plugin on another device"), lan + PLUGIN, 1);
         }
-        screen.value(I18n.t("API for other devices (Control from network is on)"), lan + "/api/v1", 1);
-        if (client.webApps()) screen.value(I18n.t("Address for web apps on this TV"), client.localOrigin(), 1);
-        screen.value(I18n.t("Management token"), client.managementToken(), 1);
+        if (client.lanControl() || client.webApps()) screen.value(I18n.t("Management token"), client.managementToken(), 1);
     }
 
     private void showMagnet(String name, String magnet) {

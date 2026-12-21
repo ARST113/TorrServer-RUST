@@ -15,12 +15,16 @@ use jni::{
     objects::{JClass, JString},
 };
 
+use seedpipe_httpd::AccessRequests;
+
 use crate::embedded::{Server, Surfaces, store_in_use};
 
 /// The console's usual port, then fallbacks for when another app holds it.
 const TV_HTTP_PORTS: std::ops::RangeInclusive<u16> = 7373..=7380;
 
 static SERVER: Mutex<Option<Server>> = Mutex::new(None);
+/// The access requests of the last fresh start, for `openedNative`.
+static ACCESS: Mutex<Option<Arc<AccessRequests>>> = Mutex::new(None);
 /// Restarts the running server; set by the first successful start.
 static RESTART: Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = Mutex::new(None);
 /// Bumped by every stop, so a restart still retrying gives up once the service stops.
@@ -93,6 +97,7 @@ fn start_server(
     token: &str,
     saved: bool,
     surfaces: Surfaces,
+    access: &Arc<AccessRequests>,
     name: &str,
     ports: &[u16],
 ) -> Result<Server, String> {
@@ -100,6 +105,7 @@ fn start_server(
         directory.to_owned(),
         token.to_owned(),
         surfaces,
+        access.clone(),
         name.to_owned(),
     );
     *RESTART.lock().unwrap_or_else(|error| error.into_inner()) = Some(restart.clone());
@@ -109,6 +115,7 @@ fn start_server(
         ports,
         saved,
         surfaces,
+        access,
         name,
         Some(restart),
     )?;
@@ -124,10 +131,11 @@ fn start_with_fallback(
     directory: &Path,
     token: &str,
     surfaces: Surfaces,
+    access: &Arc<AccessRequests>,
     name: &str,
     ports: &[u16],
 ) -> Result<Server, String> {
-    match start_server(directory, token, true, surfaces, name, ports) {
+    match start_server(directory, token, true, surfaces, access, name, ports) {
         Ok(server) => {
             set_state(State::Idle);
             Ok(server)
@@ -135,7 +143,7 @@ fn start_with_fallback(
         Err(error) if store_in_use(&error) => Err(error),
         Err(error) => {
             tracing::warn!(%error, "engine start: retrying without saved settings");
-            let server = start_server(directory, token, false, surfaces, name, ports)?;
+            let server = start_server(directory, token, false, surfaces, access, name, ports)?;
             set_state(State::Defaults(error));
             Ok(server)
         }
@@ -155,10 +163,12 @@ fn restart_hook(
     directory: PathBuf,
     token: String,
     surfaces: Surfaces,
+    access: Arc<AccessRequests>,
     name: String,
 ) -> Arc<dyn Fn() + Send + Sync> {
     Arc::new(move || {
         let (directory, token, name) = (directory.clone(), token.clone(), name.clone());
+        let access = access.clone();
         set_state(State::Restarting);
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(500));
@@ -184,7 +194,7 @@ fn restart_hook(
                 }
                 // A store still held says nothing about the saved settings.
                 let saved = saved_failures < SAVED_ATTEMPTS;
-                match start_server(&directory, &token, saved, surfaces, &name, &[port]) {
+                match start_server(&directory, &token, saved, surfaces, &access, &name, &[port]) {
                     Ok(started) => {
                         *current = Some(started);
                         set_state(if saved {
@@ -250,6 +260,7 @@ extern "system" fn Java_io_seedpipe_tv_SeedpipeService_startNative<'local>(
                 web_apps,
                 dlna,
             };
+            let access = surfaces.access(&token);
             let ports = start_ports(preferred_port);
             BURST_ALLOWANCE.store(0, Ordering::SeqCst);
             let result = match current.as_ref() {
@@ -259,8 +270,14 @@ extern "system" fn Java_io_seedpipe_tv_SeedpipeService_startNative<'local>(
                     // from network) stop the old server just before this start.
                     let deadline = std::time::Instant::now() + STORE_WAIT;
                     loop {
-                        match start_with_fallback(Path::new(&path), &token, surfaces, &name, &ports)
-                        {
+                        match start_with_fallback(
+                            Path::new(&path),
+                            &token,
+                            surfaces,
+                            &access,
+                            &name,
+                            &ports,
+                        ) {
                             Err(error)
                                 if store_in_use(&error) && std::time::Instant::now() < deadline =>
                             {
@@ -274,6 +291,7 @@ extern "system" fn Java_io_seedpipe_tv_SeedpipeService_startNative<'local>(
                 .map(|server| {
                     let port = server.port();
                     *current = Some(server);
+                    *ACCESS.lock().unwrap_or_else(|error| error.into_inner()) = Some(access);
                     port.to_string()
                 }),
             };
@@ -308,6 +326,26 @@ extern "system" fn Java_io_seedpipe_tv_SeedpipeService_stopNative<'local>(
             Ok(())
         })
         .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// The surfaces on now, some since the start by an allowed access request: 1 for
+/// Web apps, 2 for Control from network, added up; 0 before the first start. The
+/// service saves them, so a fresh start keeps them.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_seedpipe_tv_SeedpipeService_openedNative<'local>(
+    mut unowned: EnvUnowned<'local>,
+    _class: JClass<'local>,
+) -> jni::sys::jint {
+    unowned
+        .with_env(|_| -> jni::errors::Result<jni::sys::jint> {
+            let access = ACCESS.lock().unwrap_or_else(|error| error.into_inner());
+            Ok(access.as_ref().map_or(0, |access| {
+                jni::sys::jint::from(access.web_apps())
+                    + 2 * jni::sys::jint::from(access.lan_control())
+            }))
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /// Encode `text` as a QR code: the side length, a colon, then one `1` (dark) or

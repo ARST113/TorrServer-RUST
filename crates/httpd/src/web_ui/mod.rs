@@ -82,6 +82,8 @@ struct Ui {
     adding: Arc<views::Adding>,
     /// One-time pairing codes that sign a browser in (`/ui/pair`).
     pairing: Option<Arc<crate::Pairing>>,
+    /// See [`WebUiOptions::access`].
+    access: Option<Arc<crate::AccessRequests>>,
     /// See [`WebUiOptions::http_port`].
     http_port: Option<u16>,
     /// See [`WebUiOptions::update`].
@@ -164,6 +166,10 @@ pub struct WebUiOptions {
     /// Pairing codes that sign a browser in without the token (the sign-in
     /// page then offers a code field). Ignored without `token_required`.
     pub pairing: Option<Arc<crate::Pairing>>,
+    /// Apps asking for the token, which the library page lists to allow or
+    /// refuse. Give the same one to [`crate::with_access_requests`].
+    /// Ignored without `token_required`.
+    pub access: Option<Arc<crate::AccessRequests>>,
     /// The plain-HTTP listener's port, when other devices can reach it. On
     /// the HTTPS console, stream and playlist links then default to
     /// `http://{host}:{port}` rather than the browser's `https://` origin:
@@ -214,12 +220,14 @@ pub async fn with_web_ui(
     let adding = Arc::new(views::Adding::default());
     let sampling = Arc::new(AtomicBool::new(false));
     let playback_hosts = options.playback_hosts.unwrap_or_default();
+    let access = options.access.filter(|_| options.token_required);
     tokio::spawn(views::sample(
         engine.clone(),
         snapshots_tx,
         viewers.clone(),
         sampling.clone(),
         adding.clone(),
+        access.clone(),
     ));
     let engine_settings = options.engine_settings.unwrap_or_else(|| {
         Arc::new(crate::SettingsService::new(
@@ -254,6 +262,7 @@ pub async fn with_web_ui(
         restarted_at: Arc::default(),
         adding,
         pairing: options.pairing.filter(|_| options.token_required),
+        access,
     };
     let routes = Router::new()
         .merge(player::routes())
@@ -288,6 +297,8 @@ pub async fn with_web_ui(
             "/torrents/{ih}",
             get(actions::detail).delete(actions::remove),
         )
+        .route("/access/{id}/allow", post(actions::allow_access))
+        .route("/access/{id}/deny", post(actions::deny_access))
         .route("/torrents/{ih}/watch", get(actions::watch))
         .route("/torrents/{ih}/files", get(actions::files))
         .route(
@@ -753,6 +764,7 @@ async fn page(
             &playback,
             sort,
             &notice,
+            &views::access_requests(ui.access.as_deref()),
         )
     };
     ([(header::CACHE_CONTROL, "no-store")], Html(body))
@@ -793,7 +805,7 @@ async fn events(
                 rx.changed().await.ok()?;
             }
             let current = rx.borrow_and_update().clone();
-            let mut patches = Vec::with_capacity(4);
+            let mut patches = Vec::with_capacity(5);
             // Only the items that changed, came or went.
             let library = match &previous {
                 Some(old) if Arc::ptr_eq(&old.library, &current.library) => Some(Vec::new()),
@@ -818,6 +830,12 @@ async fn events(
                 .is_none_or(|old| old.playback != current.playback)
             {
                 patches.push(PatchElements::new(&current.playback).write_as_axum_sse_event());
+            }
+            if previous
+                .as_ref()
+                .is_none_or(|old| old.access != current.access)
+            {
+                patches.push(PatchElements::new(&current.access).write_as_axum_sse_event());
             }
             // A subscriber can skip updates that change away and back before it polls.
             Some((

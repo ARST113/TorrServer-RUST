@@ -136,13 +136,15 @@ final class SettingsScreen {
                 I18n.t(webConsole ? "On" : "Off"), () -> confirmSurface(SeedpipeService.WEB_CONSOLE, !webConsole));
         page.addView(console, LibraryActivity.margins(-1, app.dp(76), 0, 0, 0, 0));
         boolean lanControl = engine.getBoolean(SeedpipeService.LAN_CONTROL, false);
+        shownLanControl = lanControl;
         View network = actionRow(I18n.t("Control from network"),
                 I18n.t("Other devices may use the Seedpipe API with the sign-in code, sent unencrypted."),
                 I18n.t(lanControl ? "On" : "Off"), () -> confirmSurface(SeedpipeService.LAN_CONTROL, !lanControl));
         page.addView(network, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         boolean webApps = engine.getBoolean(SeedpipeService.WEB_APPS, false);
+        shownWebApps = webApps;
         View apps = actionRow(I18n.t("Web apps"),
-                I18n.t("Apps such as Lampa may use the Seedpipe API with the sign-in code."),
+                I18n.t("Apps you allowed, such as Lampa, may use Seedpipe. Turns on by itself when you allow one."),
                 I18n.t(webApps ? "On" : "Off"), () -> confirmSurface(SeedpipeService.WEB_APPS, !webApps));
         page.addView(apps, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         boolean dlna = engine.getBoolean(SeedpipeService.DLNA, false);
@@ -336,8 +338,7 @@ final class SettingsScreen {
                     : "TVs on this network no longer see Seedpipe. This TV and the phone console keep working.";
         } else if (webApps) {
             message = on ? "Web apps such as Lampa, on this TV or (with Control from network) another device,"
-                    + " can use Seedpipe through its API. The Phone screen then shows the address and the"
-                    + " management token to enter in the app. Apps on this TV can also start Seedpipe."
+                    + " can use Seedpipe through its API once you allow them. Apps on this TV can also start Seedpipe; one that asks for access can do so with this off."
                     : "Web apps can no longer read Seedpipe's answers. Players keep working.";
         } else if (console) {
             message = on ? "Phones and browsers can open the console again with the Phone code."
@@ -439,10 +440,18 @@ final class SettingsScreen {
     static final String KEEP_ALIVE = "keep_alive";
     /** What the row showed when last drawn. */
     private boolean keptAlive;
+    private boolean shownWebApps;
+    private boolean shownLanControl;
 
-    /** Back from the TV's settings: show the switch as it is now. */
+    /**
+     * Back from the TV's settings, and with each library poll: show the switches as they are now.
+     * Allowing an app ({@link AccessPrompt}) turns Web apps and Control from network on.
+     */
     void resumed() {
         if (keptAlive != KeepAliveService.enabled(app)) render(KEEP_ALIVE);
+        var engine = app.getSharedPreferences("engine", Context.MODE_PRIVATE);
+        if (shownWebApps != engine.getBoolean(SeedpipeService.WEB_APPS, false)) render(SeedpipeService.WEB_APPS);
+        else if (shownLanControl != engine.getBoolean(SeedpipeService.LAN_CONTROL, false)) render(SeedpipeService.LAN_CONTROL);
     }
 
     /** Only the viewer can switch an accessibility service, in the TV's own settings: say why and open them. */

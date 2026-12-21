@@ -16,6 +16,15 @@ date when cutting the release.
 
 ### Added
 
+- [Lampa](docs/lampa.md) connects without typing the token. The first torrent
+  you select asks Seedpipe for access: choose **Allow** in the question that
+  opens over Lampa on the same Android TV, in the TV app, or in the web
+  console, where the same two-digit number shows. On the TV this also turns on
+  **Web apps** and, for Lampa on another device, **Control from network**,
+  without a restart. `seedpipe access` lists and allows requests from the
+  command line, and other apps can ask through `POST /api/v1/access/ask`.
+- The TV app's **Phone** screen shows the address of the Lampa plugin, for this
+  TV and for other devices.
 - Selecting a torrent in [Lampa](docs/lampa.md) on the same Android TV can
   now start Seedpipe if it has stopped. With **Web apps** enabled, the plugin
   waits for the engine and continues the selection in Lampa.

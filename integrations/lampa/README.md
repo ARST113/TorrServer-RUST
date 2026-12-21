@@ -12,6 +12,14 @@ sends `ACTION_VIEW` for `seedpipe://start`. The TV app's `WakeActivity`
 starts the service with **Web apps** enabled and returns to Lampa. The
 plugin waits for the server before sending the torrent over the usual API.
 
+Without a token (or when the server refuses it) the plugin sends
+`POST /api/v1/access/ask`, shows the returned number and polls
+`POST /api/v1/access/claim` until the request is allowed in Seedpipe, then
+keeps the token. On loopback in the Android app it also opens
+`seedpipe://connect`, whose `ConnectActivity` shows the question over Lampa.
+Lampa pauses its page while covered, so the plugin asks first and opens second.
+A server without these routes (404) is used as before, with the typed token.
+
 It is plain ES5 with the jQuery Lampa provides, so it runs on the old browser
 engines in TVs: edit it here and rebuild, and the server serves the new
 version. The build embeds it gzipped and replaces `'@SEEDPIPE_VERSION@'` with

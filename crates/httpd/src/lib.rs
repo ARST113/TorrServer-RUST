@@ -9,6 +9,7 @@
 //! `GET /stream/{info_hash}/{file}.vtt` serves subtitle `file` (SRT or WebVTT)
 //! as WebVTT ([`subtitles`]), authorised like the file's stream.
 
+mod access;
 mod api;
 #[cfg(feature = "api-docs")]
 mod api_docs;
@@ -58,6 +59,9 @@ use seedpipe_engine::{Engine, EngineError, Entry, StoredFile, TorrentHandle};
 use seedpipe_types::FileIdx;
 use seedpipe_wire::Id20;
 
+pub use access::{
+    ACCESS_REQUEST_TTL, AccessRequest, AccessRequests, with_access_requests, with_opening_surfaces,
+};
 pub use auth::{
     Authenticator, DEFAULT_PLAYBACK_TTL_SECS, MAX_PLAYBACK_TTL_SECS, NoAuth, PlaybackHosts,
     TokenAuth, random_secret,

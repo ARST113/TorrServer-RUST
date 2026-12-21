@@ -538,6 +538,27 @@ pub(super) async fn keep(
     }
 }
 
+/// Give an app that asked for access the token.
+pub(super) async fn allow_access(State(ui): State<Ui>, Path(id): Path<String>) -> Response {
+    answered(&ui, |access| access.allow(&id), "Access allowed.")
+}
+
+/// Refuse an app that asked for access.
+pub(super) async fn deny_access(State(ui): State<Ui>, Path(id): Path<String>) -> Response {
+    answered(&ui, |access| access.deny(&id), "Access denied.")
+}
+
+/// Answer a request with `answer`, then show the ones left and what happened.
+fn answered(ui: &Ui, answer: impl FnOnce(&crate::AccessRequests) -> bool, done: &str) -> Response {
+    let access = ui.access.as_deref();
+    let message = if access.is_some_and(answer) {
+        views::message(done, false)
+    } else {
+        views::message("This request has expired or was already answered.", true)
+    };
+    patches(format!("{}{message}", views::access_requests(access)), None)
+}
+
 pub(super) async fn confirm_remove(State(ui): State<Ui>, Path(ih): Path<String>) -> Response {
     dialog(api::get_entry(&ui.engine, &ih).map(|entry| views::confirm_remove(&entry)))
 }

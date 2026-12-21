@@ -7,6 +7,7 @@
      data-on:dragover__window="evt.dataTransfer?.types?.includes('Files') &amp;&amp; evt.preventDefault()"
      data-on:drop__window="const input = document.querySelector('#add-torrent input[name=torrent]'); evt.dataTransfer?.files?.length &amp;&amp; input &amp;&amp; (evt.preventDefault(), input.files = evt.dataTransfer.files, $_addLink = '', $_addInvalid = false, $_addOpen = true)">
   <main id="main" class="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-5 sm:px-6 sm:py-8" data-init="{{events}}">
+    {{access}}
     {{update}}
     <section id="stream-activity" class="card border border-transparent bg-neutral text-neutral-content dark:border-[#3d424b] has-[[data-streams-idle]]:hidden" aria-labelledby="activity-heading">
       <div class="card-body gap-2 p-3 sm:p-4">

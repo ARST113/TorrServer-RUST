@@ -43,6 +43,8 @@ pub(super) struct Snapshot {
     /// page rechecks its filters.
     pub library_revision: u64,
     pub playback: String,
+    /// The [`access_requests`].
+    pub access: String,
 }
 
 impl Snapshot {
@@ -51,6 +53,7 @@ impl Snapshot {
             library: Arc::new(library(engine, &Adding::default())),
             library_revision: 0,
             playback: EMPTY_PLAYBACK.to_owned(),
+            access: access_requests(None),
         }
     }
 }
@@ -167,6 +170,7 @@ pub(super) async fn sample(
     viewers: Arc<Semaphore>,
     sampling: Arc<std::sync::atomic::AtomicBool>,
     adding: Arc<Adding>,
+    requests: Option<Arc<crate::AccessRequests>>,
 ) {
     use std::sync::atomic::Ordering;
     let mut interval = tokio::time::interval(Duration::from_secs(1));
@@ -189,13 +193,14 @@ pub(super) async fn sample(
             .then(|| cards.render(&engine, &adding));
         tick = tick.wrapping_add(1);
         let playback = playback(&engine).await;
+        let access = access_requests(requests.as_deref());
         // A viewer that came while this idled waits for this sample (events in
         // mod.rs), changed or not. Set before it is sent: a viewer that sees
         // `sampling` takes the snapshot as it is and gets this one next.
         let woke = !sampling.swap(true, Ordering::AcqRel);
         snapshots.send_if_modified(|previous| {
             let library = library.filter(|(library, _)| *library != *previous.library);
-            if library.is_none() && previous.playback == playback {
+            if library.is_none() && previous.playback == playback && previous.access == access {
                 return woke;
             }
             let revision = previous.library_revision
@@ -208,6 +213,7 @@ pub(super) async fn sample(
                 library,
                 library_revision: revision,
                 playback,
+                access,
             });
             true
         });
@@ -378,15 +384,18 @@ fn layout_with(page: Page, show_logout: bool, body: &str, script: &str) -> Strin
 }
 
 /// The library page, its list in `sort` order.
-/// The library page. `notice` is the [`update_notice`], or empty.
+/// The library page. `notice` is the [`update_notice`], or empty; `access`
+/// the [`access_requests`].
 pub(super) fn page(
     show_logout: bool,
     library: &str,
     playback: &str,
     sort: Sort,
     notice: &str,
+    access: &str,
 ) -> String {
     let body = include_str!("assets/index.html")
+        .replace("{{access}}", access)
         .replace("{{update}}", notice)
         .replace("{{click}}", CLICK)
         .replace("{{sorts}}", &sort_options(sort))
@@ -426,6 +435,43 @@ pub(super) fn update_notice(release: Option<&crate::update::Release>) -> String 
 </div>"#,
         url = escape(&release.url),
     )
+}
+
+/// The apps asking for access, each with the number it shows and the two
+/// answers; an empty element, for live updates to fill, when none asks. A
+/// request names itself, so everything in it is escaped, and nothing in it
+/// changes with time: the element is redrawn only when requests come or go.
+pub(super) fn access_requests(access: Option<&crate::AccessRequests>) -> String {
+    let mut out =
+        r#"<div id="access-requests" class="flex flex-col gap-3 empty:hidden">"#.to_owned();
+    for app in access.into_iter().flat_map(|access| access.waiting()) {
+        let from: Vec<&str> = [app.address.as_deref(), app.origin.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        let network = if app.opens_network {
+            r#"<p class="text-sm">This also turns on Control from network: any device on this network that has the token can then manage seedpipe. The token travels unencrypted, so allow it only on a network you trust.</p>"#
+        } else {
+            ""
+        };
+        let _ = write!(
+            out,
+            r#"<div id="access-{id}" role="alert" class="alert alert-warning alert-soft">
+  <div class="min-w-0"><p class="font-semibold"><span translate="no">{name}</span> <span>asks for access.</span></p>
+  <p class="text-sm break-all" translate="no">{from}</p>
+  <p class="text-sm"><span>Allow it only if you asked for it and it shows the number</span> <strong class="font-mono text-lg" translate="no">{code}</strong></p>
+  <p class="text-sm">It can then manage torrents and settings.</p>{network}</div>
+  <div class="flex gap-2"><button class="btn btn-sm btn-ghost" type="button" data-on:click="@post('/ui/access/{id}/deny')">Don't allow</button>
+  <button class="btn btn-sm btn-primary" type="button" data-on:click="@post('/ui/access/{id}/allow')">Allow</button></div>
+</div>"#,
+            id = escape(&app.id),
+            name = escape(&app.name),
+            from = escape(&from.join(" · ")),
+            code = escape(&app.code),
+        );
+    }
+    out.push_str("</div>");
+    out
 }
 
 pub(super) fn message(text: &str, error: bool) -> String {
@@ -3498,7 +3544,7 @@ mod tests {
         // select would load one); Apply is only for a page without scripts.
         // The browser must not restore a choice over a list it does not
         // describe (autocomplete).
-        let html = page(false, "", "", Sort::Size, "");
+        let html = page(false, "", "", Sort::Size, "", "");
         assert!(html.contains(&format!(r#"<select id="library-sort" name="sort" class="select w-auto" autocomplete="off" data-bind:sort data-on:change="const u = new URL(location.href); u.searchParams.set('sort', $sort); history.replaceState(history.state, '', u); {}"><option"#, super::super::EVENTS)), "{html}");
         // The `sort` signal starts in the page's order; the stream reads it.
         assert!(

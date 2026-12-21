@@ -264,7 +264,7 @@ fn playback_target(req: &Parts) -> Option<(Id20, Option<FileIdx>)> {
     Some((hash.parse().ok()?, None))
 }
 
-const LOCAL_CONTROL_ONLY: crate::problem::Problem = crate::problem::Problem::new(
+pub(crate) const LOCAL_CONTROL_ONLY: crate::problem::Problem = crate::problem::Problem::new(
     StatusCode::FORBIDDEN,
     "local-control-only",
     "use a loopback connection or authenticated HTTPS for management",
@@ -342,7 +342,7 @@ fn check_credential(
 }
 
 /// The request came over loopback (as the listener saw the peer).
-fn loopback_peer(parts: &Parts) -> bool {
+pub(crate) fn loopback_peer(parts: &Parts) -> bool {
     parts
         .extensions
         .get::<LoopbackPeer>()

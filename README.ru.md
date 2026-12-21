@@ -170,6 +170,23 @@ seedpipe serve --web-ui --listen 0.0.0.0:7373 --lan-control
 
 Любую настройку можно задать и переменной окружения или в файле конфигурации (`seedpipe config show` печатает путь к нему и показывает, откуда взята каждая настройка). Все ключи перечисляет `seedpipe serve --help`, а [таблица настроек](docs/guide.ru.md#настройка-и-жизненный-цикл) в руководстве пользователя приводит для каждой ключ, переменную и поле конфигурации. Клиентские команды (`ls`, `add`, `play`, `status` и остальные) обращаются к службе на другом устройстве с `--server URL --token TOKEN`; чтобы отправить токен по обычному HTTP, добавьте `--allow-http`.
 
+## Подключение Lampa
+
+В Lampa нужно один раз ввести адрес и один раз нажать **Разрешить**. Токен вводить не нужно.
+
+1. В Lampa откройте **Настройки → Расширения → Добавить плагин** и введите адрес вашего seedpipe:
+
+   | Где работает Seedpipe | Адрес плагина |
+   |---|---|
+   | На той же приставке Android TV, что и Lampa | `http://127.0.0.1:7373/seedpipe.js` |
+   | На другой приставке Android TV | `http://<адрес-приставки>:7373/seedpipe.js` (показан на экране **Телефон**) |
+   | На компьютере или NAS | `http://<адрес-компьютера>:7373/seedpipe.js` |
+
+2. Выберите раздачу. Lampa запросит доступ и покажет двузначное число.
+3. Выберите **Разрешить** там, где Seedpipe показывает то же число: поверх Lampa на той же приставке, в приложении для ТВ или в веб-консоли. Можно и командой `seedpipe access ЧИСЛО`.
+
+На телевизоре вместе с разрешением включатся нужные Lampa настройки. Для Lampa на другом устройстве это в том числе **Управление из сети**, поэтому разрешайте доступ только в доверенной сети. На компьютере или NAS запустите службу, как показано выше, и добавьте `--cors-origin '*'`. Все варианты подробно описаны в [руководстве по Lampa](docs/lampa.ru.md).
+
 ## Если вы переходите с TorrServer
 
 - У seedpipe свой REST API, API TorrServer он не поддерживает, поэтому приложения, которые обращаются к TorrServer напрямую, с ним не работают. Lampa работает с seedpipe через [плагин](docs/lampa.ru.md), который отдаёт сам seedpipe.
@@ -223,7 +240,7 @@ curl -s -H "Authorization: Bearer $SEEDPIPE_TOKEN" \
 | Продолжение просмотра | `GET /api/v1/resume`, `PUT/DELETE …/files/{file}/resume`, `PUT/DELETE …/files/{file}/watched` |
 | Состояние в реальном времени | `GET /api/v1/status`, `GET /api/v1/torrents/{ih}/status`, `GET /api/v1/events` (Server-Sent Events), `GET /api/v1/adds` |
 | Настройки | `GET/PUT /api/v1/settings`, `POST /api/v1/restart`, `POST /api/v1/shutdown` |
-| Сопряжение | `POST /api/v1/pairing`, `POST /api/v1/pairing/redeem` |
+| Сопряжение | `POST /api/v1/pairing`, `POST /api/v1/pairing/redeem`, `POST /api/v1/access/ask`, `POST /api/v1/access/claim`, `GET /api/v1/access/requests`, `POST /api/v1/access/requests/{id}/allow`, `DELETE /api/v1/access/requests/{id}` |
 | Мониторинг | `GET /metrics` (Prometheus), `GET /healthz` |
 
 Списки отдаются постранично, с устойчивыми курсорами; файлы `.torrent` по ссылкам индексаторов вроде Jackett и Prowlarr загружает сам сервер, а `--cors-origin` открывает API веб-приложениям. Все эндпоинты описаны в документе [HTTP API](docs/http-api.ru.md).
@@ -257,7 +274,7 @@ curl -s -H "Authorization: Bearer $SEEDPIPE_TOKEN" \
 | [HTTP API](docs/http-api.ru.md) | Эндпоинты, адреса для воспроизведения, ошибки, метрики Prometheus |
 | [Спецификация OpenAPI](docs/openapi.yaml) (на английском) | Машиночитаемое описание API |
 | [Android TV](docs/android-tv.ru.md) | Приложение для ТВ и отдельный исполняемый файл для Android |
-| [Плагин для Lampa](docs/lampa.ru.md) | Воспроизведение раздач из поиска и автоматический запуск Seedpipe на той же приставке Android TV |
+| [Плагин для Lampa](docs/lampa.ru.md) | Воспроизведение раздач из поиска, подключение одним нажатием и автоматический запуск Seedpipe на той же приставке Android TV |
 | [Расширение для браузера](docs/browser-extension.ru.md) | Отправка magnet-ссылок и файлов `.torrent` из Chrome |
 | [Мониторинг](monitoring/README.ru.md) | Конфигурация Prometheus и панель Grafana |
 | [Обработчик HLS](packaging/hls/README.ru.md) | Воспроизведение MKV в браузере на компьютере через GStreamer |

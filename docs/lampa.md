@@ -2,44 +2,51 @@
 
 **English** · [Русский](lampa.ru.md)
 
-[Lampa](https://github.com/yumata/lampa) is a media catalog app (web, Android, Tizen, webOS) that finds torrents through Jackett or Prowlarr. The Seedpipe plugin for it, [`integrations/lampa/seedpipe.js`](../integrations/lampa/seedpipe.js), plays those torrents through seedpipe instead of Lampa's own torrent playback. seedpipe serves it at `/seedpipe.js`: release builds and the TV app include it (cargo feature `lampa`, on by default; about 16 KiB gzipped).
+[Lampa](https://github.com/yumata/lampa) is a media catalog app (web, Android, Tizen, webOS) that finds torrents through Jackett or Prowlarr. The Seedpipe plugin for it, [`integrations/lampa/seedpipe.js`](../integrations/lampa/seedpipe.js), plays those torrents through seedpipe instead of Lampa's own torrent playback. seedpipe serves it at `/seedpipe.js`: release builds and the TV app include it (cargo feature `lampa`, on by default; about 23 KiB gzipped).
 
 ## Setup
 
-The plugin calls seedpipe's API from Lampa's page, so seedpipe must let web pages read its answers (CORS) and Lampa needs the management token. Pick the case that fits:
+You enter one address in Lampa, once. You do not type the token: the first time you select a torrent, Lampa asks Seedpipe for access and shows a two-digit number. Select **Allow** where Seedpipe shows the same number, and the torrent opens. Pick the case that fits:
 
 **Lampa on the same Android TV as the Seedpipe TV app.**
 
-1. In the TV app, turn on **Settings > Phone and service > Web apps**. The **Phone** screen then shows the address for web apps (normally `http://127.0.0.1:7373`) and the management token.
-2. In Lampa, open **Settings > Extensions > Add plugin** and enter that address with `/seedpipe.js`, for example `http://127.0.0.1:7373/seedpipe.js`.
+1. Open Seedpipe once. In Lampa, open **Settings > Extensions > Add plugin** and enter `http://127.0.0.1:7373/seedpipe.js` (the **Phone** screen in Seedpipe shows the exact address).
+2. Select a torrent in Lampa. Seedpipe's question opens over Lampa: press **OK** on **Allow**, and Lampa goes on.
+
+Nothing has to be turned on first: allowing turns on **Web apps**.
 
 If Seedpipe stops, selecting a torrent in the Android Lampa app starts the engine and continues in Lampa. This works with a loopback address and a Lampa version that supports opening external apps. Press **Back** to cancel while waiting. The plugin must already be loaded or cached. After an update or clearing Lampa's cache, open Seedpipe once before starting Lampa so it can load the latest plugin.
 
 **Lampa on another device (a Tizen or webOS TV, a phone, a browser) and the Seedpipe TV app on an Android TV box on the LAN.**
 
-1. In the TV app, turn on **Settings > Phone and service > Web apps** and **Control from network**. The **Phone** screen then shows the API address for other devices, such as `http://<tv-ip>:7373/api/v1`, and the management token. (Ignore the row with the address for web apps on this TV, which is `127.0.0.1`.)
-2. In Lampa, add the plugin at that address without `/api/v1`: `http://<tv-ip>:7373/seedpipe.js`.
+1. In Lampa, add the plugin at the address the TV app's **Phone** screen shows for another device: `http://<tv-ip>:7373/seedpipe.js`.
+2. Select a torrent in Lampa. Then open Seedpipe on the TV box, or its web console on a phone, and select **Allow**.
+
+This also turns on **Web apps** and **Control from network**: any device on the network that has the token can then manage Seedpipe. The token travels unencrypted, so allow it only on a network you trust.
 
 **Lampa against `seedpipe serve` on a computer or NAS.**
 
 1. Start the daemon with a token and `--cors-origin '*'` (or Lampa's own origin). When Lampa runs on another device, also pass `--lan-control` and listen on the LAN:
 
    ```bash
-   SEEDPIPE_TOKEN=XXXX-XXXX seedpipe serve --listen 0.0.0.0:7373 --lan-control --cors-origin '*'
+   SEEDPIPE_TOKEN=XXXX-XXXX seedpipe serve --web-ui --listen 0.0.0.0:7373 --lan-control --cors-origin '*'
    ```
 
    When Lampa runs in a browser on the same machine, the default `--listen 127.0.0.1:7373` is enough and `--lan-control` is not needed.
 2. In Lampa, add the plugin `http://<seedpipe-address>/seedpipe.js`, for example `http://192.168.1.50:7373/seedpipe.js`.
+3. Select a torrent in Lampa, then select **Allow** in the web console, or run `seedpipe access` to list the requests and `seedpipe access NUMBER` to allow one.
 
-Then, in every case:
+**Settings > Seedpipe > Connect** in Lampa does the same without a torrent. A request waits five minutes; after a refusal the same device waits 30 seconds before it can ask again. **Server address** can stay empty: the plugin then uses the address it was loaded from. The token field fills itself in; you can still type a token there. After **New sign-in code** on the TV, Lampa asks once more.
 
-3. Under **Settings > Seedpipe** in Lampa, enter the management token and press **Check connection**. **Server address** can stay empty: the plugin then uses the address it was loaded from.
+If you already connected with a typed token, nothing changes: it keeps working. To use another Seedpipe server, do not add the plugin a second time, because Lampa runs only the first one it loads. Set **Server address** to the other server, clear the token and select **Connect**.
+
+The TV app's HTTPS address (**Network access**) takes no access requests: there, enter the management token by hand. The **Phone** screen shows it with **Web apps** or **Control from network** on.
 
 If Jackett or Prowlarr runs on the seedpipe host or the LAN, start `serve` with `--fetch-private`: otherwise the server fetches `.torrent` links only from public addresses. The TV app has no such setting, so its fetches reach public indexers only; magnet links work either way.
 
 Open Lampa over `http`: a page on `https` cannot call a plain-HTTP server on the LAN (browsers allow it only for `127.0.0.1`), and on such a page Lampa checks plugins over `https`, so the plugin keeps loopback addresses on `http` for it (an `https` page may call `127.0.0.1` over plain HTTP).
 
-When **Check connection** fails, the plugin says why: seedpipe is not running (nothing answers at the address after 6 seconds of retries: open the TV app or start `seedpipe serve`), it is running but does not let this page use it (turn on **Web apps** or check `--cors-origin`), it cannot be reached for a reason the browser does not tell (check the address, and that Lampa is opened over `http`), the token was refused, or seedpipe answers only its own device (turn on **Control from network** or pass `--lan-control`).
+When **Connect** fails, the plugin says why: seedpipe is not running (nothing answers at the address after 6 seconds of retries: open the TV app or start `seedpipe serve`), it is running but does not let this page use it (turn on **Web apps** or check `--cors-origin`), it cannot be reached for a reason the browser does not tell (check the address, and that Lampa is opened over `http`), access was refused or not allowed in time, or seedpipe answers only its own device (pass `--lan-control`).
 
 ## Use
 

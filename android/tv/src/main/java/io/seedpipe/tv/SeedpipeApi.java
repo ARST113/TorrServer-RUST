@@ -24,6 +24,8 @@ final class SeedpipeApi {
     /** Continue watching: files that stopped part-way, newest first. */
     private static final String CONTINUE_WATCHING = "/api/v1/resume?limit=20";
     private static final String STATUS = "/api/v1/status";
+    /** Apps asking for the token ({@link AccessPrompt}). */
+    private static final String ACCESS_REQUESTS = "/api/v1/access/requests";
     private static final String PAIRING = "/api/v1/pairing";
     /** Read timeout for the short status calls polled while buffering. */
     private static final int POLL_TIMEOUT = 5000;
@@ -92,6 +94,23 @@ final class SeedpipeApi {
     JSONObject pairingCode() throws Exception {
         // An empty body: some HttpURLConnection versions refuse a POST without one.
         return new JSONObject(request("POST", PAIRING, new byte[0], "application/json", DEFAULT_TIMEOUT));
+    }
+
+    /** The apps waiting to be allowed, oldest first ({@code GET /api/v1/access/requests}). */
+    JSONArray accessRequests() throws Exception {
+        return new JSONArray(request("GET", ACCESS_REQUESTS, null, null, POLL_TIMEOUT));
+    }
+
+    /** Gives the app of a request the token, or refuses it. */
+    void answerAccess(String id, boolean allow) throws Exception {
+        String path = ACCESS_REQUESTS + "/" + Uri.encode(id);
+        if (allow) request("POST", path + "/allow", new byte[0], "application/json", DEFAULT_TIMEOUT);
+        else request("DELETE", path, null, null, DEFAULT_TIMEOUT);
+    }
+
+    /** This client after the engine turned Web apps or Control from network on by itself. */
+    SeedpipeApi opened(boolean lanControl, boolean webApps) {
+        return new SeedpipeApi(origin, token, webConsole, lanControl, webApps);
     }
 
     private static String lanAddress() {

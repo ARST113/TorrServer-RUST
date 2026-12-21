@@ -123,6 +123,17 @@
                 <data android:scheme="seedpipe" android:host="start" />
             </intent-filter>
         </activity>
+        <!-- Lampa asked the engine for access: the question shows over it. As WakeActivity, no payload. -->
+        <activity android:name=".ConnectActivity" android:exported="true"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity=""
+            android:configChanges="keyboard|keyboardHidden|navigation|uiMode|screenSize|smallestScreenSize|screenLayout|orientation|locale|layoutDirection|density|fontScale"
+            android:theme="@style/Connect">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="seedpipe" android:host="connect" />
+            </intent-filter>
+        </activity>
         <service android:name=".SeedpipeService" android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

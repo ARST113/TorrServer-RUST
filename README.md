@@ -181,6 +181,29 @@ guide gives each one's flag, variable and config key. The client commands
 with `--server URL --token TOKEN`, plus `--allow-http` to send the token over
 plain HTTP.
 
+## Connect Lampa
+
+You enter one address in Lampa and press **Allow** once; there is no token to
+type.
+
+1. In Lampa, open **Settings > Extensions > Add plugin** and enter the address
+   of your seedpipe:
+
+   | Seedpipe runs on | Plugin address |
+   |---|---|
+   | The same Android TV as Lampa | `http://127.0.0.1:7373/seedpipe.js` |
+   | Another Android TV | `http://<tv-ip>:7373/seedpipe.js` (its **Phone** screen shows it) |
+   | A computer or NAS | `http://<computer-ip>:7373/seedpipe.js` |
+
+2. Select a torrent. Lampa asks for access and shows a two-digit number.
+3. Select **Allow** where Seedpipe shows the same number: over Lampa on the same
+   TV, in the TV app, in the web console, or with `seedpipe access NUMBER`.
+
+On the TV, allowing also turns on the settings Lampa needs. For Lampa on another
+device that includes **Control from network**, so do it only on a network you
+trust. On a computer or NAS, start the daemon as above and add
+`--cors-origin '*'`. The [Lampa guide](docs/lampa.md) has each case in full.
+
 ## Coming from TorrServer
 
 - seedpipe has its own REST API and does not speak TorrServer's, so apps that call TorrServer directly do not work with it. Lampa works with seedpipe through the [Lampa plugin](docs/lampa.md) that seedpipe serves itself.
@@ -234,7 +257,7 @@ The file starts warming at once; `"prebuffer_seconds"` takes a number of seconds
 | Resume | `GET /api/v1/resume`, `PUT/DELETE …/files/{file}/resume`, `PUT/DELETE …/files/{file}/watched` |
 | Live state | `GET /api/v1/status`, `GET /api/v1/torrents/{ih}/status`, `GET /api/v1/events` (Server-Sent Events), `GET /api/v1/adds` |
 | Settings | `GET/PUT /api/v1/settings`, `POST /api/v1/restart`, `POST /api/v1/shutdown` |
-| Pairing | `POST /api/v1/pairing`, `POST /api/v1/pairing/redeem` |
+| Pairing | `POST /api/v1/pairing`, `POST /api/v1/pairing/redeem`, `POST /api/v1/access/ask`, `POST /api/v1/access/claim`, `GET /api/v1/access/requests`, `POST /api/v1/access/requests/{id}/allow`, `DELETE /api/v1/access/requests/{id}` |
 | Monitoring | `GET /metrics` (Prometheus), `GET /healthz` |
 
 Lists page with stable cursors, `.torrent` URLs from indexers such as Jackett and Prowlarr are fetched server-side, and `--cors-origin` opens the API to web apps. Every endpoint is documented in [HTTP API](docs/http-api.md).
@@ -268,7 +291,7 @@ Lists page with stable cursors, `.torrent` URLs from indexers such as Jackett an
 | [HTTP API](docs/http-api.md) | Endpoints, playback routes, errors, Prometheus metrics |
 | [OpenAPI spec](docs/openapi.yaml) | The machine-readable API contract |
 | [Android TV](docs/android-tv.md) | The TV app, and the standalone binary on Android |
-| [Lampa plugin](docs/lampa.md) | Play torrents from search results and start Seedpipe on the same Android TV if needed |
+| [Lampa plugin](docs/lampa.md) | Play torrents from search results: connect with one press, and start Seedpipe on the same Android TV if needed |
 | [Browser extension](docs/browser-extension.md) | Sending magnet links and `.torrent` files from Chrome |
 | [Monitoring](monitoring/README.md) | Prometheus config and Grafana dashboard |
 | [Design](docs/DESIGN.md) | Architecture, scheduler, memory budget, lifecycle and test plan |

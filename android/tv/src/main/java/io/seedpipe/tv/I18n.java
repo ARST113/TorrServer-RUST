@@ -337,10 +337,10 @@ final class I18n {
         "Этот телевизор не подключён к сети, поэтому другие устройства не могут к нему подключиться.",
         "No sign-in code could be made. Select New code to try again.", "Не удалось создать код входа. Выберите «Новый код», чтобы попробовать снова.",
         "New code", "Новый код",
-        "Address for web apps on this TV (Web apps is on)", "Адрес для веб-приложений на этом телевизоре (веб-приложения включены)",
+        "Lampa plugin on this TV", "Плагин для Lampa на этом телевизоре",
+        "Lampa plugin on another device", "Плагин для Lampa на другом устройстве",
         "Management token", "Токен управления",
         "API for other devices (Control from network is on)", "API для других устройств (управление из сети включено)",
-        "Address for web apps on this TV", "Адрес для веб-приложений на этом телевизоре",
         "QR code with the magnet link for %s", "QR-код с magnet-ссылкой для %s",
         "Send to your phone", "Отправить на телефон",
         "Scan to copy this magnet link", "Отсканируйте, чтобы скопировать magnet-ссылку",
@@ -402,7 +402,21 @@ final class I18n {
         "Allowed web origins, one per line", "Разрешённые веб-адреса, по одному в строке",
         "The certificate has expired. Import a new one.", "Срок действия сертификата истёк. Импортируйте новый.",
         "Web apps", "Веб-приложения",
-        "Apps such as Lampa may use the Seedpipe API with the sign-in code.", "Приложения вроде Lampa могут использовать API Seedpipe с кодом входа.",
+        "Apps you allowed, such as Lampa, may use Seedpipe. Turns on by itself when you allow one.",
+        "Разрешённые вами приложения, например Lampa, могут использовать Seedpipe. Включается само, когда вы разрешаете приложение.",
+        "Allow “%s” to use Seedpipe?", "Разрешить «%s» использовать Seedpipe?",
+        "this TV", "этот телевизор",
+        "Number: %s", "Число: %s",
+        "From: %s", "Откуда: %s",
+        "Allow it only if you asked for it and the app shows the same number. It can then manage torrents and settings.",
+        "Разрешайте, только если вы сами это начали и приложение показывает то же число. Оно сможет управлять торрентами и настройками.",
+        "This also turns on Control from network: any device on this network that has the token can then manage Seedpipe."
+                + " The token travels unencrypted, so allow it only on a network you trust.",
+        "Заодно включится управление из сети: любое устройство в этой сети, у которого есть токен, сможет управлять Seedpipe."
+                + " Токен передаётся без шифрования, поэтому разрешайте это только в доверенной сети.",
+        "Allow", "Разрешить",
+        "Don't allow", "Не разрешать",
+        "Could not answer the request.", "Не удалось ответить на запрос.",
         "DLNA for smart TVs", "DLNA для смарт-телевизоров",
         "Smart TVs and players on this network can browse and play the library, without a sign-in.",
         "Смарт-телевизоры и плееры в этой сети смогут просматривать и воспроизводить библиотеку без входа.",
@@ -433,12 +447,11 @@ final class I18n {
         "TVs on this network no longer see Seedpipe. This TV and the phone console keep working.",
         "Телевизоры в этой сети больше не увидят Seedpipe. Этот телевизор и консоль для телефона продолжат работать.",
         "Turn off control from the network?", "Выключить управление из сети?",
-        "Web apps such as Lampa, on this TV or (with Control from network) another device, can use Seedpipe through its API."
-                + " The Phone screen then shows the address and the management token to enter in the app."
-                + " Apps on this TV can also start Seedpipe.",
+        "Web apps such as Lampa, on this TV or (with Control from network) another device, can use Seedpipe through its API once you allow them."
+                + " Apps on this TV can also start Seedpipe; one that asks for access can do so with this off.",
         "Веб-приложения вроде Lampa на этом телевизоре или (с управлением из сети) на другом устройстве смогут работать с Seedpipe"
-                + " через API. Экран «Телефон» покажет адрес и токен управления для ввода в приложении."
-                + " Приложения на этом телевизоре также смогут запускать Seedpipe.",
+                + " через API, когда вы их разрешите."
+                + " Приложения на этом телевизоре также смогут запускать Seedpipe; чтобы запросить доступ, приложение может запустить его и при выключенной настройке.",
         "Web apps can no longer read Seedpipe's answers. Players keep working.",
         "Веб-приложения больше не смогут читать ответы Seedpipe. Плееры продолжат работать.",
         "Phones and browsers can open the console again with the Phone code.", "Телефоны и браузеры снова смогут открыть консоль по коду из раздела «Телефон».",

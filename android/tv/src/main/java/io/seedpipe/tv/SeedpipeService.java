@@ -123,6 +123,11 @@ public final class SeedpipeService extends Service {
     private static native String startNative(String directory, String token, int preferredPort,
             boolean webConsole, boolean lanControl, boolean webApps, boolean dlna, String dlnaName);
     private static native void stopNative();
+    /**
+     * What is on in the engine now: 1 for Web apps plus 2 for Control from network. Allowing an
+     * access request ({@link AccessPrompt}, or the web console) turns them on without a restart.
+     */
+    private static native int openedNative();
     /** "size:" then one '1' (dark) or '0' per module, row by row. */
     static native String qrNative(String text);
     /** Engine settings as JSON: {"saved", "defaults", "running"}; null while stopped. */
@@ -223,6 +228,32 @@ public final class SeedpipeService extends Service {
         return token;
     }
 
+    /**
+     * Saves the surfaces an allowed access request turned on in the running engine, so that its
+     * next start keeps them and Settings shows them. Only what this engine started without: one
+     * the viewer has just turned off is on here until the engine stops. Any thread.
+     */
+    static synchronized void keepOpened(Context context) {
+        SeedpipeApi client = api;
+        if (client == null) return;
+        int opened;
+        try {
+            opened = openedNative();
+        } catch (RuntimeException | LinkageError error) {
+            Log.w("Seedpipe", "Opened surfaces unknown", error);
+            return;
+        }
+        boolean webApps = (opened & 1) != 0 && !client.webApps();
+        boolean lanControl = (opened & 2) != 0 && !client.lanControl();
+        if (!webApps && !lanControl) return;
+        SharedPreferences.Editor engine = context.getSharedPreferences("engine", MODE_PRIVATE).edit();
+        if (webApps) engine.putBoolean(WEB_APPS, true);
+        if (lanControl) engine.putBoolean(LAN_CONTROL, true);
+        engine.apply();
+        // Unless the engine stopped or started afresh meanwhile.
+        if (api == client) api = client.opened(client.lanControl() || lanControl, client.webApps() || webApps);
+    }
+
     @Override public IBinder onBind(Intent intent) {
         return null;
     }
@@ -251,6 +282,7 @@ public final class SeedpipeService extends Service {
         failure = null;
         if (starting) {
             note("engine restart requested: it did not answer");
+            keepOpened(this);
             // The engine is gone or wedged (a restart gave up): stop it, then start it afresh.
             api = null;
             WORKER.execute(() -> {
@@ -519,6 +551,8 @@ public final class SeedpipeService extends Service {
                 // Keep the last verdict; the engine may be busy or stopping.
             }
             checkMemory();
+            // Allowed in the web console: the app hears of it here.
+            keepOpened(this);
             int active = status == null ? -1 : SeedpipeApi.streamsActive(status);
             String verdict = status == null ? null
                     : active > 0 && SeedpipeApi.slowStreams(status) > 0 ? SLOW_TEXT : READY_TEXT;
@@ -582,6 +616,7 @@ public final class SeedpipeService extends Service {
         main.removeCallbacks(healthPoll);
         if (multicast != null && multicast.isHeld()) multicast.release();
         multicast = null;
+        keepOpened(this);
         api = null;
         WORKER.execute(() -> {
             // A start may already be queued or may have failed before loading JNI.

@@ -4,7 +4,7 @@
  *
  * Install: Lampa > Settings > Extensions > Add plugin, then the address
  * seedpipe serves this file at, e.g. http://127.0.0.1:7373/seedpipe.js on the TV
- * itself. Then enter the management token under Settings > Seedpipe.
+ * itself. The first torrent opened asks Seedpipe for access: allow it there.
  *
  * Written as ES5 with jQuery (which Lampa provides), for the old browser
  * engines in TVs. Talks only to seedpipe's own /api/v1.
@@ -59,9 +59,9 @@
     var TEXT = {
         seedpipe_name: { en: 'Seedpipe', ru: 'Seedpipe', uk: 'Seedpipe' },
         seedpipe_instruction: {
-            en: 'Plays torrents from search results through a Seedpipe server and lists its torrents under Torrents. Set the server address and token under Settings > Seedpipe.',
-            ru: 'Воспроизводит торренты из результатов поиска через сервер Seedpipe и показывает его торренты в разделе «Торренты». Адрес сервера и токен задаются в Настройки > Seedpipe.',
-            uk: 'Відтворює торенти з результатів пошуку через сервер Seedpipe і показує його торенти в розділі «Торенти». Адресу сервера й токен задайте в Налаштування > Seedpipe.'
+            en: 'Plays torrents from search results through a Seedpipe server and lists its torrents under Torrents. The first time, allow access in Seedpipe. The server address is under Settings > Seedpipe.',
+            ru: 'Воспроизводит торренты из результатов поиска через сервер Seedpipe и показывает его торренты в разделе «Торренты». В первый раз разрешите доступ в Seedpipe. Адрес сервера задаётся в Настройки > Seedpipe.',
+            uk: 'Відтворює торенти з результатів пошуку через сервер Seedpipe і показує його торенти в розділі «Торенти». Першого разу дозвольте доступ у Seedpipe. Адресу сервера задайте в Налаштування > Seedpipe.'
         },
         seedpipe_url: { en: 'Server address', ru: 'Адрес сервера', uk: 'Адреса сервера' },
         seedpipe_url_descr: {
@@ -71,9 +71,9 @@
         },
         seedpipe_token: { en: 'Management token', ru: 'Токен управления', uk: 'Токен керування' },
         seedpipe_token_descr: {
-            en: 'Shown on the Seedpipe TV app\'s Phone screen with Web apps on (or the serve --token).',
-            ru: 'Показан на экране «Phone» приложения Seedpipe при включённых Web apps (или serve --token).',
-            uk: 'Показано на екрані «Phone» застосунку Seedpipe з увімкненими Web apps (або serve --token).'
+            en: 'Filled in when you allow access in Seedpipe. You can also type it.',
+            ru: 'Заполняется сам, когда вы разрешаете доступ в Seedpipe. Можно ввести и вручную.',
+            uk: 'Заповнюється сам, коли ви дозволяєте доступ у Seedpipe. Можна ввести й вручну.'
         },
         seedpipe_intercept: { en: 'Open search results in Seedpipe', ru: 'Открывать результаты поиска в Seedpipe', uk: 'Відкривати результати пошуку в Seedpipe' },
         seedpipe_intercept_descr: {
@@ -110,7 +110,27 @@
         seedpipe_prebuffer_measuring: { en: 'measuring', ru: 'измерение', uk: 'вимірювання' },
         seedpipe_prebuffer_off: { en: 'Off', ru: 'Выкл.', uk: 'Вимк.' },
         seedpipe_seconds: { en: 's', ru: 'с', uk: 'с' },
-        seedpipe_test: { en: 'Check connection', ru: 'Проверить соединение', uk: 'Перевірити з\'єднання' },
+        seedpipe_test: { en: 'Connect', ru: 'Подключиться', uk: 'Підключитися' },
+        seedpipe_asking: {
+            en: 'Allow access for Lampa in Seedpipe',
+            ru: 'Разрешите доступ для Lampa в Seedpipe',
+            uk: 'Дозвольте доступ для Lampa у Seedpipe'
+        },
+        seedpipe_asking_where: {
+            en: 'Open the Seedpipe app on the TV, or its web console, and select Allow if it shows this number:',
+            ru: 'Откройте приложение Seedpipe на ТВ или его веб-консоль и выберите «Разрешить», если там показано это число:',
+            uk: 'Відкрийте застосунок Seedpipe на ТВ або його вебконсоль і виберіть «Дозволити», якщо там показано це число:'
+        },
+        seedpipe_err_denied: {
+            en: 'Access was not allowed in Seedpipe.',
+            ru: 'В Seedpipe не разрешили доступ.',
+            uk: 'У Seedpipe не дозволили доступ.'
+        },
+        seedpipe_err_expired: {
+            en: 'Nobody allowed access in Seedpipe in time. Try again.',
+            ru: 'В Seedpipe не успели разрешить доступ. Попробуйте ещё раз.',
+            uk: 'У Seedpipe не встигли дозволити доступ. Спробуйте ще раз.'
+        },
         seedpipe_connected: { en: 'Connected to Seedpipe', ru: 'Подключено к Seedpipe', uk: 'Підключено до Seedpipe' },
         seedpipe_empty: { en: 'Your Seedpipe torrents', ru: 'Ваши торренты Seedpipe', uk: 'Ваші торенти Seedpipe' },
         seedpipe_empty_descr: {
@@ -160,9 +180,14 @@
             uk: 'Seedpipe запущено, але він не дозволяє цій сторінці звертатися до нього. Увімкніть Web apps у застосунку на ТВ (або serve --cors-origin).'
         },
         seedpipe_err_token: {
-            en: 'Seedpipe refused the token. Enter it under Settings > Seedpipe.',
-            ru: 'Seedpipe не принял токен. Введите его в Настройки > Seedpipe.',
-            uk: 'Seedpipe не прийняв токен. Введіть його в Налаштування > Seedpipe.'
+            en: 'Seedpipe refused the token. Select Connect under Settings > Seedpipe.',
+            ru: 'Seedpipe не принял токен. Выберите «Подключиться» в Настройки > Seedpipe.',
+            uk: 'Seedpipe не прийняв токен. Виберіть «Підключитися» в Налаштування > Seedpipe.'
+        },
+        seedpipe_err_type_token: {
+            en: 'This address takes no access requests. Enter the management token under Settings > Seedpipe.',
+            ru: 'Этот адрес не принимает запросы доступа. Введите токен управления в Настройки > Seedpipe.',
+            uk: 'Ця адреса не приймає запити доступу. Введіть токен керування в Налаштування > Seedpipe.'
         },
         seedpipe_err_local: {
             en: 'Seedpipe answers only this device. Turn on Control from network in the TV app (or serve --lan-control).',
@@ -360,10 +385,13 @@
 
     /** What to tell the user about a failed call. */
     function explain(problem) {
+        if (problem.text) return t(problem.text);
         if (!problem.status && problem.reach === 'down') return t('seedpipe_err_down');
         if (!problem.status && problem.reach === 'blocked') return t('seedpipe_err_blocked');
         if (!problem.status) return t('seedpipe_err_unreachable');
-        if (problem.status === 401 || problem.code === 'too-many-attempts') return t('seedpipe_err_token');
+        if (problem.status === 401 || problem.code === 'too-many-attempts') {
+            return t(takesNoRequests === server() ? 'seedpipe_err_type_token' : 'seedpipe_err_token');
+        }
         if (problem.code === 'local-control-only') return t('seedpipe_err_local');
         if (problem.code === 'metadata-timeout' || problem.code === 'metadata-unavailable') return t('seedpipe_err_metadata');
         if (problem.code === 'torrent-fetch-failed') return t('seedpipe_err_fetch') + (problem.detail ? ' (' + problem.detail + ')' : '');
@@ -373,6 +401,105 @@
     function notify(problem) {
         // Lampa shows a notice as HTML.
         Lampa.Noty.show(escapeHtml(explain(problem)), { style: 'error', time: 6000 });
+    }
+
+    // --------------------------------------------------------------- access
+
+    /** A server that takes no access requests: it needs no token, or is older. */
+    var takesNoRequests = null;
+    /** How often to ask whether access was allowed. */
+    var CLAIM_EVERY_MS = 2000;
+
+    /** Whether being allowed in Seedpipe can fix this failure. */
+    function needsAccess(problem) {
+        return problem.status === 401 || problem.code === 'too-many-attempts' ||
+            problem.code === 'local-control-only' || (!problem.status && problem.reach === 'blocked');
+    }
+
+    /** Whether the Seedpipe app on this Android TV can be opened by link. */
+    function opensApp(base) {
+        return LOOPBACK.test(base) && Lampa.Platform.is('android') && !!window.AndroidJS &&
+            typeof window.AndroidJS.openBrowser === 'function';
+    }
+
+    /**
+     * Ask Seedpipe for its token, so that nobody types it: the open modal shows
+     * a number, the user selects Allow where Seedpipe shows the same one, and
+     * the token is saved here. On the TV Seedpipe runs on, its question opens
+     * over Lampa. `ready()` once allowed, or when the server takes no requests.
+     */
+    function connect(ctx, ready, refused) {
+        var base = server();
+        ctx.asked = true;
+        if (takesNoRequests === base) return ready();
+        api('POST', '/api/v1/access/ask', { name: 'Lampa' }, function (asked) {
+            if (ctx.cancelled) return;
+            if (!asked || !asked.secret) return refused({ status: 0 });
+            Lampa.Modal.update($('<div class="broadcast__text"></div>')
+                .append($('<div></div>').text(t('seedpipe_asking')))
+                .append($('<div></div>').text(t('seedpipe_asking_where')))
+                .append($('<div style="font-size:3em;font-weight:bold"></div>').text(asked.code)));
+            if (opensApp(base)) {
+                try {
+                    window.AndroidJS.openBrowser('seedpipe://connect');
+                } catch (e) { /* the question also shows in the app and the console */ }
+            }
+            var claim = function () {
+                if (ctx.cancelled) return;
+                api('POST', '/api/v1/access/claim', { secret: asked.secret }, function (answer) {
+                    if (ctx.cancelled) return;
+                    var status = answer && answer.status;
+                    if (status === 'pending') return setTimeout(claim, CLAIM_EVERY_MS);
+                    if (status !== 'allowed' || !answer.token) return refused({ text: 'seedpipe_err_denied' });
+                    Lampa.Storage.set('seedpipe_token', answer.token);
+                    Lampa.Modal.update(Lampa.Template.get('modal_loading'));
+                    ready();
+                }, function (problem) {
+                    if (ctx.cancelled) return;
+                    refused(problem.status === 404 ? { text: 'seedpipe_err_expired' } : problem);
+                });
+            };
+            setTimeout(claim, CLAIM_EVERY_MS);
+        }, function (problem) {
+            if (problem.status === 404) takesNoRequests = base;
+            if (ctx.cancelled) return;
+            if (problem.status !== 404) return refused(problem);
+            ready();
+        });
+    }
+
+    /** Run `start` for a selection, asking for access first when there is no token. */
+    function withAccess(ctx, start) {
+        ctx.retry = start;
+        if (token()) return start();
+        connect(ctx, start, function (problem) { fail(ctx, problem); });
+    }
+
+    /** Get access in a modal of its own; `back` runs when that did not work out. */
+    function connectModal(wake, ready, back) {
+        closeSession();
+        // Asked for afresh: the server may have been updated or given a token since.
+        takesNoRequests = null;
+        var enabled = Lampa.Controller.enabled().name;
+        var ctx = {
+            cancelled: false,
+            back: function () {
+                Lampa.Controller.toggle(enabled);
+                if (back) back();
+            }
+        };
+        session = ctx;
+        loadingModal(ctx);
+        var ask = function () {
+            connect(ctx, function () {
+                ctx.cancelled = true;
+                Lampa.Modal.close();
+                Lampa.Controller.toggle(enabled);
+                ready();
+            }, function (problem) { fail(ctx, problem); });
+        };
+        if (wake) whenRunning(ctx, ask);
+        else ask();
     }
 
     // ---------------------------------------------------------------- files
@@ -621,6 +748,10 @@
 
     function fail(ctx, problem) {
         if (ctx.cancelled) return;
+        // Once per selection: be let in, then go on with what was selected.
+        if (ctx.retry && !ctx.asked && needsAccess(problem)) {
+            return connect(ctx, ctx.retry, function (refusal) { fail(ctx, refusal); });
+        }
         Lampa.Modal.update(Lampa.Template.get('error', { title: escapeHtml(t('title_error')), text: escapeHtml(explain(problem)) }));
     }
 
@@ -645,8 +776,7 @@
     /** Only an explicit local playback request may wake the Android service. */
     function whenRunning(ctx, ready) {
         var base = server();
-        if (!LOOPBACK.test(base) || !Lampa.Platform.is('android') || !window.AndroidJS ||
-                typeof window.AndroidJS.openBrowser !== 'function') return ready();
+        if (!opensApp(base)) return ready();
 
         // The script is public even with Web apps off. Probe without credentials
         // so neither a refused token nor a slow torrent add can cause a launch.
@@ -661,7 +791,8 @@
                     if (xhr.status || xhr.statusText === 'timeout') return ready();
                     if (!polls) {
                         try {
-                            window.AndroidJS.openBrowser('seedpipe://start');
+                            // Not allowed in yet: Web apps may be off, which `start` needs.
+                            window.AndroidJS.openBrowser(token() ? 'seedpipe://start' : 'seedpipe://connect');
                         } catch (e) {
                             return fail(ctx, { reach: 'down' });
                         }
@@ -689,9 +820,11 @@
         session = ctx;
         loadingModal(ctx);
         whenRunning(ctx, function () {
-            register(ctx, link, function (hash) {
-                ctx.hash = hash;
-                showFiles(ctx);
+            withAccess(ctx, function () {
+                register(ctx, link, function (hash) {
+                    ctx.hash = hash;
+                    showFiles(ctx);
+                });
             });
         });
         return ctx;
@@ -703,7 +836,9 @@
         var ctx = { movie: movie || {}, hash: hash, back: back, cancelled: false, focusFile: fileIndex };
         session = ctx;
         loadingModal(ctx);
-        whenRunning(ctx, function () { showFiles(ctx); });
+        whenRunning(ctx, function () {
+            withAccess(ctx, function () { showFiles(ctx); });
+        });
     }
 
     function showFiles(ctx) {
@@ -1251,42 +1386,58 @@
         page.use({
             onCreate: function () {
                 var self = this;
+                var asked = false;
+                // A late answer must not ask over what the user went on to.
+                var left = function () {
+                    var active = Lampa.Activity.active();
+                    return !!(active && active.activity && object.activity && active.activity !== object.activity);
+                };
+                var connectFirst = function () {
+                    asked = true;
+                    connectModal(false, load, function () { self.empty(); });
+                };
                 var failed = function (problem) {
+                    if (!asked && !left() && needsAccess(problem)) return connectFirst();
                     notify(problem);
                     self.empty();
                 };
-                api('GET', '/api/v1/resume', undefined, function (resume) {
-                    api('GET', '/api/v1/torrents?sort=added&order=desc&limit=500', undefined, function (torrents) {
-                        var byHash = {};
-                        (torrents || []).forEach(function (torrent) { byHash[torrent.info_hash] = torrent; });
-                        var seen = {};
-                        var cards = [];
-                        var add = function (torrent, file) {
-                            if (!torrent || seen[torrent.info_hash]) return;
-                            seen[torrent.info_hash] = true;
-                            var movie = cardOf(torrent);
-                            cards.push({
-                                title: movie.title,
-                                original_title: movie.original_title,
-                                original_name: movie.original_name,
-                                poster: torrent.poster_url,
-                                img: torrent.poster_url,
-                                poster_path: movie.poster_path,
-                                release_date: '',
-                                hash: torrent.info_hash,
-                                file: file,
-                                movie: movie,
-                                params: { module: cardModules }
+                var load = function () {
+                    api('GET', '/api/v1/resume', undefined, function (resume) {
+                        api('GET', '/api/v1/torrents?sort=added&order=desc&limit=500', undefined, function (torrents) {
+                            var byHash = {};
+                            (torrents || []).forEach(function (torrent) { byHash[torrent.info_hash] = torrent; });
+                            var seen = {};
+                            var cards = [];
+                            var add = function (torrent, file) {
+                                if (!torrent || seen[torrent.info_hash]) return;
+                                seen[torrent.info_hash] = true;
+                                var movie = cardOf(torrent);
+                                cards.push({
+                                    title: movie.title,
+                                    original_title: movie.original_title,
+                                    original_name: movie.original_name,
+                                    poster: torrent.poster_url,
+                                    img: torrent.poster_url,
+                                    poster_path: movie.poster_path,
+                                    release_date: '',
+                                    hash: torrent.info_hash,
+                                    file: file,
+                                    movie: movie,
+                                    params: { module: cardModules }
+                                });
+                            };
+                            (resume || []).forEach(function (entry) {
+                                add(byHash[entry.info_hash] || entry, entry.file_index);
                             });
-                        };
-                        (resume || []).forEach(function (entry) {
-                            add(byHash[entry.info_hash] || entry, entry.file_index);
-                        });
-                        (torrents || []).forEach(function (torrent) { if (!torrent.temporary) add(torrent); });
-                        if (cards.length) self.build({ results: cards });
-                        else self.empty();
+                            (torrents || []).forEach(function (torrent) { if (!torrent.temporary) add(torrent); });
+                            if (cards.length) self.build({ results: cards });
+                            else self.empty();
+                        }, failed);
                     }, failed);
-                }, failed);
+                };
+                if (token() || takesNoRequests === server()) load();
+                // Lampa starts the page right after this, which closes an open modal.
+                else setTimeout(function () { if (!left()) connectFirst(); }, 0);
             },
             onInstance: function (item, data) {
                 item.use({
@@ -1368,7 +1519,10 @@
     }
 
     /** Seedpipe's torrents as a simple list, for Lampa without Lampa.Maker. */
-    function torrentList() {
+    function torrentList(asked) {
+        if (!asked && !token() && takesNoRequests !== server()) {
+            return connectModal(false, function () { torrentList(true); });
+        }
         var enabled = Lampa.Controller.enabled().name;
         api('GET', '/api/v1/torrents?sort=added&order=desc&limit=200', undefined, function (torrents) {
             var items = (torrents || []).filter(function (torrent) { return !torrent.temporary; }).map(function (torrent) {
@@ -1385,7 +1539,10 @@
                     openRegistered(item.torrent.info_hash, cardOf(item.torrent), undefined, enabled);
                 }
             });
-        }, notify);
+        }, function (problem) {
+            if (asked || !needsAccess(problem)) return notify(problem);
+            connectModal(false, function () { torrentList(true); });
+        });
     }
 
     function replacingMyTorrents() {
@@ -1461,9 +1618,16 @@
             param: { name: 'seedpipe_test', type: 'button' },
             field: { name: t('seedpipe_test'), description: 'seedpipe ' + VERSION },
             onChange: function () {
-                api('GET', '/api/v1/torrents?limit=1', undefined, function () {
-                    Lampa.Noty.show(escapeHtml(t('seedpipe_connected') + ' (' + server() + ')'));
-                }, notify, 10000);
+                var check = function (asked) {
+                    api('GET', '/api/v1/torrents?limit=1', undefined, function () {
+                        Lampa.Noty.show(escapeHtml(t('seedpipe_connected') + ' (' + server() + ')'));
+                    }, function (problem) {
+                        if (asked || !needsAccess(problem)) return notify(problem);
+                        connectModal(true, function () { check(true); });
+                    }, 10000);
+                };
+                if (token()) check(false);
+                else connectModal(true, function () { check(true); });
             }
         });
     }
@@ -1508,13 +1672,19 @@
                         var link = element.MagnetUri || element.Link || element.InfoHash;
                         if (!link) return Lampa.Noty.show(t('seedpipe_no_link'));
                         var body = addBody(link, (Lampa.Activity.active() || {}).movie);
-                        api('POST', '/api/v1/torrents', body, function () {
-                            Lampa.Noty.show(t('seedpipe_added'));
-                        }, function (problem) {
-                            // Still resolving: the server keeps going and registers it.
-                            if (problem.status === 503) Lampa.Noty.show(t('seedpipe_added'));
-                            else notify(problem);
-                        }, 60000);
+                        var add = function (asked) {
+                            api('POST', '/api/v1/torrents', body, function () {
+                                Lampa.Noty.show(t('seedpipe_added'));
+                            }, function (problem) {
+                                // Still resolving: the server keeps going and registers it.
+                                if (problem.status === 503) Lampa.Noty.show(t('seedpipe_added'));
+                                else if (!asked && needsAccess(problem)) connectModal(true, function () { add(true); });
+                                else notify(problem);
+                            }, 60000);
+                        };
+                        // Lampa closes the menu after this, back to the page under it.
+                        if (token() || takesNoRequests === server()) add(false);
+                        else setTimeout(function () { connectModal(true, function () { add(true); }); }, 0);
                     };
                 });
             }

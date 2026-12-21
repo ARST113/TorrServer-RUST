@@ -86,7 +86,7 @@ On Android 17 and later, Android asks at launch to allow Seedpipe **Nearby devic
 
 The console uses plain HTTP, so use it only on a network you trust. To guard against DNS rebinding, it accepts only requests addressed to an IP literal, so over a VPN such as Tailscale use the shown address with the TV's VPN IP (`<tv-ip>`) rather than its DNS name. Rejected sign-ins are limited to about one per second.
 
-The management token (also of the form `XXXX-XXXX`) is the API credential. The **Phone** screen shows it only with **Control from network** or **Web apps** on (see [Settings](#settings)). Unless **Control from network** is on, the REST API under `/api/v1`, and the token on playback routes, are accepted only from the TV itself; the one exception is `GET /metrics` with `Authorization: Bearer <token>`, so a Prometheus server on the LAN can scrape it.
+The management token (also of the form `XXXX-XXXX`) is the API credential. The **Phone** screen shows it only with **Control from network** or **Web apps** on (see [Settings](#settings)). Unless **Control from network** is on, the REST API under `/api/v1`, and the token on playback routes, are accepted only from the TV itself, with two exceptions: `GET /metrics` with `Authorization: Bearer <token>`, so a Prometheus server on the LAN can scrape it, and an app asking for access, which needs no token and gets nothing until you select **Allow**.
 
 ## Settings
 
@@ -100,7 +100,7 @@ The management token (also of the form `XXXX-XXXX`) is the API credential. The *
 
 - **Web console** (on by default) serves the phone and browser console. Off, the **Phone** screen says so and shows no QR code; the API and playback keep working.
 - **Control from network** (off by default) accepts the REST API from the LAN with the token in a header, as in `seedpipe ls --server http://<tv-ip>:7373 --token XXXX-XXXX --allow-http`; the **Phone** screen then shows the API address and the token. The token crosses the network in cleartext, so turn it on only on a network you trust.
-- **Web apps** (off by default) lets web pages of any origin, such as Lampa on the TV or (with **Control from network**) on another device, call the API and read its answers. They still need the token in a header, which the **Phone** screen then shows with the address to enter. Apps on this TV can also start the engine. The [Lampa plugin](lampa.md) does this when you select a torrent.
+- **Web apps** (off by default) lets web pages of any origin, such as Lampa on the TV or (with **Control from network**) on another device, call the API and read its answers. They still need the token, which they get when you allow them: an app such as Lampa asks, Seedpipe shows its name and a two-digit number over it or on Home, and **Allow** hands the token over and turns this setting on (for an app on another device, **Control from network** too). Apps on this TV can also start the engine, as the [Lampa plugin](lampa.md) does when you select a torrent. An app that asks for access can start it with **Web apps** off too, since allowing it is what turns this on.
 - **DLNA for smart TVs** (off by default); see [DLNA for smart TVs](#dlna-for-smart-tvs).
 - **Network access** sets up HTTPS and the web origins allowed to use it; see [Network access](#network-access). It applies without a restart.
 - **Start with the TV** (on by default); see [Start with the TV](#start-with-the-tv).

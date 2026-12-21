@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { carriedMarks, cleanDetails, isTorrentFile, linkIn, magnetHash, normalHash, playlistFrom, serverOrigin, sitePattern, startFile } from './extension/torrent.js';
+import { carriedMarks, cleanDetails, isTorrentFile, linkIn, magnetHash, normalHash, playlistFrom, serverOrigin, sitePattern } from './extension/torrent.js';
 
 const root = new URL('./extension/', import.meta.url);
 const read = (name) => readFileSync(new URL(name, root), 'utf8');
@@ -69,12 +69,6 @@ assert.deepEqual(
   },
 );
 
-// Playing starts where the user is, not at the largest episode; a sample never wins.
-const season = [file(0, 'S/e10.mkv', { bytes: 999 }), file(1, 'S/e2.mkv'), file(2, 'S/e1.mkv'), file(3, 'S/a-sample.mkv', { bytes: 9 }), file(4, 'S/a.nfo')];
-assert.equal(startFile(season), 2);
-assert.equal(startFile(season.map((one) => ({ ...one, watched: one.index === 2 }))), 1);
-assert.equal(startFile(season.map((one) => (one.index === 0 ? { ...one, resume_at: 7 } : one))), 0);
-assert.equal(startFile([file(0, 'a.nfo')]), undefined);
 const m3u = `#EXTM3U\n#EXTINF:-1,one\nhttp://h/stream/${HASH}/1?p=1\n#EXTINF:-1,two\n#EXTVLCOPT:x\nhttp://h/stream/${HASH}/11?p=1\n`;
 assert.equal(playlistFrom(m3u, HASH, 11), `#EXTM3U\n#EXTINF:-1,two\n#EXTVLCOPT:x\nhttp://h/stream/${HASH}/11?p=1\n`);
 assert.equal(playlistFrom(m3u, HASH, 1), m3u);

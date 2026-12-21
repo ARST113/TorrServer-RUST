@@ -191,24 +191,34 @@ async fn stream_shortcut_only_redirects_registered_torrents() {
 }
 
 #[tokio::test]
-async fn stream_shortcut_defaults_to_the_largest_media_file() {
+async fn shortcuts_start_where_the_console_and_cli_do() {
     let named: Vec<(String, u64)> = [
-        ("Movie.sample.mkv", 20_000u64),
-        ("extras.iso", 90_000),
-        ("Movie.mkv", 60_000),
-        ("Movie.nfo", 300),
+        ("S01E01.mkv", 30_000u64),
+        ("S01E02.mkv", 60_000),
+        ("S01E03.mkv", 40_000),
+        ("S01E01.sample.mkv", 5_000),
+        ("notes.nfo", 300),
     ]
     .iter()
     .map(|(n, l)| (n.to_string(), *l))
     .collect();
     let fx = Fixture::named(16 * 1024, &named, 17);
-    let engine = Engine::start(EngineConfig {
-        dht: false,
-        listen: None,
-        ..EngineConfig::default()
-    })
+    // A stored record, so watched marks can be kept.
+    use seedpipe_engine::{MemStore, MetaStore, TorrentRecord};
+    let store = std::sync::Arc::new(MemStore::default());
+    store
+        .save_meta(&TorrentRecord::from_meta(&fx.meta(), 1), &fx.meta_info)
+        .unwrap();
+    let engine = Engine::start_with_store(
+        EngineConfig {
+            dht: false,
+            listen: None,
+            ..EngineConfig::default()
+        },
+        store,
+    )
     .await;
-    let torrent = engine.add(fx.meta(), AddOptions::default()).unwrap();
+    assert_eq!(engine.restore().await.unwrap(), 1);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(seedpipe_httpd::serve(
@@ -216,20 +226,39 @@ async fn stream_shortcut_defaults_to_the_largest_media_file() {
         listener,
         std::future::pending(),
     ));
-    let hash = torrent.info_hash().as_string();
-    let redirect = request(addr, "GET", &format!("/stream?link={hash}"), &[]).await;
-    assert_eq!(redirect.status, 302);
-    assert_eq!(
-        redirect.header("location"),
-        Some(format!("/stream/{hash}/2/Movie.mkv").as_str())
-    );
+    let hash = fx.info_hash.as_string();
+    let starts = || async {
+        let redirect = request(addr, "GET", &format!("/stream?link={hash}"), &[]).await;
+        assert_eq!(redirect.status, 302);
+        let body = format!(r#"{{"link":"{hash}","prebuffer_seconds":0}}"#);
+        let play = request_with_body(
+            addr,
+            "POST",
+            "/api/v1/play",
+            &[("Content-Type", "application/json")],
+            body.as_bytes(),
+        )
+        .await;
+        assert_eq!(play.status, 200, "{}", String::from_utf8_lossy(&play.body));
+        let play: serde_json::Value = serde_json::from_slice(&play.body).unwrap();
+        (
+            redirect.header("location").unwrap().to_owned(),
+            play["file_index"].as_u64().unwrap(),
+        )
+    };
+    // The first episode, not the largest file.
+    assert_eq!(starts().await, (format!("/stream/{hash}/0/S01E01.mkv"), 0));
+    // After the last one watched.
+    let watched = format!("/api/v1/torrents/{hash}/files/0/watched");
+    assert_eq!(request(addr, "PUT", &watched, &[]).await.status, 204);
+    assert_eq!(starts().await, (format!("/stream/{hash}/1/S01E02.mkv"), 1));
     // An explicit file still wins.
-    let chosen = request(addr, "GET", &format!("/stream?link={hash}&file=1"), &[]).await;
+    let chosen = request(addr, "GET", &format!("/stream?link={hash}&file=2"), &[]).await;
     assert!(
         chosen
             .header("location")
             .unwrap()
-            .starts_with(&format!("/stream/{hash}/1/"))
+            .starts_with(&format!("/stream/{hash}/2/"))
     );
     engine.shutdown().await;
 }

@@ -146,14 +146,15 @@ pub(crate) async fn play(
     }
     let ih = entry.info_hash().as_string();
     let files = entry.files();
+    let record = engine.record(&entry.info_hash());
     let index = input
         .file
-        .or_else(|| crate::main_file(&files).map(|f| f.0))
+        .or_else(|| crate::start_file::start_file_of(&files, record.as_ref()))
         .filter(|&i| files.get(i as usize).is_some_and(|f| !f.padding))
         .ok_or_else(|| api::FILE_NOT_FOUND.into_response())?;
     let file = &files[index as usize];
-    let mark = engine
-        .record(&entry.info_hash())
+    let mark = record
+        .as_ref()
         .and_then(|record| record.resume_of(index))
         .filter(|mark| mark.in_progress(file.len));
     let start = input

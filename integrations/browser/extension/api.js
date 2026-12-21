@@ -1,6 +1,6 @@
 // The Seedpipe server's REST API (docs/http-api.md).
 import { language, t } from './i18n.js';
-import { magnetHash, normalHash, playlistFrom, sitePattern, startFile } from './torrent.js';
+import { magnetHash, normalHash, playlistFrom, sitePattern } from './torrent.js';
 
 /** Chrome stops a service worker whose fetch has no answer after 30 s. */
 const TIMEOUT_MS = 28_000;
@@ -94,12 +94,15 @@ async function addFile(profile, file, fields, temporary) {
   }
 }
 
-/** Signed links for where a registered torrent is best started (`startFile`), with that file's prebuffer running. */
+/**
+ * Signed links for where a registered torrent is best started, with that
+ * file's prebuffer running. The server picks the file by the rule the TV app,
+ * the web console and the CLI share.
+ */
 export async function play(profile, infoHash) {
-  const files = (await call(profile, `/api/v1/torrents/${infoHash}/files`)).data;
   const { data } = await call(profile, '/api/v1/play', {
     method: 'POST',
-    json: { link: infoHash, file: startFile(files), wait_seconds: 20 },
+    json: { link: infoHash, wait_seconds: 20 },
   });
   return data;
 }

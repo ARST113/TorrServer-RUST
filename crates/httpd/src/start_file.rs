@@ -1,8 +1,9 @@
 //! Where playback of a torrent starts when no file is named and none stopped
 //! part-way: after the last file watched, else at the first episode or the film.
-//! The CLI, the web console and, with its own copy (`StartFile.java`), the TV
-//! app follow this one rule; `testdata/start_file.txt` holds the cases both
-//! copies must pass.
+//! The CLI, the web console, the API (`POST /api/v1/play`, `GET /stream?link=`)
+//! and, with its own copy (`StartFile.java`), the TV app follow this one rule;
+//! `testdata/start_file.txt` holds the cases both copies must pass.
+//! [`start_file`] puts the whole choice together.
 
 use std::collections::HashMap;
 
@@ -55,6 +56,84 @@ pub fn first_file(ordered: &[Playable<'_>]) -> Option<usize> {
         is_video(file.path) && !beside && (i == largest || file.len < ordered[largest].len / 2)
     });
     if film { Some(largest) } else { first }
+}
+
+/// A file of a torrent as [`start_file`] sees it.
+#[derive(Clone, Copy, Debug)]
+pub struct TorrentFile<'a> {
+    /// Its path in the torrent, folders joined with `/`.
+    pub path: &'a str,
+    pub len: u64,
+    /// A padding file, which is never picked.
+    pub padding: bool,
+    /// Watched to the end: marked so, or its resume mark is at the end.
+    pub watched: bool,
+    /// Stopped part-way and worth resuming: when that mark was saved.
+    pub stopped_at: Option<u64>,
+}
+
+/// Which of `files` (a position in it) to play when none is named: the file
+/// stopped part-way most recently; else, among media files in natural order of
+/// their paths, the one after the last watched ([`next_up`]), else the first
+/// episode or the film ([`first_file`]); else, without media, the largest file.
+/// `None` only without a file that is not padding.
+pub fn start_file(files: &[TorrentFile<'_>]) -> Option<usize> {
+    let real = || (0..files.len()).filter(|&i| !files[i].padding);
+    if let Some((_, i)) = real()
+        .filter_map(|i| files[i].stopped_at.map(|at| (at, i)))
+        .max_by_key(|&(at, _)| at)
+    {
+        return Some(i);
+    }
+    let mut media: Vec<usize> = real()
+        .filter(|&i| {
+            files[i]
+                .path
+                .rsplit('/')
+                .next()
+                .is_some_and(crate::is_media)
+        })
+        .collect();
+    media.sort_by(|&a, &b| crate::natural_cmp(files[a].path, files[b].path));
+    let ordered: Vec<Playable<'_>> = media
+        .iter()
+        .map(|&i| Playable {
+            path: files[i].path,
+            len: files[i].len,
+            watched: files[i].watched,
+        })
+        .collect();
+    if let Some(at) = next_up(&ordered).or_else(|| first_file(&ordered)) {
+        return Some(media[at]);
+    }
+    // The first of equal sizes, so the choice is stable.
+    real().max_by(|&i, &j| files[i].len.cmp(&files[j].len).then(j.cmp(&i)))
+}
+
+/// [`start_file`] over a torrent's stored files and its watch record: the
+/// file index the API plays when the request names none.
+pub(crate) fn start_file_of(
+    files: &[seedpipe_engine::StoredFile],
+    record: Option<&seedpipe_engine::TorrentRecord>,
+) -> Option<u32> {
+    let paths: Vec<String> = files.iter().map(|f| f.path.join("/")).collect();
+    let view: Vec<TorrentFile<'_>> = files
+        .iter()
+        .zip(&paths)
+        .enumerate()
+        .map(|(i, (f, path))| {
+            let mark = record.and_then(|r| r.resume_of(i as u32));
+            TorrentFile {
+                path,
+                len: f.len,
+                padding: f.padding,
+                watched: record.is_some_and(|r| r.watched_at(i as u32).is_some())
+                    || mark.is_some_and(|m| m.is_finished(f.len)),
+                stopped_at: mark.filter(|m| m.in_progress(f.len)).map(|m| m.at),
+            }
+        })
+        .collect();
+    start_file(&view).map(|i| i as u32)
 }
 
 /// The positions of the files a torrent is about, in order. Beside videos,
@@ -336,6 +415,50 @@ fn season_episode(path: &str) -> Option<(u32, u32)> {
 mod tests {
     use super::*;
     use crate::natural_cmp;
+
+    #[test]
+    fn start_file_resumes_then_follows_the_shared_rule() {
+        let file = |path, len| TorrentFile {
+            path,
+            len,
+            padding: false,
+            watched: false,
+            stopped_at: None,
+        };
+        let mut season = vec![
+            file("Show/S01E10.mkv", 1000),
+            file("Show/S01E02.mkv", 900),
+            file("Show/S01E01.mkv", 950),
+            file("Show/sample.mkv", 10),
+            file("Show/notes.nfo", 5),
+        ];
+        assert_eq!(
+            start_file(&season),
+            Some(2),
+            "the first episode, not the largest"
+        );
+        season[2].watched = true;
+        assert_eq!(
+            start_file(&season),
+            Some(1),
+            "the one after the last watched"
+        );
+        season[0].stopped_at = Some(5);
+        season[4].stopped_at = Some(9);
+        assert_eq!(start_file(&season), Some(4), "the latest stopped part-way");
+        let film = [
+            file("Film/sample.mkv", 50),
+            file("Film/Film.mkv", 5000),
+            file("Film/Film.srt", 9000),
+        ];
+        assert_eq!(start_file(&film), Some(1), "the film, not its sample");
+        let mut docs = vec![file("a.txt", 5), file("b.pdf", 50), file(".pad", 500)];
+        docs[2].padding = true;
+        assert_eq!(start_file(&docs), Some(1), "the largest file without media");
+        docs[2].stopped_at = Some(1);
+        assert_eq!(start_file(&docs), Some(1), "padding is never picked");
+        assert_eq!(start_file(&docs[2..]), None);
+    }
 
     /// The cases the TV app's rule passes too (`StartFileTest.java`).
     #[test]

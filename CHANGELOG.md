@@ -44,6 +44,11 @@ date when cutting the release.
   button now choose where a torrent starts by one rule: the file after the
   last watched, else the first episode or the film. Files named as samples or
   extras, specials and separate sound tracks are passed over.
+- `POST /api/v1/play` and `GET /stream?link=` without `file`, and the Chrome
+  extension's **Add and play**, now start where `seedpipe play`, the web
+  console and the TV app do: the file stopped part-way most recently, else the
+  one after the last watched, else the first episode or the film. They used to
+  pick the largest media file, and the extension had a rule of its own.
 - TV app: adding a torrent no longer asks for its category. Turn the question
   back on with **Settings > Library > Ask for a category**; without it, a
   torrent is added uncategorized and **Edit** sets the category later.

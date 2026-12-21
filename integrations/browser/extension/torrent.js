@@ -98,22 +98,7 @@ export function cleanDetails({ title, poster_url, description_url } = {}) {
   return clean;
 }
 
-const VIDEO = /\.(mkv|mp4|m4v|webm|avi|mov|ts|m2ts|mpe?g|wmv|ogv)$/i;
 const pathOf = (file) => file.path.join('/');
-
-/**
- * The file to start with: the video stopped part-way last, else the first
- * unwatched one in episode order, leaving out samples and extras (under a third
- * of the largest). Undefined leaves the choice to the server.
- */
-export function startFile(files) {
-  const videos = files.filter((file) => VIDEO.test(pathOf(file)));
-  const stopped = videos.filter((file) => file.resume_at && !file.watched).sort((a, b) => b.resume_at - a.resume_at);
-  if (stopped.length) return stopped[0].index;
-  const largest = Math.max(...videos.map((file) => file.bytes));
-  const episodes = videos.filter((file) => file.bytes * 3 >= largest).sort((a, b) => pathOf(a).localeCompare(pathOf(b), undefined, { numeric: true }));
-  return (episodes.find((file) => !file.watched) ?? episodes[0])?.index;
-}
 
 /**
  * An M3U playlist without the entries before file `index`, which starts at

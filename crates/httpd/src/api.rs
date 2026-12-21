@@ -1427,10 +1427,14 @@ pub(crate) async fn link_stream(
     if let Entry::Active(torrent) = &torrent {
         torrent.touch();
     }
-    // Without a file: the main video (or track), not a sample or an .nfo.
+    // Without a file: where watching stopped, else the next episode, the
+    // first one or the film, as the console, the TV app and the CLI start.
     let file = input
         .file
-        .or_else(|| crate::main_file(&torrent.files()).map(|f| f.0))
+        .or_else(|| {
+            let record = engine.record(&torrent.info_hash());
+            crate::start_file::start_file_of(&torrent.files(), record.as_ref())
+        })
         .filter(|&i| torrent.file(i).is_some_and(|f| !f.padding))
         .map(FileIdx)
         .ok_or_else(|| FILE_NOT_FOUND.into_response())?;

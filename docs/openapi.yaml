@@ -770,8 +770,11 @@ paths:
       description: >-
         Registers the link unless it already is (waiting up to wait_seconds,
         65 s by default, 5 s past the metadata timeout, for a magnet's
-        metadata; the wait ends as soon as it arrives), picks the file (the
-        largest media file unless file is given), starts warming it from
+        metadata; the wait ends as soon as it arrives), picks the file (unless
+        file is given: the file stopped part-way most recently, else the one
+        after the last watched in episode order, else the first episode or
+        the film, as the CLI, web console and TV app start; without media,
+        the largest file), starts warming it from
         start_bytes (default: the file's resume offset when it has an
         in-progress mark, else 0) and returns signed URLs for the file and
         the torrent's playlist. Poll the prebuffer session at
@@ -1330,7 +1333,7 @@ paths:
       - name: file
         in: query
         schema: {$ref: '#/components/schemas/Count'}
-        description: Zero-based file index. Defaults to the largest media file (by extension), or the largest non-padding file when none is media.
+        description: Zero-based file index. Defaults to the file POST /api/v1/play picks.
     get:
       tags: [Streaming]
       operationId: redirectToStream
@@ -1952,7 +1955,7 @@ components:
       required: [link]
       properties:
         link: {type: string, description: 'BitTorrent v1 magnet, hexadecimal info hash, or http(s) URL of a .torrent file, which the server fetches (16 MiB, 20 s, 5 redirects; a redirect to a magnet is followed; only public addresses, on every hop, unless the daemon runs with serve --fetch-private).'}
-        file: {type: integer, minimum: 0, maximum: 4294967295, description: Zero-based file index. Default the largest media file (by extension), else the largest file.}
+        file: {type: integer, minimum: 0, maximum: 4294967295, description: 'Zero-based file index. Default: the file stopped part-way most recently, else the one after the last watched, else the first episode or the film; without media, the largest file.'}
         start_bytes: {$ref: '#/components/schemas/Count', description: 'File-relative offset to warm from. Default: the resume offset of an in-progress mark, else 0.'}
         prebuffer_seconds: {$ref: '#/components/schemas/BufferSeconds', description: 'Seconds of media to warm (values above 600 are capped), or auto; 0 starts no session. Default auto.'}
         ttl_seconds: {type: integer, minimum: 1, maximum: 43200, default: 14400, description: Lifetime of the signed URLs.}

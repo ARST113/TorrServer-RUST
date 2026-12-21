@@ -1,10 +1,8 @@
 //! Naming a registered torrent by info hash, hash prefix or title, and picking
 //! one of its files, for the daemon client commands.
 
-use std::cmp::Ordering;
-
 use seedpipe_engine::Id20;
-use seedpipe_httpd::{Playable, first_file, next_up};
+use seedpipe_httpd::{TorrentFile, start_file};
 
 use crate::daemon::{Failure, FileRow, Remote, TORRENTS};
 
@@ -185,16 +183,12 @@ fn is_media(f: &FileRow) -> bool {
     f.path.last().is_some_and(|n| seedpipe_httpd::is_media(n))
 }
 
-fn natural(a: &FileRow, b: &FileRow) -> Ordering {
-    seedpipe_httpd::natural_cmp(&a.path.join("/"), &b.path.join("/"))
-}
-
 /// Which of `files` to play (a position in it). `sel` is a file index or a
-/// unique, case-insensitive part of the path (media files first). Without it:
+/// unique, case-insensitive part of the path (media files first). Without it,
+/// [`seedpipe_httpd::start_file`], as the API, the web console and the TV app:
 /// the file that stopped part-way most recently; else the one after the last
 /// watched to the end, in episode order; else the first episode or the main
-/// feature ([`seedpipe_httpd::next_up`] and [`seedpipe_httpd::first_file`], as
-/// the web console and the TV app); else the largest file. `play --start-over`
+/// feature; else the largest file. `play --start-over`
 /// picks the same file and only drops its resume point.
 pub(crate) fn pick_file(files: &[FileRow], sel: Option<&str>) -> Result<usize, String> {
     if files.is_empty() {
@@ -203,34 +197,19 @@ pub(crate) fn pick_file(files: &[FileRow], sel: Option<&str>) -> Result<usize, S
     if let Some(sel) = sel {
         return match_file(files, sel);
     }
-    let stopped = files
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| f.in_progress())
-        .max_by_key(|(_, f)| f.resume_at.unwrap_or(0));
-    if let Some((i, _)) = stopped {
-        return Ok(i);
-    }
-    let mut media: Vec<usize> = (0..files.len()).filter(|&i| is_media(&files[i])).collect();
-    media.sort_by(|&a, &b| natural(&files[a], &files[b]));
-    let paths: Vec<String> = media.iter().map(|&i| files[i].path.join("/")).collect();
-    let ordered: Vec<Playable<'_>> = media
+    let paths: Vec<String> = files.iter().map(|f| f.path.join("/")).collect();
+    let view: Vec<TorrentFile<'_>> = files
         .iter()
         .zip(&paths)
-        .map(|(&i, path)| Playable {
+        .map(|(f, path)| TorrentFile {
             path,
-            len: files[i].bytes,
-            watched: files[i].watched || files[i].resume_finished,
+            len: f.bytes,
+            padding: false,
+            watched: f.watched || f.resume_finished,
+            stopped_at: f.in_progress().then(|| f.resume_at.unwrap_or(0)),
         })
         .collect();
-    if let Some(at) = next_up(&ordered).or_else(|| first_file(&ordered)) {
-        return Ok(media[at]);
-    }
-    let largest = files
-        .iter()
-        .enumerate()
-        .max_by(|(i, a), (j, b)| a.bytes.cmp(&b.bytes).then(j.cmp(i)));
-    Ok(largest.map_or(0, |(i, _)| i))
+    Ok(start_file(&view).unwrap_or(0))
 }
 
 /// A file index, or a case-insensitive part of the path (media files first).

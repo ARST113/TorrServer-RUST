@@ -77,16 +77,14 @@ pub use i18n::Lang;
 pub use metrics::{HostSample, HostSampler};
 pub use network_access::{NetworkAccess, with_network_access_api};
 pub use pairing::{IssuedCode, PAIRING_CODE_TTL, Pairing, random_short_token, with_pairing_api};
-pub use playlist::{
-    PublicOrigin, is_media, m3u, main_file, media_files, media_files_of, natural_cmp,
-};
+pub use playlist::{PublicOrigin, is_media, m3u, media_files, media_files_of, natural_cmp};
 pub use range::{RangeReq, if_range_allows, parse as parse_range};
 pub use self_signed::{
     SELF_SIGNED_CERT_FILE, SELF_SIGNED_KEY_FILE, SelfSigned, fingerprint_colons, fingerprint_hex,
     self_signed,
 };
 pub use settings_api::{Restart, SaveError, SettingsService, SettingsView, with_settings_api};
-pub use start_file::{Playable, first_file, next_up};
+pub use start_file::{Playable, TorrentFile, first_file, next_up, start_file};
 pub use subtitles::{
     Subtitle, decode as decode_subtitle, preferred as preferred_subtitle, srt_to_vtt,
     subtitle_path, subtitles_of, vtt_path,

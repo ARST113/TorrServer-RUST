@@ -200,14 +200,19 @@ struct RateLimitArgs {
 }
 
 impl RateLimitArgs {
-    /// Set `cfg`'s limits, or say why they are out of range.
-    fn apply(self, cfg: &mut EngineConfig) -> Result<(), String> {
+    /// Why the limits are out of range, if they are.
+    fn check(self) -> Result<(), String> {
         seedpipe_engine::EngineSettings {
             download_limit_kib: self.download_limit,
             upload_limit_kib: self.upload_limit,
             ..Default::default()
         }
-        .validate()?;
+        .validate()
+    }
+
+    /// Set `cfg`'s limits, or say why they are out of range.
+    fn apply(self, cfg: &mut EngineConfig) -> Result<(), String> {
+        self.check()?;
         if let Some(kib) = self.download_limit {
             cfg.download_limit = u64::from(kib) << 10;
         }
@@ -649,7 +654,8 @@ enum Cmd {
             long = "peer-target",
             alias = "peers-target",
             value_name = "COUNT",
-            default_value_t = 80
+            default_value_t = 80,
+            value_parser = parse_peers
         )]
         peers_target: usize,
         /// Concurrent outbound peer connection attempts per torrent; up to twice as
@@ -740,6 +746,15 @@ fn parse_size(s: &str) -> Result<u64, String> {
     };
     n.checked_mul(mult)
         .ok_or_else(|| format!("size too large: {s}"))
+}
+
+/// A peer target: with none, nothing would ever download.
+fn parse_peers(s: &str) -> Result<usize, String> {
+    match s.trim().parse() {
+        Ok(0) => Err("at least 1 peer is needed".to_owned()),
+        Ok(peers) => Ok(peers),
+        Err(_) => Err(format!("not a number of peers: {s}")),
+    }
 }
 
 /// A cache burst size ([`parse_size`]), or `off` (0).

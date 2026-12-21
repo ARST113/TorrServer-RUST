@@ -54,6 +54,14 @@ final class CacheBurst {
         return MemoryPressure.trimPercent(level) > 0;
     }
 
+    /**
+     * How far the cache can grow in all, in MiB, or 0 when it cannot: the engine bursts only to a
+     * size above the memory cache (a burst at or under it is off), as the web console shows it.
+     */
+    static int ceiling(int burstMib, int cacheMib) {
+        return burstMib > cacheMib ? burstMib : 0;
+    }
+
     /** Memory pressure at {@code nowMs}: no burst now nor for {@link #PRESSURE_HOLD_MS}. Returns 0. */
     synchronized long pressure(long nowMs) {
         allowance = 0;

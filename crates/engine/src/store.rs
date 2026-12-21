@@ -452,9 +452,17 @@ pub trait MetaStore: Send + Sync + 'static {
     }
     /// Forget a torrent. Durable when it returns.
     fn remove(&self, info_hash: &Id20) -> Result<(), StoreError>;
-    fn get_value(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError>;
+    /// The value of each of `keys`, all as of one moment.
+    fn get_values(&self, keys: &[&str]) -> Result<Vec<Option<Vec<u8>>>, StoreError>;
+    /// Store every `(key, value)`, or none of them. Durable when it returns.
+    fn put_values(&self, values: &[(&str, &[u8])]) -> Result<(), StoreError>;
+    fn get_value(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        Ok(self.get_values(&[key])?.pop().flatten())
+    }
     /// Durable when it returns.
-    fn put_value(&self, key: &str, value: &[u8]) -> Result<(), StoreError>;
+    fn put_value(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
+        self.put_values(&[(key, value)])
+    }
     /// Make earlier non-durable writes durable.
     fn flush(&self) -> Result<(), StoreError>;
 }
@@ -482,10 +490,10 @@ impl MetaStore for NoStore {
     fn remove(&self, _: &Id20) -> Result<(), StoreError> {
         Ok(())
     }
-    fn get_value(&self, _: &str) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(None)
+    fn get_values(&self, keys: &[&str]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        Ok(vec![None; keys.len()])
     }
-    fn put_value(&self, _: &str, _: &[u8]) -> Result<(), StoreError> {
+    fn put_values(&self, _: &[(&str, &[u8])]) -> Result<(), StoreError> {
         Ok(())
     }
     fn flush(&self) -> Result<(), StoreError> {
@@ -563,11 +571,15 @@ impl MetaStore for MemStore {
         g.info.remove(ih);
         Ok(())
     }
-    fn get_value(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(self.lock().values.get(key).cloned())
+    fn get_values(&self, keys: &[&str]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        let inner = self.lock();
+        Ok(keys.iter().map(|k| inner.values.get(*k).cloned()).collect())
     }
-    fn put_value(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
-        self.write()?.values.insert(key.to_owned(), value.to_vec());
+    fn put_values(&self, values: &[(&str, &[u8])]) -> Result<(), StoreError> {
+        let mut inner = self.write()?;
+        for (key, value) in values {
+            inner.values.insert((*key).to_owned(), value.to_vec());
+        }
         Ok(())
     }
     fn flush(&self) -> Result<(), StoreError> {

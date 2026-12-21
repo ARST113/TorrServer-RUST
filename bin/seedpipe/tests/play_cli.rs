@@ -362,6 +362,56 @@ async fn clients_find_the_daemon_through_the_config_file() {
     assert_eq!(report["config_file"]["found_by"], "default location");
     assert_eq!(report["client"]["server"]["source"], "config file (client)");
     assert_eq!(report["serve"]["cache"]["value"], "32MiB");
+    // `config show` refuses the values serve refuses.
+    for (file, why) in [
+        (r#"{"cache":"1Foo"}"#, "foo"),
+        (r#"{"cache_burst":"many"}"#, "many"),
+        (r#"{"peers":0}"#, "peers"),
+        (r#"{"stall_timeout":5}"#, "stall_timeout"),
+        (r#"{"upload_limit":3}"#, "Upload limit"),
+    ] {
+        std::fs::write(&path, file).unwrap();
+        let out = seedpipe_at_home(home.path(), &["config", "show"]).await;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{file}: {stderr}");
+        assert!(
+            stderr.contains("config file") && stderr.contains(why),
+            "{file}: {stderr}"
+        );
+    }
+    // Null is unset, as for serve.
+    std::fs::write(
+        &path,
+        r#"{"download_limit":null,"cache":null,"peers":null}"#,
+    )
+    .unwrap();
+    let out = seedpipe_at_home(home.path(), &["config", "show", "--json"]).await;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    for key in ["download_limit", "cache", "peers"] {
+        assert_eq!(report["serve"][key]["source"], "default", "{key}: {report}");
+    }
+    // Only what is in effect counts: serve never uses a value the environment
+    // replaces, and one there is checked too.
+    let with_peers = async |peers: &str| {
+        tokio::process::Command::new(env!("CARGO_BIN_EXE_seedpipe"))
+            .args(["config", "show", "--config"])
+            .arg(&path)
+            .env("SEEDPIPE_PEERS", peers)
+            .output()
+            .await
+            .unwrap()
+    };
+    std::fs::write(&path, r#"{"peers":0}"#).unwrap();
+    let out = with_peers("80").await;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    std::fs::write(&path, r#"{"peers":80}"#).unwrap();
+    let out = with_peers("0").await;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("SEEDPIPE_PEERS"), "{stderr}");
     // A typo names the file instead of being ignored.
     std::fs::write(&path, r#"{"client": {"sever": "http://x"}}"#).unwrap();
     let out = seedpipe_at_home(home.path(), &["ls"]).await;

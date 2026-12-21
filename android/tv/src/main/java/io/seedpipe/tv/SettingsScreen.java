@@ -49,6 +49,8 @@ final class SettingsScreen {
     final JSONObject saved;
     final JSONObject defaults;
     final JSONObject running;
+    /** The most this device allows of a setting (cache_mib, peers): the engine starts with no more. */
+    final JSONObject limits;
     final JSONObject draft;
     /** Why the BitTorrent port could not be bound, or null. The engine then listens on running.bt_port, or on none (0). */
     final String btPortError;
@@ -62,17 +64,15 @@ final class SettingsScreen {
         saved = LibraryActivity.orEmpty(state.optJSONObject("saved"));
         defaults = LibraryActivity.orEmpty(state.optJSONObject("defaults"));
         running = LibraryActivity.orEmpty(state.optJSONObject("running"));
+        limits = LibraryActivity.orEmpty(state.optJSONObject("limits"));
         btPortError = state.isNull("bt_port_error") ? null : state.optString("bt_port_error");
         btPortFailed = state.optInt("bt_port_failed", 0);
         updateCheck = running.optBoolean(UPDATE_CHECK, defaults.optBoolean(UPDATE_CHECK, true));
-        if (carried != null) {
-            // Reopened after a restart that did not save these (Web console, Control
-            // from network): the edits made before it stay unsaved, not lost.
-            draft = carried;
-        } else {
-            draft = new JSONObject();
-            for (String key : SETTING_KEYS) if (!saved.isNull(key) && saved.has(key)) LibraryActivity.copy(saved, draft, key);
-        }
+        draft = new JSONObject();
+        for (String key : SETTING_KEYS) if (!saved.isNull(key)) LibraryActivity.copy(saved, draft, key);
+        // Reopened after a restart that did not save these (Web console, Control from
+        // network): the edits made before it stay unsaved, not lost.
+        if (carried != null) apply(carried, draft);
     }
 
     /** Rebuild the screen; focus the row for `focusKey`, or the first row. */
@@ -293,18 +293,16 @@ final class SettingsScreen {
     }
 
     /**
-     * Check automatically: saves the engine's {@link #UPDATE_CHECK} over the saved settings (not
-     * the unsaved edits), and the engine applies it at once, with no restart.
+     * Check automatically: saves the engine's {@link #UPDATE_CHECK} alone (not the unsaved
+     * edits), and the engine applies it at once, with no restart.
      */
     private void saveUpdateCheck(boolean on) {
         app.request(I18n.t("Saving…"), () -> {
-            String json = SeedpipeService.settingsNative();
-            if (json == null) throw new IOException(I18n.t("Seedpipe is stopped. Go back to Home and select Retry."));
-            JSONObject next = LibraryActivity.orEmpty(new JSONObject(json).optJSONObject("saved"));
-            next.put(UPDATE_CHECK, on);
             try {
-                SeedpipeService.saveSettingsNative(next.toString());
-            } catch (IllegalArgumentException | IllegalStateException error) {
+                SeedpipeService.saveSettingsNative(new JSONObject().put(UPDATE_CHECK, on).toString());
+            } catch (IllegalStateException stopped) {
+                throw new IOException(I18n.t("Seedpipe is stopped. Go back to Home and select Retry."));
+            } catch (IllegalArgumentException error) {
                 throw new IOException(error.getMessage());
             }
             return on;
@@ -357,7 +355,7 @@ final class SettingsScreen {
     }
 
     private void applySurface(String key, boolean on) {
-        JSONObject unsaved = draft;
+        JSONObject unsaved = edits();
         app.request(I18n.t("Restarting Seedpipe…"), () -> {
             if (!app.getSharedPreferences("engine", Context.MODE_PRIVATE).edit().putBoolean(key, on).commit()) {
                 throw new IOException(I18n.t("Could not save the setting."));
@@ -620,13 +618,13 @@ final class SettingsScreen {
         boolean set = draft.has(key);
         JSONObject source = set ? draft : defaults;
         return switch (key) {
-            case "cache_mib" -> (set ? "" : I18n.t("Auto") + " · ") + source.optInt(key) + " MiB";
+            case "cache_mib" -> (set ? "" : I18n.t("Auto") + " · ") + nextInt(key) + " MiB";
             case CACHE_BURST -> {
                 int burst = source.optInt(key);
                 if (burst <= 0) yield I18n.t("Off");
                 yield nextBursts() ? I18n.f("Up to %d MiB", burst) : I18n.t("Off: the memory cache is this large already");
             }
-            case "peers" -> (set ? "" : I18n.t("Default") + " · ") + source.optInt(key);
+            case "peers" -> (set ? "" : I18n.t("Default") + " · ") + nextInt(key);
             case "bt_port" -> !set || draft.optInt(key) == 0 ? I18n.t("Automatic") : String.valueOf(draft.optInt(key));
             case "stall_timeout_secs" -> (set ? "" : I18n.t("Default") + " · ") + source.optInt(key) + " " + I18n.t("s");
             default -> I18n.t(source.optBoolean(key) ? "On" : "Off");
@@ -649,22 +647,14 @@ final class SettingsScreen {
                 + " " + I18n.t("Choose another port or Automatic, then Save and restart.");
     }
 
-    /** The value of `key` the next start uses: the draft's, or else the default. */
+    /** The value of `key` the next start uses: the draft's, or else the default, within the device's limit. */
     private int nextInt(String key) {
-        return (draft.has(key) ? draft : defaults).optInt(key);
+        return Math.min((draft.has(key) ? draft : defaults).optInt(key), limits.optInt(key, Integer.MAX_VALUE));
     }
 
     /** Whether the next start lets the cache grow. */
     private boolean nextBursts() {
-        return bursts(nextInt(CACHE_BURST), nextInt("cache_mib"));
-    }
-
-    /**
-     * Whether the cache can grow: the engine bursts only to a size above the memory cache (a burst
-     * at or under it is off), as the web console shows it.
-     */
-    static boolean bursts(int burstMib, int cacheMib) {
-        return burstMib > cacheMib;
+        return CacheBurst.ceiling(nextInt(CACHE_BURST), nextInt("cache_mib")) != 0;
     }
 
     /** "Running: …" when the engine runs with something else than the next start would use. */
@@ -686,12 +676,14 @@ final class SettingsScreen {
             return next.optBoolean(key) != now ? I18n.t(now ? "Running on" : "Running off") + RESTART_NOTE : null;
         }
         if (key.equals(CACHE_BURST)) {
-            boolean now = bursts(running.optInt(CACHE_BURST), running.optInt("cache_mib"));
-            return nextBursts() != now ? I18n.t(now ? "Running on" : "Running off") + RESTART_NOTE : null;
+            int now = CacheBurst.ceiling(running.optInt(CACHE_BURST), running.optInt("cache_mib"));
+            int then = CacheBurst.ceiling(nextInt(CACHE_BURST), nextInt("cache_mib"));
+            if (then == now) return null;
+            return (now == 0 ? I18n.t("Running off") : then == 0 ? I18n.t("Running on") : I18n.f("Running %s", now + " MiB")) + RESTART_NOTE;
         }
         int now = running.optInt(key);
-        if (next.optInt(key) == now) return null;
-        String unit = key.equals("cache_mib") || key.equals(CACHE_BURST) ? " MiB" : key.equals("stall_timeout_secs") ? " " + I18n.t("s") : "";
+        if (nextInt(key) == now) return null;
+        String unit = key.equals("cache_mib") ? " MiB" : key.equals("stall_timeout_secs") ? " " + I18n.t("s") : "";
         return I18n.f("Running %s", now + unit) + RESTART_NOTE;
     }
 
@@ -723,13 +715,14 @@ final class SettingsScreen {
     /** A list dialog: the default first, then fixed values; the current one is checked. */
     private void choose(String key, String heading, String unit, int[] values, String defaultWord) {
         String suffix = unit.isEmpty() ? "" : " " + unit;
-        values = java.util.Arrays.stream(values).filter(v -> v != defaults.optInt(key)).toArray();
+        int most = limits.optInt(key, Integer.MAX_VALUE);
+        values = java.util.Arrays.stream(values).filter(v -> v != defaults.optInt(key) && v <= most).toArray();
         String[] items = new String[values.length + 1];
         items[0] = defaultWord + " (" + defaults.optInt(key) + suffix + ")";
         int checked = draft.has(key) ? -1 : 0;
         for (int i = 0; i < values.length; i++) {
             items[i + 1] = values[i] + suffix;
-            if (draft.has(key) && draft.optInt(key) == values[i]) checked = i + 1;
+            if (draft.has(key) && nextInt(key) == values[i]) checked = i + 1;
         }
         int[] choices = values;
         new AlertDialog.Builder(app).setTitle(heading)
@@ -779,13 +772,37 @@ final class SettingsScreen {
 
     /** Whether a restart would change anything: an edit, or a saved value the engine does not run yet. */
     private boolean changed() {
-        for (String key : SETTING_KEYS) {
-            boolean inDraft = draft.has(key), inSaved = saved.has(key) && !saved.isNull(key);
-            if (inDraft != inSaved) return true;
-            if (inDraft && !String.valueOf(draft.opt(key)).equals(String.valueOf(saved.opt(key)))) return true;
-            if (pending(key)) return true;
-        }
+        if (edits().length() > 0) return true;
+        for (String key : SETTING_KEYS) if (pending(key)) return true;
         return false;
+    }
+
+    /**
+     * What `draft` changes of `saved`, null for a setting put back to its default. Only this is
+     * sent, or kept while the screen reopens, so a save keeps what the web console changed since.
+     */
+    JSONObject edits() {
+        JSONObject edits = new JSONObject();
+        for (String key : SETTING_KEYS) {
+            Object before = saved.isNull(key) ? JSONObject.NULL : saved.opt(key);
+            Object after = draft.isNull(key) ? JSONObject.NULL : draft.opt(key);
+            if (String.valueOf(before).equals(String.valueOf(after))) continue;
+            try {
+                edits.put(key, after);
+            } catch (org.json.JSONException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+        }
+        return edits;
+    }
+
+    /** Make the changes `edits` describes (see {@link #edits()}) to `settings`. */
+    private static void apply(JSONObject edits, JSONObject settings) {
+        for (String key : SETTING_KEYS) {
+            if (!edits.has(key)) continue;
+            if (edits.isNull(key)) settings.remove(key);
+            else LibraryActivity.copy(edits, settings, key);
+        }
     }
 
     /**
@@ -798,10 +815,10 @@ final class SettingsScreen {
             app.showError(I18n.t("Nothing changed, so the engine kept running."));
             return;
         }
-        String json = draft.toString();
+        JSONObject edits = edits();
         app.request(I18n.t("Checking for playback…"), () -> LibraryActivity.api().activeStreams(), streams -> {
             if (streams == 0) {
-                restart(json);
+                restart(edits);
                 return;
             }
             new AlertDialog.Builder(app).setTitle(I18n.t("Restart while playing?"))
@@ -809,19 +826,22 @@ final class SettingsScreen {
                             "%d videos are playing on this TV or another device.")
                             + " " + I18n.t("The restart stops playback for a few seconds."))
                     .setNegativeButton(I18n.t("Cancel"), null)
-                    .setPositiveButton(I18n.t("Restart"), (dialog, which) -> restart(json))
+                    .setPositiveButton(I18n.t("Restart"), (dialog, which) -> restart(edits))
                     .show();
         });
     }
 
     /** Save, restart the engine, wait for it to answer again, then return Home. */
-    private void restart(String json) {
+    private void restart(JSONObject edits) {
         app.request(I18n.t("Restarting the engine…"), () -> {
             try {
-                SeedpipeService.saveSettingsNative(json);
+                SeedpipeService.saveSettingsNative(edits.toString());
             } catch (IllegalArgumentException | IllegalStateException error) {
                 throw new IOException(error.getMessage());
             }
+            // This screen stays when the wait below is cancelled or fails: what is saved now is
+            // then no longer an edit, and putting it back is one.
+            app.runOnUiThread(() -> apply(edits, saved));
             SeedpipeService.restartNative();
             // "restarting" from now until the new engine runs or the restart gives up (the old
             // one keeps answering for half a second meanwhile).

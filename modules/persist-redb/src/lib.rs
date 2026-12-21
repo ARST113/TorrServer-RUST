@@ -284,15 +284,20 @@ impl MetaStore for RedbStore {
         })
     }
 
-    fn get_value(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+    fn get_values(&self, keys: &[&str]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
         let r = self.db.begin_read().map_err(err)?;
         let t = r.open_table(META).map_err(err)?;
-        Ok(t.get(key).map_err(err)?.map(|v| v.value().to_vec()))
+        keys.iter()
+            .map(|key| Ok(t.get(*key).map_err(err)?.map(|v| v.value().to_vec())))
+            .collect()
     }
 
-    fn put_value(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
+    fn put_values(&self, values: &[(&str, &[u8])]) -> Result<(), StoreError> {
         self.write(Durability::Immediate, |w| {
-            w.open_table(META)?.insert(key, value)?;
+            let mut meta = w.open_table(META)?;
+            for (key, value) in values {
+                meta.insert(*key, *value)?;
+            }
             Ok(())
         })
     }

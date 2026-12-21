@@ -56,7 +56,11 @@ pub(super) struct SaveQuery {
 }
 
 impl EngineInput {
-    fn from_saved(saved: &EngineSettings, defaults: &EngineConfig) -> Self {
+    /// What the form shows for `saved`. A field a launch option fixes shows
+    /// that value (`defaults` has it), not one saved before it was fixed.
+    fn from_saved(saved: &EngineSettings, defaults: &EngineConfig, locked: Locked) -> Self {
+        let mut saved = *saved;
+        saved.drop_locked(locked);
         let text = |value: Option<String>| value.unwrap_or_default();
         let on = |value: bool| value.then(|| "on".to_owned());
         Self {
@@ -75,71 +79,50 @@ impl EngineInput {
         }
     }
 
-    /// The settings to save. Fields that launch options lock keep their saved value.
-    fn parse(&self, previous: &EngineSettings, locked: Locked) -> Result<EngineSettings, String> {
-        fn number<T: std::str::FromStr>(text: &str, what: &str) -> Result<Option<T>, String> {
+    /// The settings to save, without the fields launch options lock: they never
+    /// apply, so what they hold is not even read.
+    fn parse(&self, locked: Locked) -> Result<EngineSettings, String> {
+        fn number<T: std::str::FromStr>(
+            locked: bool,
+            text: &str,
+            what: &str,
+        ) -> Result<Option<T>, String> {
             match text.trim() {
                 "" => Ok(None),
+                _ if locked => Ok(None),
                 value => value
                     .parse()
                     .map(Some)
                     .map_err(|_| format!("{what} must be a whole number.")),
             }
         }
-        // Locked fields never apply; the service drops them on save.
-        fn keep<T>(locked: bool, _previous: Option<T>, new: Option<T>) -> Option<T> {
-            if locked { None } else { new }
-        }
-        let settings = EngineSettings {
-            cache_mib: keep(
-                locked.cache,
-                previous.cache_mib,
-                number(&self.cache_mib, "Memory cache")?,
-            ),
-            cache_burst_mib: keep(
-                locked.cache_burst,
-                previous.cache_burst_mib,
-                number(&self.cache_burst_mib, "Cache burst")?,
-            ),
-            peers: keep(
-                locked.peers,
-                previous.peers,
-                number(&self.peers, "Peers per torrent")?,
-            ),
-            bt_port: keep(
+        let mut settings = EngineSettings {
+            cache_mib: number(locked.cache, &self.cache_mib, "Memory cache")?,
+            cache_burst_mib: number(locked.cache_burst, &self.cache_burst_mib, "Cache burst")?,
+            peers: number(locked.peers, &self.peers, "Peers per torrent")?,
+            bt_port: number(
                 locked.bt_port,
-                previous.bt_port,
-                number(&self.bt_port, "BitTorrent port (0 to 65535)")?,
-            ),
-            stall_timeout_secs: keep(
+                &self.bt_port,
+                "BitTorrent port (0 to 65535)",
+            )?,
+            stall_timeout_secs: number(
                 locked.stall_timeout,
-                previous.stall_timeout_secs,
-                number(&self.stall_timeout_secs, "Stall timeout")?,
-            ),
-            dht: keep(locked.dht, previous.dht, Some(self.dht.is_some())),
-            public_trackers: keep(
-                locked.public_trackers,
-                previous.public_trackers,
-                Some(self.public_trackers.is_some()),
-            ),
-            upnp: keep(locked.upnp, previous.upnp, Some(self.upnp.is_some())),
-            natpmp: keep(locked.natpmp, previous.natpmp, Some(self.natpmp.is_some())),
-            update_check: keep(
-                locked.update_check,
-                previous.update_check,
-                Some(self.update_check.is_some()),
-            ),
-            download_limit_kib: keep(
+                &self.stall_timeout_secs,
+                "Stall timeout",
+            )?,
+            download_limit_kib: number(
                 locked.download_limit,
-                previous.download_limit_kib,
-                number(&self.download_limit_kib, "Download limit")?,
-            ),
-            upload_limit_kib: keep(
-                locked.upload_limit,
-                previous.upload_limit_kib,
-                number(&self.upload_limit_kib, "Upload limit")?,
-            ),
+                &self.download_limit_kib,
+                "Download limit",
+            )?,
+            upload_limit_kib: number(locked.upload_limit, &self.upload_limit_kib, "Upload limit")?,
+            dht: Some(self.dht.is_some()),
+            public_trackers: Some(self.public_trackers.is_some()),
+            upnp: Some(self.upnp.is_some()),
+            natpmp: Some(self.natpmp.is_some()),
+            update_check: Some(self.update_check.is_some()),
         };
+        settings.drop_locked(locked);
         settings.validate()?;
         Ok(settings)
     }
@@ -147,7 +130,8 @@ impl EngineInput {
 
 pub(super) async fn section(ui: &Ui, profile: Option<&str>) -> String {
     let saved = ui.engine_settings.saved().await;
-    let input = EngineInput::from_saved(&saved, ui.engine_settings.defaults());
+    let settings = &ui.engine_settings;
+    let input = EngineInput::from_saved(&saved, settings.defaults(), settings.locked());
     form(ui, profile, &input, &saved, "", false)
 }
 
@@ -161,7 +145,7 @@ pub(super) async fn save(
     let settings = &ui.engine_settings;
     let saved = settings.saved().await;
     let Ok(Form(input)) = input else {
-        let input = EngineInput::from_saved(&saved, settings.defaults());
+        let input = EngineInput::from_saved(&saved, settings.defaults(), settings.locked());
         return patch(form(
             &ui,
             profile,
@@ -171,26 +155,27 @@ pub(super) async fn save(
             true,
         ));
     };
-    let new = match input.parse(&saved, settings.locked()) {
+    let new = match input.parse(settings.locked()) {
         Ok(new) => new,
         Err(error) => return patch(form(&ui, profile, &input, &saved, &error, true)),
     };
-    let failure = match settings.save(new).await {
-        Ok(()) => None,
-        Err(SaveError::NoStore) => {
-            Some("Persistence is off, so engine settings cannot be saved.".to_owned())
-        }
-        Err(SaveError::Invalid(error)) => Some(error),
-        Err(SaveError::Store(error)) => {
-            tracing::warn!(%error, "could not save engine settings");
-            Some("Could not save the settings. Try again.".to_owned())
+    let new = match settings.save(&ui.engine, new).await {
+        Ok(new) => new,
+        Err(error) => {
+            let message = match error {
+                SaveError::NoStore => {
+                    "Persistence is off, so engine settings cannot be saved.".to_owned()
+                }
+                SaveError::Invalid(error) => error,
+                SaveError::Store(error) => {
+                    tracing::warn!(%error, "could not save engine settings");
+                    "Could not save the settings. Try again.".to_owned()
+                }
+            };
+            return patch(form(&ui, profile, &input, &saved, &message, true));
         }
     };
-    if let Some(message) = failure {
-        return patch(form(&ui, profile, &input, &saved, &message, true));
-    }
-    settings.apply_now(&ui.engine, &settings.saved().await);
-    let input = EngineInput::from_saved(&new, settings.defaults());
+    let input = EngineInput::from_saved(&new, settings.defaults(), settings.locked());
     let message = match (settings.can_restart(), query.restart) {
         (true, true) => {
             // A repeated click must not tear the engine down again as it comes up.
@@ -266,8 +251,8 @@ fn form(
     // The peer port could not be bound at start: the engine runs outbound-only.
     let listen_error = ui.engine.listen_error();
     let failed_port = ui.engine.config().listen.map(|a| a.port());
-    // What the next start will use, to flag rows that are saved but not running yet.
-    let next = settings.next_config(saved);
+    // The rows that are saved but not running yet.
+    let pending = settings.pending(&ui.engine, saved);
     let persisted = settings.persisted();
     let disabled = |locked: bool| {
         if locked || !persisted {
@@ -276,8 +261,9 @@ fn form(
             ""
         }
     };
-    let pending = |differs: bool| {
-        if differs {
+    let pending = |id: &str, live: bool| {
+        // A live field applied as it was saved: never waiting for a restart.
+        if !live && pending.contains(&id) {
             r#" <span class="badge badge-xs badge-info badge-soft">Saved · restart to apply</span>"#
         } else {
             ""
@@ -325,7 +311,6 @@ fn form(
                   hint: String,
                   running: String,
                   is_locked: bool,
-                  differs: bool,
                   live: bool| {
         format!(
             r#"<fieldset class="fieldset min-w-0">
@@ -338,7 +323,7 @@ fn form(
   <p id="engine-{id}-hint" class="text-xs/normal text-base-content/72">{hint}{values}</p>
 </fieldset>"#,
             badge = badge(is_locked, live),
-            pending = pending(differs),
+            pending = pending(id, live),
             min = range.0,
             max = range.1,
             value = views::escape(value),
@@ -360,7 +345,6 @@ fn form(
                   checked: bool,
                   hint: String,
                   is_locked: bool,
-                  differs: bool,
                   live: bool| {
         format!(
             r#"<fieldset class="fieldset min-w-0">
@@ -372,7 +356,7 @@ fn form(
   <p id="engine-{id}-hint" class="text-xs/normal text-base-content/72">{hint}</p>
 </fieldset>"#,
             badge = badge(is_locked, live),
-            pending = pending(differs),
+            pending = pending(id, live),
             checked = if checked { " checked" } else { "" },
             disabled = disabled(is_locked),
             state = if checked { "On" } else { "Off" },
@@ -395,7 +379,6 @@ fn form(
         ),
         views::bytes(running.cache_bytes),
         locked.cache,
-        next.cache_bytes != running.cache_bytes,
         false,
     ));
     // At or under the cache it never grows: off.
@@ -419,7 +402,6 @@ fn form(
         ),
         burst(running.cache_burst_bytes, running.cache_bytes),
         locked.cache_burst,
-        next.cache_burst_bytes != running.cache_burst_bytes,
         false,
     ));
     fields.push_str(&number(
@@ -438,7 +420,6 @@ fn form(
         ),
         running.peers.to_string(),
         locked.peers,
-        next.peer_target != running.peers && !locked.peers,
         false,
     ));
     let default_port = defaults.listen.map_or(0, |a| a.port());
@@ -468,10 +449,6 @@ fn form(
             running.bt_port.to_string()
         },
         locked.bt_port,
-        // Restarting on the port that just failed would fail the same way.
-        saved.bt_port.is_some_and(|p| {
-            p != 0 && p != running.bt_port && !(listen_error.is_some() && Some(p) == failed_port)
-        }) && !locked.bt_port,
         false,
     ));
     fields.push_str(&number(
@@ -490,7 +467,6 @@ fn form(
         ),
         format!("{} seconds", running.stall_secs),
         locked.stall_timeout,
-        next.sched.stall_ladder[3] / 1_000_000 != running.stall_secs,
         false,
     ));
     let rate = |bytes: u64| {
@@ -536,7 +512,6 @@ fn form(
             ),
             rate(running),
             is_locked,
-            false,
             true,
         ));
     }
@@ -552,7 +527,6 @@ fn form(
             values(locked.dht, on_off(defaults.dht), on_off(running.dht)),
         ),
         locked.dht,
-        next.dht != running.dht,
         false,
     ));
     fields.push_str(&toggle(
@@ -570,7 +544,6 @@ fn form(
             ),
         ),
         locked.public_trackers,
-        next.public_trackers != running.public_trackers,
         false,
     ));
     fields.push_str(&toggle(
@@ -584,7 +557,6 @@ fn form(
             values(locked.upnp, on_off(defaults.upnp), on_off(running.upnp)),
         ),
         locked.upnp,
-        next.upnp != running.upnp,
         false,
     ));
     fields.push_str(&toggle(
@@ -598,7 +570,6 @@ fn form(
             values(locked.natpmp, on_off(defaults.natpmp), on_off(running.natpmp)),
         ),
         locked.natpmp,
-        next.natpmp != running.natpmp,
         false,
     ));
     fields.push_str(&toggle(
@@ -616,8 +587,6 @@ fn form(
             ),
         ),
         locked.update_check,
-        // Applied as soon as it is saved: never waiting for a restart.
-        false,
         true,
     ));
     let hint = match (persisted, settings.can_restart()) {
@@ -700,15 +669,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_keeps_locked_fields_and_reads_blanks_as_default() {
-        let previous = EngineSettings {
-            peers: Some(70),
-            ..EngineSettings::default()
-        };
+    fn parse_drops_locked_fields_and_reads_blanks_as_default() {
         let input = EngineInput {
             cache_mib: " 96 ".into(),
             cache_burst_mib: "0".into(),
-            peers: "10".into(),
+            peers: "0".into(),
             bt_port: String::new(),
             stall_timeout_secs: String::new(),
             download_limit_kib: "512".into(),
@@ -724,7 +689,7 @@ mod tests {
             upload_limit: true,
             ..Locked::default()
         };
-        let parsed = input.parse(&previous, locked).unwrap();
+        let parsed = input.parse(locked).unwrap();
         assert_eq!(parsed.download_limit_kib, Some(512));
         assert_eq!(parsed.upload_limit_kib, None, "locked: never saved");
         assert_eq!(parsed.cache_mib, Some(96));
@@ -737,12 +702,38 @@ mod tests {
         assert_eq!(parsed.natpmp, Some(true));
     }
 
+    /// A value saved before a launch option fixed the field is not shown: the
+    /// disabled control then says what runs.
+    #[test]
+    fn a_locked_field_shows_the_launch_value() {
+        let saved = EngineSettings {
+            upload_limit_kib: Some(256),
+            download_limit_kib: Some(128),
+            dht: Some(true),
+            ..EngineSettings::default()
+        };
+        let launched = EngineConfig {
+            dht: false,
+            upload_limit: 512 << 10,
+            ..EngineConfig::default()
+        };
+        let locked = Locked {
+            dht: true,
+            upload_limit: true,
+            ..Locked::default()
+        };
+        let input = EngineInput::from_saved(&saved, &launched, locked);
+        assert_eq!(input.upload_limit_kib, "", "its placeholder is what runs");
+        assert!(input.dht.is_none(), "off at launch");
+        assert_eq!(input.download_limit_kib, "128", "not locked");
+    }
+
     #[test]
     fn parse_rejects_bad_numbers() {
         let bad = |field: fn(&mut EngineInput)| {
             let mut input = EngineInput::default();
             field(&mut input);
-            input.parse(&EngineSettings::default(), Locked::default())
+            input.parse(Locked::default())
         };
         assert!(bad(|i| i.cache_mib = "lots".into()).is_err());
         assert!(bad(|i| i.cache_mib = "8".into()).is_err());

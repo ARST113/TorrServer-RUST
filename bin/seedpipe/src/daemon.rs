@@ -151,6 +151,7 @@ pub(crate) struct ServeOptions {
         alias = "peers",
         value_name = "COUNT",
         env = "SEEDPIPE_PEERS",
+        value_parser = crate::parse_peers,
         help_heading = "Torrent engine"
     )]
     peers: Option<usize>,
@@ -771,6 +772,9 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
         cfg.encryption = policy.into();
     }
     cfg.peer_target = options.peers.or(file.peers).unwrap_or(cfg.peer_target);
+    if cfg.peer_target == 0 {
+        return Err("peers: at least 1 peer is needed".to_owned());
+    }
     cfg.dht = switch(options.dht, options.no_dht, file.no_dht).unwrap_or(true);
     // A flag or the config file decides UPnP when it says; otherwise the
     // profile does. The others are only turned off.
@@ -3385,6 +3389,7 @@ mod tests {
         assert_eq!(file.stall_hard_limit, Some(120));
         let path = Path::new("c.json");
         assert!(check_config(path, br#"{"stall_hard_limit": 11}"#).is_ok());
+        assert!(Cli::try_parse_from(["t", "--peers", "0"]).is_err());
         assert!(
             check_config(path, br#"{"stall_hard_limit": 10}"#).is_err(),
             "the file key has the flag's minimum"

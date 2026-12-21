@@ -4,7 +4,7 @@
 //! starts, except the rate limits and the update check, which apply as soon as
 //! they are saved.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::{
     Json, Router,
@@ -15,7 +15,6 @@ use axum::{
 };
 use seedpipe_engine::{Engine, EngineConfig, EngineSettings, Locked, MetaStore};
 use serde::Serialize;
-use tokio::sync::Mutex;
 
 use crate::Authenticator;
 
@@ -40,7 +39,7 @@ pub struct SettingsService {
     cache_cap: Option<u64>,
     /// The daemon's update check, switched on and off as `update_check` is saved.
     update: Option<crate::update::UpdateCheck>,
-    /// One save at a time.
+    /// One save at a time, from reading the saved settings to applying the new.
     saving: Mutex<()>,
 }
 
@@ -119,6 +118,7 @@ impl SettingsService {
         if let Some(cap) = self.cache_cap {
             next.cache_bytes = next.cache_bytes.min(cap);
         }
+        next.fit_egress();
         next
     }
 
@@ -140,45 +140,97 @@ impl SettingsService {
 
     /// The saved settings; defaults when none are saved, persistence is off or
     /// the record is unreadable (keeping a saved `update_check` opt-out).
-    pub async fn saved(&self) -> EngineSettings {
-        let Some(store) = self.store.clone() else {
+    /// Reads the store: async callers use [`saved`](Self::saved).
+    pub fn saved_blocking(&self) -> EngineSettings {
+        let Some(store) = self.store.as_deref() else {
             return EngineSettings::default();
         };
-        let load = move || {
-            EngineSettings::load(store.as_ref())
-                .map_err(|error| (error, EngineSettings::fallback(store.as_ref())))
-        };
-        match tokio::task::spawn_blocking(load).await {
-            Ok(Ok(settings)) => settings,
-            Ok(Err((error, fallback))) => {
-                tracing::warn!(%error, "could not read saved engine settings");
-                fallback
-            }
-            Err(_) => EngineSettings::default(),
-        }
+        EngineSettings::load(store).unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not read saved engine settings");
+            EngineSettings::fallback(store)
+        })
     }
 
-    /// Replace the saved settings. Fields launch options lock are dropped: they
-    /// would never apply, and a stale one must not block later saves.
-    pub async fn save(&self, mut settings: EngineSettings) -> Result<(), SaveError> {
-        let store = self.store.clone().ok_or(SaveError::NoStore)?;
-        settings.validate().map_err(SaveError::Invalid)?;
-        settings.drop_locked(self.locked);
-        let _saving = self.saving.lock().await;
-        tokio::task::spawn_blocking(move || settings.save(store.as_ref()))
+    /// [`saved_blocking`](Self::saved_blocking), off the async threads.
+    pub async fn saved(self: &Arc<Self>) -> EngineSettings {
+        let service = self.clone();
+        tokio::task::spawn_blocking(move || service.saved_blocking())
             .await
-            .map_err(|error| SaveError::Store(error.to_string()))?
-            .map_err(|error| SaveError::Store(error.to_string()))
+            .unwrap_or_default()
     }
 
-    /// Apply what changes without a restart (the rate limits and the update
-    /// check) from `saved` to the running engine. Launch options still win.
-    pub fn apply_now(&self, engine: &Engine, saved: &EngineSettings) {
-        let next = self.next_config(saved);
+    /// Change the saved settings and apply what needs no restart (the rate
+    /// limits and the update check) to `engine`. `edit` gets the saved settings
+    /// and returns the new ones, which this returns as saved. Fields launch
+    /// options lock are dropped: they would never apply, and a stale one must
+    /// not block later saves.
+    ///
+    /// Every client saves through here, one at a time, so no save undoes or
+    /// half-applies another. Writes the store: async callers use
+    /// [`save`](Self::save).
+    pub fn update_blocking(
+        &self,
+        engine: &Engine,
+        edit: impl FnOnce(EngineSettings) -> EngineSettings,
+    ) -> Result<EngineSettings, SaveError> {
+        let store = self.store.as_deref().ok_or(SaveError::NoStore)?;
+        // A save that panicked left the store as it was, or changed as a whole.
+        let _saving = self
+            .saving
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut settings = edit(self.saved_blocking());
+        settings.drop_locked(self.locked);
+        settings.validate().map_err(SaveError::Invalid)?;
+        settings
+            .save(store)
+            .map_err(|error| SaveError::Store(error.to_string()))?;
+        let next = self.next_config(&settings);
         engine.set_rate_limits(next.download_limit, next.upload_limit);
         if let Some(check) = &self.update {
             check.set_enabled(next.update_check);
         }
+        Ok(settings)
+    }
+
+    /// Replace the saved settings ([`update_blocking`](Self::update_blocking)),
+    /// off the async threads. Once started it finishes, whether or not the
+    /// caller still waits: a client that disconnects never leaves the engine
+    /// behind what was saved.
+    pub async fn save(
+        self: &Arc<Self>,
+        engine: &Engine,
+        settings: EngineSettings,
+    ) -> Result<EngineSettings, SaveError> {
+        let (service, engine) = (self.clone(), engine.clone());
+        tokio::task::spawn_blocking(move || service.update_blocking(&engine, |_| settings))
+            .await
+            .map_err(|error| SaveError::Store(error.to_string()))?
+    }
+
+    /// What the engine runs with now.
+    pub fn running(&self, engine: &Engine) -> EngineSettings {
+        EngineSettings {
+            update_check: Some(self.update_check_running(engine)),
+            ..EngineSettings::running(engine)
+        }
+    }
+
+    /// The fields in which the next start, with `saved`, would differ from what
+    /// the engine runs now.
+    pub fn pending(&self, engine: &Engine, saved: &EngineSettings) -> Vec<&'static str> {
+        let running = self.running(engine);
+        let mut next = EngineSettings::of(&self.next_config(saved), None);
+        // An automatic port is whatever the next start binds; it never forces a
+        // restart. Neither does a port this start already failed to bind:
+        // restarting would fail the same way, so only the bind error is reported.
+        let failed_port = engine
+            .listen_error()
+            .and(engine.config().listen.map(|a| a.port()));
+        if next.bt_port == Some(0) || (failed_port.is_some() && next.bt_port == failed_port) {
+            next.bt_port = running.bt_port;
+        }
+        next.differing(&running)
     }
 
     /// Ask the host to restart the engine; `false` when it cannot.
@@ -204,48 +256,21 @@ impl SettingsService {
     }
 
     /// What `GET /api/v1/settings` returns.
-    pub async fn view(&self, engine: &Engine) -> SettingsView {
-        let saved = self.saved().await;
-        let next = self.next_config(&saved);
-        let mut running = EngineSettings::running(engine);
-        running.update_check = Some(self.update_check_running(engine));
-        let mut upcoming = EngineSettings::of(&next, None);
-        // An automatic port is whatever the next start binds; it never forces a restart.
-        if upcoming.bt_port == Some(0) {
-            upcoming.bt_port = running.bt_port;
-        }
-        // Neither does a port this start already failed to bind: restarting would
-        // fail the same way, so only the bind error is reported.
-        let bt_port_error = engine.listen_error().map(str::to_owned);
-        let failed_port = engine.config().listen.map(|a| a.port());
-        if bt_port_error.is_some() && upcoming.bt_port == failed_port {
-            upcoming.bt_port = running.bt_port;
-        }
-        let locked = EngineSettings {
-            cache_mib: Some(0),
-            cache_burst_mib: Some(0),
-            peers: Some(0),
-            bt_port: Some(0),
-            dht: Some(false),
-            public_trackers: Some(false),
-            upnp: Some(false),
-            natpmp: Some(false),
-            stall_timeout_secs: Some(0),
-            download_limit_kib: Some(0),
-            upload_limit_kib: Some(0),
-            update_check: Some(false),
-        }
-        .locked_fields(self.locked);
+    pub async fn view(self: &Arc<Self>, engine: &Engine) -> SettingsView {
+        self.view_of(engine, self.saved().await)
+    }
+
+    fn view_of(&self, engine: &Engine, saved: EngineSettings) -> SettingsView {
         SettingsView {
-            restart_required: upcoming != running,
+            restart_required: !self.pending(engine, &saved).is_empty(),
             saved,
             defaults: EngineSettings::of(&self.defaults, None),
-            running,
-            locked,
+            running: self.running(engine),
+            locked: self.locked.names(),
             persisted: self.persisted(),
             persistence_error: engine.store_error().map(str::to_owned),
             restart_supported: self.can_restart(),
-            bt_port_error,
+            bt_port_error: engine.listen_error().map(str::to_owned),
         }
     }
 }
@@ -303,12 +328,8 @@ async fn replace(
             "send a JSON object with only cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib and update_check".into(),
         );
     };
-    match state.settings.save(settings).await {
-        Ok(()) => {
-            let saved = state.settings.saved().await;
-            state.settings.apply_now(&state.engine, &saved);
-            show(State(state)).await
-        }
+    match state.settings.save(&state.engine, settings).await {
+        Ok(saved) => no_store(Json(state.settings.view_of(&state.engine, saved)).into_response()),
         Err(SaveError::NoStore) => problem(
             StatusCode::CONFLICT,
             "persistence-disabled",

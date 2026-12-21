@@ -2,10 +2,12 @@
 
 use std::{path::Path, sync::Arc, time::Duration};
 
-use seedpipe_engine::{Engine, EngineConfig, EngineSettings, Locked, MetaStore};
+use seedpipe_engine::{
+    CACHE_MIB_RANGE, Engine, EngineConfig, EngineSettings, Locked, MetaStore, PEERS_RANGE,
+};
 use seedpipe_httpd::{
-    AccessRequests, Authenticator, NetworkAccess, TokenAuth, router_with, serve_router,
-    with_host_metrics, with_profile,
+    AccessRequests, Authenticator, NetworkAccess, SaveError, SettingsService, TokenAuth,
+    router_with, serve_router, with_host_metrics, with_profile,
 };
 use seedpipe_persist_redb::RedbStore;
 
@@ -86,10 +88,8 @@ pub(crate) struct Server {
     task: JoinHandle<()>,
     store: Arc<dyn MetaStore>,
     engine: Engine,
-    /// The TV profile before saved settings.
-    defaults: EngineConfig,
-    /// The update check, switched as `update_check` is saved.
-    update: seedpipe_httpd::update::UpdateCheck,
+    /// The saved engine settings, shared with the console and the API.
+    settings: Arc<SettingsService>,
     /// DLNA discovery while it runs; dropping it sends `ssdp:byebye`.
     #[cfg(feature = "dlna")]
     ssdp: Option<seedpipe_httpd::Ssdp>,
@@ -155,210 +155,201 @@ impl Server {
             .enable_all()
             .build()
             .map_err(|error| error.to_string())?;
-        let (port, stop, task, store, engine, defaults, update, ssdp) =
-            runtime.block_on(async {
-                // All interfaces while the web console, LAN control or DLNA is on: the
-                // console is reachable from the LAN (token or pairing-code sign-in);
-                // the REST API stays loopback-only via `local_control` unless
-                // `surfaces.lan_control`. Loopback only otherwise.
-                let ip = surfaces.listen_ip();
-                let mut bound = Err(format!("cannot listen on {ip}: no port among {ports:?}"));
-                for &port in ports {
-                    match TcpListener::bind((ip, port)).await {
-                        Ok(listener) => {
-                            bound = Ok(listener);
-                            break;
-                        }
-                        Err(error) => {
-                            bound = Err(format!("cannot listen on {ip}:{port}: {error}"));
-                        }
+        let (port, stop, task, store, engine, settings, ssdp) = runtime.block_on(async {
+            // All interfaces while the web console, LAN control or DLNA is on: the
+            // console is reachable from the LAN (token or pairing-code sign-in);
+            // the REST API stays loopback-only via `local_control` unless
+            // `surfaces.lan_control`. Loopback only otherwise.
+            let ip = surfaces.listen_ip();
+            let mut bound = Err(format!("cannot listen on {ip}: no port among {ports:?}"));
+            for &port in ports {
+                match TcpListener::bind((ip, port)).await {
+                    Ok(listener) => {
+                        bound = Ok(listener);
+                        break;
                     }
-                }
-                let listener = bound?;
-                let port = listener
-                    .local_addr()
-                    .map_err(|error| error.to_string())?
-                    .port();
-                let (store, _) =
-                    RedbStore::open_or_reset(&directory.join("seedpipe.redb"), 1 << 20)
-                        .map_err(|error| error.to_string())?;
-                let store: Arc<dyn MetaStore> = Arc::new(store);
-                // A stored secret keeps playback links valid when Android restarts
-                // the service; a new token still invalidates them.
-                let secret = playback_secret(store.as_ref())?;
-                let mut config = EngineConfig::tv();
-                // TVs often keep a 1024 descriptor limit; the daemon's peer cap applies.
-                config.peer_target = peer_limit(config.peer_target);
-                let defaults = config.clone();
-                if saved {
-                    match EngineSettings::load(store.as_ref()) {
-                        Ok(settings) => settings.apply(&mut config, Locked::default()),
-                        Err(error) => tracing::warn!(%error, "ignoring saved engine settings"),
-                    }
-                    config.peer_target = peer_limit(config.peer_target);
-                    // A cache the device cannot hold would get the app killed at
-                    // every start, since saved settings are applied again.
-                    if let Some(cap) = cache_limit()
-                        && config.cache_bytes > cap
-                    {
-                        tracing::warn!(
-                            saved = config.cache_bytes,
-                            cap,
-                            "saved cache exceeds this device's memory share"
-                        );
-                        config.cache_bytes = cap;
-                    }
-                }
-                // The update check lives as long as this server's runtime; a
-                // restart starts it afresh with the saved setting.
-                // Turning the check off holds even when the other saved settings
-                // are not applied (a start with defaults after they failed).
-                if let Some(check) = EngineSettings::saved_update_check(store.as_ref()) {
-                    config.update_check = check;
-                }
-                if let Some(public) = EngineSettings::saved_public_trackers(store.as_ref()) {
-                    config.public_trackers = public;
-                }
-                let update = seedpipe_httpd::update::UpdateCheck::new(config.update_check);
-                match seedpipe_httpd::update::client(&config) {
-                    Ok(client) => drop(update.spawn(client)),
                     Err(error) => {
-                        tracing::warn!(%error, "no update check");
-                        update.unavailable(format!(
-                            "cannot send HTTP over the configured network path: {error}"
-                        ));
+                        bound = Err(format!("cannot listen on {ip}:{port}: {error}"));
                     }
                 }
-                let engine = Engine::start_with_store(config, store.clone()).await;
-                if let Err(error) = engine.restore().await {
-                    engine.shutdown().await;
-                    return Err(error.to_string());
+            }
+            let listener = bound?;
+            let port = listener
+                .local_addr()
+                .map_err(|error| error.to_string())?
+                .port();
+            let (store, _) = RedbStore::open_or_reset(&directory.join("seedpipe.redb"), 1 << 20)
+                .map_err(|error| error.to_string())?;
+            let store: Arc<dyn MetaStore> = Arc::new(store);
+            // A stored secret keeps playback links valid when Android restarts
+            // the service; a new token still invalidates them.
+            let secret = playback_secret(store.as_ref())?;
+            let mut config = EngineConfig::tv();
+            // TVs often keep a 1024 descriptor limit; the daemon's peer cap applies.
+            config.peer_target = peer_limit(config.peer_target);
+            let defaults = config.clone();
+            if saved {
+                match EngineSettings::load(store.as_ref()) {
+                    Ok(settings) => settings.apply(&mut config, Locked::default()),
+                    Err(error) => tracing::warn!(%error, "ignoring saved engine settings"),
                 }
-                let auth: Arc<dyn Authenticator> =
-                    Arc::new(TokenAuth::with_playback_secret(token, &secret));
-                let access_auth = auth.clone();
-                let network = NetworkAccess::new(store.clone());
-                let settings = Arc::new(
-                    seedpipe_httpd::SettingsService::new(
-                        Some(store.clone()),
-                        defaults.clone(),
-                        Locked::default(),
-                        restart,
-                    )
+                config.peer_target = peer_limit(config.peer_target);
+                // A cache the device cannot hold would get the app killed at
+                // every start, since saved settings are applied again.
+                if let Some(cap) = cache_limit()
+                    && config.cache_bytes > cap
+                {
+                    tracing::warn!(
+                        saved = config.cache_bytes,
+                        cap,
+                        "saved cache exceeds this device's memory share"
+                    );
+                    config.cache_bytes = cap;
+                }
+            }
+            // The update check lives as long as this server's runtime; a
+            // restart starts it afresh with the saved setting.
+            // Turning the check off holds even when the other saved settings
+            // are not applied (a start with defaults after they failed).
+            if let Some(check) = EngineSettings::saved_update_check(store.as_ref()) {
+                config.update_check = check;
+            }
+            if let Some(public) = EngineSettings::saved_public_trackers(store.as_ref()) {
+                config.public_trackers = public;
+            }
+            let update = seedpipe_httpd::update::UpdateCheck::new(config.update_check);
+            match seedpipe_httpd::update::client(&config) {
+                Ok(client) => drop(update.spawn(client)),
+                Err(error) => {
+                    tracing::warn!(%error, "no update check");
+                    update.unavailable(format!(
+                        "cannot send HTTP over the configured network path: {error}"
+                    ));
+                }
+            }
+            let engine = Engine::start_with_store(config, store.clone()).await;
+            if let Err(error) = engine.restore().await {
+                engine.shutdown().await;
+                return Err(error.to_string());
+            }
+            let auth: Arc<dyn Authenticator> =
+                Arc::new(TokenAuth::with_playback_secret(token, &secret));
+            let access_auth = auth.clone();
+            let network = NetworkAccess::new(store.clone());
+            let settings = Arc::new(
+                SettingsService::new(Some(store.clone()), defaults, Locked::default(), restart)
                     .with_peer_cap(peer_limit(usize::MAX))
                     .with_cache_cap(cache_limit().unwrap_or(u64::MAX))
                     .with_update_check(update.clone()),
-                );
-                let router = seedpipe_httpd::with_settings_api(
-                    router_with(engine.clone(), auth.clone()),
-                    engine.clone(),
-                    auth.clone(),
-                    settings.clone(),
-                );
-                let router = seedpipe_httpd::with_network_access_api(
-                    router,
-                    Arc::downgrade(&network),
-                    auth.clone(),
-                );
-                #[cfg(not(feature = "web-ui"))]
-                let _ = (settings, auth);
-                #[cfg(feature = "web-ui")]
-                let router = if surfaces.web_console {
-                    // One-time codes for the Phone panel's QR code, so it never
-                    // shows the token: the app issues one over loopback (`POST
-                    // /api/v1/pairing`) and a phone redeems it at `/ui/pair`. Only
-                    // with the console: the app offers no code without it.
-                    let pairing = Arc::new(seedpipe_httpd::Pairing::new(token));
-                    let router =
-                        seedpipe_httpd::with_pairing_api(router, auth.clone(), pairing.clone());
-                    match seedpipe_httpd::with_web_ui(
-                        router,
-                        engine.clone(),
-                        auth,
-                        seedpipe_httpd::WebUiOptions {
-                            #[cfg(not(target_os = "android"))]
-                            hls: None,
-                            token_required: true,
-                            playback_origin: None,
-                            store: Some(store.clone()),
-                            lan: true,
-                            engine_settings: Some(settings),
-                            playback_hosts: None,
-                            pairing: Some(pairing),
-                            access: Some(access.clone()),
-                            local_name: None,
-                            session_secret: None,
-                            http_port: None,
-                            update: Some(update.clone()),
-                            network_access: Some(Arc::downgrade(&network)),
-                        },
-                    )
-                    .await
-                    {
-                        Ok(router) => router,
-                        Err(error) => {
-                            engine.shutdown().await;
-                            return Err(error.to_string());
-                        }
-                    }
-                } else {
-                    router
-                };
-                let router = with_host_metrics(
-                    seedpipe_httpd::with_update_check(with_profile(router, "tv"), update.clone()),
-                    crate::host::sampler(Some(directory.to_path_buf())),
-                );
-                network.start(router.clone()).await;
-                // Not on the HTTPS listener above: its origins are listed by hand.
+            );
+            let saved_settings = settings.clone();
+            let router = seedpipe_httpd::with_settings_api(
+                router_with(engine.clone(), auth.clone()),
+                engine.clone(),
+                auth.clone(),
+                settings.clone(),
+            );
+            let router = seedpipe_httpd::with_network_access_api(
+                router,
+                Arc::downgrade(&network),
+                auth.clone(),
+            );
+            #[cfg(not(feature = "web-ui"))]
+            let _ = (settings, auth);
+            #[cfg(feature = "web-ui")]
+            let router = if surfaces.web_console {
+                // One-time codes for the Phone panel's QR code, so it never
+                // shows the token: the app issues one over loopback (`POST
+                // /api/v1/pairing`) and a phone redeems it at `/ui/pair`. Only
+                // with the console: the app offers no code without it.
+                let pairing = Arc::new(seedpipe_httpd::Pairing::new(token));
                 let router =
-                    seedpipe_httpd::with_access_requests(router, access_auth, access.clone());
-                // Control from network and Web apps, as they are now: allowing an
-                // access request turns them on without a restart. The token is
-                // always set here, so LAN control is the token alone, and web apps
-                // send it in a header, so CORS for every origin admits no page
-                // that lacks it.
-                let router = seedpipe_httpd::with_opening_surfaces(router, access.clone());
-                // Last, after CORS: no web page may read the DLNA answers.
-                #[cfg(feature = "dlna")]
-                let dlna = if surfaces.dlna {
-                    start_dlna(device_name, &secret, port)
-                } else {
-                    None
-                };
-                #[cfg(feature = "dlna")]
-                let (router, ssdp) = match dlna {
-                    Some((server, ssdp)) => (
-                        seedpipe_httpd::with_dlna(router, engine.clone(), server),
-                        Some(ssdp),
-                    ),
-                    None => (router, None),
-                };
-                #[cfg(not(feature = "dlna"))]
-                let ssdp = ();
-                let handle = engine.clone();
-                let (stop, mut requested) = oneshot::channel();
-                let task = tokio::spawn(async move {
-                    let (close_listener, closed) = oneshot::channel();
-                    let serve = serve_router(router, listener, async {
-                        let _ = closed.await;
-                    });
-                    tokio::pin!(serve);
-                    tokio::select! {
-                        _ = &mut requested => {
-                            let _ = close_listener.send(());
-                            tokio::join!(engine.shutdown(), network.stop(), &mut serve).2
-                        }
-                        result = &mut serve => {
-                            tokio::join!(engine.shutdown(), network.stop());
-                            result
-                        }
+                    seedpipe_httpd::with_pairing_api(router, auth.clone(), pairing.clone());
+                match seedpipe_httpd::with_web_ui(
+                    router,
+                    engine.clone(),
+                    auth,
+                    seedpipe_httpd::WebUiOptions {
+                        #[cfg(not(target_os = "android"))]
+                        hls: None,
+                        token_required: true,
+                        playback_origin: None,
+                        store: Some(store.clone()),
+                        lan: true,
+                        engine_settings: Some(settings),
+                        playback_hosts: None,
+                        pairing: Some(pairing),
+                        access: Some(access.clone()),
+                        local_name: None,
+                        session_secret: None,
+                        http_port: None,
+                        update: Some(update.clone()),
+                        network_access: Some(Arc::downgrade(&network)),
+                    },
+                )
+                .await
+                {
+                    Ok(router) => router,
+                    Err(error) => {
+                        engine.shutdown().await;
+                        return Err(error.to_string());
                     }
-                    .unwrap_or_else(
-                        |error| tracing::warn!(%error, "embedded HTTP listener stopped"),
-                    );
+                }
+            } else {
+                router
+            };
+            let router = with_host_metrics(
+                seedpipe_httpd::with_update_check(with_profile(router, "tv"), update.clone()),
+                crate::host::sampler(Some(directory.to_path_buf())),
+            );
+            network.start(router.clone()).await;
+            // Not on the HTTPS listener above: its origins are listed by hand.
+            let router = seedpipe_httpd::with_access_requests(router, access_auth, access.clone());
+            // Control from network and Web apps, as they are now: allowing an
+            // access request turns them on without a restart. The token is
+            // always set here, so LAN control is the token alone, and web apps
+            // send it in a header, so CORS for every origin admits no page
+            // that lacks it.
+            let router = seedpipe_httpd::with_opening_surfaces(router, access.clone());
+            // Last, after CORS: no web page may read the DLNA answers.
+            #[cfg(feature = "dlna")]
+            let dlna = if surfaces.dlna {
+                start_dlna(device_name, &secret, port)
+            } else {
+                None
+            };
+            #[cfg(feature = "dlna")]
+            let (router, ssdp) = match dlna {
+                Some((server, ssdp)) => (
+                    seedpipe_httpd::with_dlna(router, engine.clone(), server),
+                    Some(ssdp),
+                ),
+                None => (router, None),
+            };
+            #[cfg(not(feature = "dlna"))]
+            let ssdp = ();
+            let handle = engine.clone();
+            let (stop, mut requested) = oneshot::channel();
+            let task = tokio::spawn(async move {
+                let (close_listener, closed) = oneshot::channel();
+                let serve = serve_router(router, listener, async {
+                    let _ = closed.await;
                 });
-                Ok((port, stop, task, store, handle, defaults, update, ssdp))
-            })?;
+                tokio::pin!(serve);
+                tokio::select! {
+                    _ = &mut requested => {
+                        let _ = close_listener.send(());
+                        tokio::join!(engine.shutdown(), network.stop(), &mut serve).2
+                    }
+                    result = &mut serve => {
+                        tokio::join!(engine.shutdown(), network.stop());
+                        result
+                    }
+                }
+                .unwrap_or_else(|error| tracing::warn!(%error, "embedded HTTP listener stopped"));
+            });
+            Ok((port, stop, task, store, handle, saved_settings, ssdp))
+        })?;
         #[cfg(not(feature = "dlna"))]
         let () = ssdp;
         Ok(Self {
@@ -368,8 +359,7 @@ impl Server {
             task,
             store,
             engine,
-            defaults,
-            update,
+            settings,
             #[cfg(feature = "dlna")]
             ssdp,
         })
@@ -387,19 +377,23 @@ impl Server {
 
     /// `{"saved": …, "defaults": …, "running": …}`, each in the shape of
     /// [`EngineSettings`] (MiB, seconds), for the TV app's Settings screen, plus
-    /// `bt_port_error`: why the peer port could not be bound, or null, and
-    /// `bt_port_failed`: the port it could not bind, or null. The engine then
-    /// listens on the free port `running.bt_port` instead, or on none (0).
+    /// `limits`: the most this device allows of `cache_mib` and `peers`, which a
+    /// start clamps saved values to; `bt_port_error`: why the peer port could
+    /// not be bound, or null, and `bt_port_failed`: the port it could not bind,
+    /// or null. The engine then listens on the free port `running.bt_port`
+    /// instead, or on none (0).
     pub(crate) fn settings_json(&self) -> String {
-        let saved = EngineSettings::load(self.store.as_ref())
-            .unwrap_or_else(|_| EngineSettings::fallback(self.store.as_ref()));
-        let defaults = EngineSettings::of(&self.defaults, None);
-        let mut running = EngineSettings::running(&self.engine);
-        running.update_check = Some(self.update.enabled());
+        let most = self.settings.next_config(&EngineSettings {
+            cache_mib: Some(*CACHE_MIB_RANGE.end()),
+            peers: Some(*PEERS_RANGE.end()),
+            ..EngineSettings::default()
+        });
+        let most = EngineSettings::of(&most, None);
         serde_json::json!({
-            "saved": saved,
-            "defaults": defaults,
-            "running": running,
+            "saved": self.settings.saved_blocking(),
+            "defaults": EngineSettings::of(self.settings.defaults(), None),
+            "running": self.settings.running(&self.engine),
+            "limits": { "cache_mib": most.cache_mib, "peers": most.peers },
             "bt_port_error": self.engine.listen_error(),
             "bt_port_failed": self
                 .engine
@@ -409,33 +403,25 @@ impl Server {
         .to_string()
     }
 
-    /// Validate and save settings from the TV app; they apply at the next start.
-    /// The rate limits, which its screen does not show, keep their saved values
-    /// unless the JSON names them.
+    /// Validate and save the settings `json` names, in the shape of
+    /// [`EngineSettings`]; null is the default. The others keep their saved
+    /// value, which the console may have changed since the TV's screen read
+    /// them. They apply as the console's do: at the next start, except the
+    /// rate limits and the update check.
     pub(crate) fn save_settings(&self, json: &str) -> Result<(), String> {
-        let mut settings: EngineSettings =
-            serde_json::from_str(json).map_err(|error| format!("invalid settings: {error}"))?;
-        let sent: serde_json::Value =
-            serde_json::from_str(json).map_err(|error| format!("invalid settings: {error}"))?;
-        let saved = EngineSettings::load(self.store.as_ref())
-            .unwrap_or_else(|_| EngineSettings::fallback(self.store.as_ref()));
-        if sent.get("download_limit_kib").is_none() {
-            settings.download_limit_kib = saved.download_limit_kib;
-        }
-        if sent.get("upload_limit_kib").is_none() {
-            settings.upload_limit_kib = saved.upload_limit_kib;
-        }
-        // Apps from before the setting send no `update_check`: keep the saved one.
-        if sent.get("update_check").is_none() {
-            settings.update_check = saved.update_check;
-        }
-        settings
-            .save(self.store.as_ref())
-            .map_err(|error| error.to_string())?;
-        // Applies at once, like the rate limits the console sets.
-        self.update
-            .set_enabled(settings.update_check.unwrap_or(self.defaults.update_check));
-        Ok(())
+        let invalid = |error: serde_json::Error| format!("invalid settings: {error}");
+        let named: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(json).map_err(invalid)?;
+        let new: EngineSettings = serde_json::from_str(json).map_err(invalid)?;
+        self.settings
+            .update_blocking(&self.engine, |saved| {
+                saved.with(&new, |field| named.contains_key(field))
+            })
+            .map(drop)
+            .map_err(|error| match error {
+                SaveError::NoStore => "the settings cannot be saved".to_owned(),
+                SaveError::Invalid(error) | SaveError::Store(error) => error,
+            })
     }
 
     /// Give cache memory back under Android memory pressure (the service's
@@ -478,6 +464,7 @@ impl Server {
             task,
             store,
             engine,
+            settings,
             #[cfg(feature = "dlna")]
             ssdp,
             ..
@@ -492,7 +479,7 @@ impl Server {
         // The database closes with its last handle; tasks and blocking work on
         // this runtime (hashing, store writes) may still hold one.
         let open = Arc::downgrade(&store);
-        drop((store, engine));
+        drop((store, engine, settings));
         runtime.shutdown_timeout(STOP_WAIT);
         let deadline = std::time::Instant::now() + STOP_WAIT;
         while open.strong_count() > 0 && std::time::Instant::now() < deadline {
@@ -689,6 +676,32 @@ mod tests {
             serde_json::from_str(&server.settings_json()).expect("settings JSON");
         assert!(view["saved"]["download_limit_kib"].is_null(), "{view}");
         assert_eq!(view["saved"]["upload_limit_kib"], 0, "{view}");
+        server.stop();
+    }
+
+    /// A save from the TV's screen applies what the console's does at once, and
+    /// keeps what it does not name: the console may have changed that since the
+    /// screen opened. Null is the default.
+    #[test]
+    fn a_tv_save_changes_only_what_it_names_and_applies_the_limits() {
+        let directory = tempfile::tempdir().expect("temporary state directory");
+        let server = Server::start(directory.path(), "test-token", 0, true, None).expect("start");
+        let view = || -> serde_json::Value {
+            serde_json::from_str(&server.settings_json()).expect("settings JSON")
+        };
+        server
+            .save_settings(r#"{"peers":30,"dht":false,"upload_limit_kib":64}"#)
+            .expect("save");
+        assert_eq!(view()["running"]["upload_limit_kib"], 64, "applies at once");
+        server
+            .save_settings(r#"{"cache_mib":96,"dht":null}"#)
+            .expect("save other fields");
+        let saved = view()["saved"].clone();
+        assert_eq!(saved["cache_mib"], 96, "{saved}");
+        assert_eq!(saved["peers"], 30, "not named, so kept: {saved}");
+        assert!(saved["dht"].is_null(), "back to the default: {saved}");
+        assert!(server.save_settings(r#"{"cache_mb":96}"#).is_err());
+        assert!(server.save_settings("[]").is_err());
         server.stop();
     }
 

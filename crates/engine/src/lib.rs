@@ -241,7 +241,42 @@ pub struct EngineConfig {
 /// huge-piece torrent cannot push a small host's memory to 1 GiB.
 pub const PAYLOAD_CEILING_BYTES: u64 = 256 << 20;
 
+/// See [`EngineConfig::services`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Services {
+    pub dht: bool,
+    pub lsd: bool,
+    pub upnp: bool,
+    pub natpmp: bool,
+}
+
 impl EngineConfig {
+    /// Fit the listen address to where peer traffic may leave
+    /// ([`EngineConfig::egress`]), as every start does: none behind a proxy.
+    pub fn fit_egress(&mut self) {
+        #[cfg(feature = "proxy")]
+        egress::prepare(self);
+    }
+
+    /// Which network services an engine with this configuration uses, given
+    /// where its traffic may leave: a proxy carries no DHT, and with any
+    /// egress set nothing talks to the LAN.
+    pub fn services(&self) -> Services {
+        #[cfg(feature = "proxy")]
+        let (lan, dht) = (
+            self.egress.is_none(),
+            !matches!(self.egress, Some(seedpipe_wire::Egress::Socks5(_))),
+        );
+        #[cfg(not(feature = "proxy"))]
+        let (lan, dht) = (true, true);
+        Services {
+            dht: self.dht && dht,
+            lsd: self.lsd && lan,
+            upnp: self.upnp && lan,
+            natpmp: self.natpmp && lan,
+        }
+    }
+
     /// The largest payload cap a torrent may require (4 pieces).
     pub fn payload_ceiling(&self) -> u64 {
         self.cache_bytes.max(PAYLOAD_CEILING_BYTES)
@@ -635,8 +670,7 @@ impl Engine {
             None => HashPool::new(),
         };
         let tcp: Arc<dyn Transport> = Arc::new(TcpTransport);
-        #[cfg(feature = "proxy")]
-        egress::prepare(&mut cfg);
+        cfg.fit_egress();
         #[cfg(feature = "proxy")]
         let tcp = cfg.egress.as_ref().map_or(tcp, egress::tcp);
         let cancel = CancellationToken::new();

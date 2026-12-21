@@ -91,4 +91,12 @@ final class CacheBurstTest {
     static void testUnknownThresholdUsesAvailableAlone() {
         eq(32 * MIB, new CacheBurst().update(0, false, TOTAL, 2 * GIB, 0, false));
     }
+
+    /** Settings compares what the engine would do: every burst within the cache is off. */
+    static void testABurstWithinTheCacheIsOff() {
+        eq(192, CacheBurst.ceiling(192, 32));
+        eq(0, CacheBurst.ceiling(128, 128));
+        eq(0, CacheBurst.ceiling(64, 128));
+        eq(0, CacheBurst.ceiling(0, 32));
+    }
 }

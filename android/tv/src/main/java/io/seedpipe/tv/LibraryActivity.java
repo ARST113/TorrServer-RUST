@@ -616,7 +616,7 @@ public final class LibraryActivity extends Activity {
         state.putInt("played_file_without_result", playedFileWithoutResult);
         if (detailHash != null && detail.getVisibility() == View.VISIBLE) state.putString("detail", detailHash);
         if (settingsScreen != null && settings.getVisibility() == View.VISIBLE) {
-            state.putString("settings_draft", settingsScreen.draft.toString());
+            state.putString("settings_draft", settingsScreen.edits().toString());
         }
     }
 
@@ -3896,15 +3896,15 @@ public final class LibraryActivity extends Activity {
         openSettings(focusKey, null);
     }
 
-    /** As above, keeping the unsaved edits in {@code draft} (null: start from the saved values). */
-    void openSettings(String focusKey, JSONObject draft) {
+    /** As above, keeping the unsaved {@code edits} ({@link SettingsScreen#edits}; null: none). */
+    void openSettings(String focusKey, JSONObject edits) {
         request(I18n.t("Loading settings…"), () -> {
             if (SeedpipeService.api == null) throw new IOException(I18n.t("Seedpipe is still starting. Try again in a moment."));
             String json = SeedpipeService.settingsNative();
             if (json == null) throw new IOException(I18n.t("Seedpipe is stopped. Go back to Home and select Retry."));
             return new JSONObject(json);
         }, state -> {
-            settingsScreen = new SettingsScreen(this, state, draft);
+            settingsScreen = new SettingsScreen(this, state, edits);
             // Visible first: focus requests on a hidden screen are dropped.
             home.setVisibility(View.GONE);
             detail.setVisibility(View.GONE);

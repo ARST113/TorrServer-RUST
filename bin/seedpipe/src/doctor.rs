@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 use seedpipe_engine::EngineSettings;
 
 use crate::{
+    config::given,
     daemon::{Failure, Profile, Remote, RemoteArgs},
     units,
 };
@@ -124,14 +125,6 @@ struct Local {
     egress: Option<(&'static str, String)>,
 }
 
-/// A serve setting from [`crate::config::effective_serve`]: `None` for a default.
-fn given<'a>(serve: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
-    let entry = serve.get(key)?;
-    (entry["source"] != "default")
-        .then(|| entry["value"].as_str())
-        .flatten()
-}
-
 fn local_settings(
     serve: &Map<String, Value>,
     profile: Option<Profile>,
@@ -142,23 +135,9 @@ fn local_settings(
         .or_else(|| given(serve, "profile").and_then(|p| Profile::from_str(p, true).ok()))
         .unwrap_or(Profile::Desktop);
     let cfg = profile.config();
-    let mut parsed = |key: &'static str, parse: &dyn Fn(&str) -> Option<()>| {
-        if let Some(value) = given(serve, key)
-            && parse(value).is_none()
-        {
-            report.add(
-                "this machine",
-                "config",
-                Level::Fail,
-                format!("{key} = {value:?} is not valid"),
-            );
-        }
-    };
-    parsed("listen", &|v| v.parse::<SocketAddr>().ok().map(drop));
-    parsed("bt_port", &|v| v.parse::<u16>().ok().map(drop));
-    parsed("cache", &|v| crate::parse_size(v).ok().map(drop));
-    parsed("cache_burst", &|v| crate::parse_burst(v).ok().map(drop));
-    parsed("peers", &|v| v.parse::<usize>().ok().map(drop));
+    for error in crate::config::invalid(serve) {
+        report.add("this machine", "config", Level::Fail, error);
+    }
     Local {
         profile,
         listen: given(serve, "listen")

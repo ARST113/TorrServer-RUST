@@ -553,11 +553,11 @@ impl MetaStore for GatedStore {
     fn remove(&self, ih: &Id20) -> Result<(), StoreError> {
         self.inner.remove(ih)
     }
-    fn get_value(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
-        self.inner.get_value(key)
+    fn get_values(&self, keys: &[&str]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        self.inner.get_values(keys)
     }
-    fn put_value(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
-        self.inner.put_value(key, value)
+    fn put_values(&self, values: &[(&str, &[u8])]) -> Result<(), StoreError> {
+        self.inner.put_values(values)
     }
     fn flush(&self) -> Result<(), StoreError> {
         self.inner.flush()

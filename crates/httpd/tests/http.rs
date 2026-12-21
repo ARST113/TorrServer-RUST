@@ -1567,14 +1567,234 @@ async fn settings_report_an_unbindable_peer_port_without_requiring_restart() {
         assert!(engine.listen_error().is_some());
         let store: std::sync::Arc<dyn seedpipe_engine::MetaStore> =
             std::sync::Arc::new(seedpipe_engine::MemStore::default());
-        let service =
-            seedpipe_httpd::SettingsService::new(Some(store), cfg, Default::default(), None);
+        let service = std::sync::Arc::new(seedpipe_httpd::SettingsService::new(
+            Some(store),
+            cfg,
+            Default::default(),
+            None,
+        ));
         let view = service.view(&engine).await;
         assert!(!view.restart_required, "{listen}");
         assert!(view.bt_port_error.is_some());
         assert_eq!(view.running.bt_port, Some(engine.peer_port()));
         engine.shutdown().await;
     }
+}
+
+/// The settings routes over `store`, with `locked` fields.
+async fn serve_settings(
+    engine: &Engine,
+    store: std::sync::Arc<dyn seedpipe_engine::MetaStore>,
+    defaults: EngineConfig,
+    locked: seedpipe_engine::Locked,
+) -> std::net::SocketAddr {
+    let auth: std::sync::Arc<dyn seedpipe_httpd::Authenticator> =
+        std::sync::Arc::new(seedpipe_httpd::NoAuth);
+    let app = seedpipe_httpd::with_settings_api(
+        seedpipe_httpd::router_with(engine.clone(), auth.clone()),
+        engine.clone(),
+        auth,
+        std::sync::Arc::new(seedpipe_httpd::SettingsService::new(
+            Some(store),
+            defaults,
+            locked,
+            None,
+        )),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(seedpipe_httpd::serve_router(
+        app,
+        listener,
+        std::future::pending(),
+    ));
+    addr
+}
+
+/// A value for a field a launch option fixes is ignored, as the API says, even
+/// out of range: a client that sends back what it read (a launch value may lie
+/// outside the saved range) can still change the other fields.
+#[tokio::test]
+async fn a_locked_field_never_blocks_a_settings_save() {
+    let cfg = EngineConfig {
+        dht: false,
+        upnp: false,
+        ..EngineConfig::default()
+    };
+    let engine = Engine::start(cfg.clone()).await;
+    let store = std::sync::Arc::new(seedpipe_engine::MemStore::default());
+    let locked = seedpipe_engine::Locked {
+        cache: true,
+        ..Default::default()
+    };
+    let addr = serve_settings(&engine, store.clone(), cfg, locked).await;
+    let json = [("Content-Type", "application/json")];
+    let put =
+        async |body: &[u8]| request_with_body(addr, "PUT", "/api/v1/settings", &json, body).await;
+    let saved = put(br#"{"cache_mib":8,"upload_limit_kib":512}"#).await;
+    assert_eq!(
+        saved.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&saved.body)
+    );
+    let view: serde_json::Value = serde_json::from_slice(&saved.body).unwrap();
+    assert!(view["saved"]["cache_mib"].is_null(), "{view}");
+    assert_eq!(view["running"]["upload_limit_kib"], 512, "{view}");
+    // A free field is still checked.
+    let refused = put(br#"{"peers":0}"#).await;
+    assert_eq!(refused.status, 422);
+    engine.shutdown().await;
+}
+
+/// A cache burst at or under the cache is off, whatever its size: moving
+/// between two such sizes changes nothing, so no restart is asked for.
+#[tokio::test]
+async fn settings_need_a_restart_only_for_what_the_engine_would_do_differently() {
+    let cfg = EngineConfig {
+        dht: false,
+        upnp: false,
+        cache_bytes: 64 << 20,
+        cache_burst_bytes: 0,
+        ..EngineConfig::default()
+    };
+    let engine = Engine::start(cfg.clone()).await;
+    let store = std::sync::Arc::new(seedpipe_engine::MemStore::default());
+    let addr = serve_settings(&engine, store, cfg, Default::default()).await;
+    let json = [("Content-Type", "application/json")];
+    for (body, restart) in [
+        (r#"{"cache_burst_mib":32}"#, false),
+        (r#"{"cache_burst_mib":64}"#, false),
+        (r#"{"cache_burst_mib":128}"#, true),
+        (r#"{"cache_mib":32,"cache_burst_mib":64}"#, true),
+        (r#"{"upload_limit_kib":64}"#, false),
+        (r#"{}"#, false),
+    ] {
+        let r = request_with_body(addr, "PUT", "/api/v1/settings", &json, body.as_bytes()).await;
+        let view: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(view["restart_required"], restart, "{body}: {view}");
+    }
+    engine.shutdown().await;
+}
+
+fn settings_service(cfg: EngineConfig) -> std::sync::Arc<seedpipe_httpd::SettingsService> {
+    std::sync::Arc::new(seedpipe_httpd::SettingsService::new(
+        Some(std::sync::Arc::new(seedpipe_engine::MemStore::default())),
+        cfg,
+        Default::default(),
+        None,
+    ))
+}
+
+/// A client that disconnects while its settings are being saved leaves nothing
+/// half done: what was saved also applies to the running engine.
+#[tokio::test]
+async fn a_settings_save_applies_though_its_client_went_away() {
+    let cfg = EngineConfig {
+        dht: false,
+        upnp: false,
+        ..EngineConfig::default()
+    };
+    let engine = Engine::start(cfg.clone()).await;
+    let service = settings_service(cfg);
+    let limited = seedpipe_engine::EngineSettings {
+        upload_limit_kib: Some(64),
+        ..Default::default()
+    };
+    // Poll once, which starts the save, then drop the call.
+    drop(futures::FutureExt::now_or_never(
+        service.save(&engine, limited),
+    ));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while engine.rate_limits() != (0, 64 << 10) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the limit applies");
+    assert_eq!(service.saved().await, limited);
+    engine.shutdown().await;
+}
+
+/// Saves from several clients at once (the console and the TV's screen) each
+/// keep what the others changed, and the engine ends up with the limits saved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_settings_saves_do_not_undo_each_other() {
+    use seedpipe_engine::EngineSettings;
+    let cfg = EngineConfig {
+        dht: false,
+        upnp: false,
+        ..EngineConfig::default()
+    };
+    let engine = Engine::start(cfg.clone()).await;
+    let service = settings_service(cfg);
+    let start = std::sync::Arc::new(std::sync::Barrier::new(4));
+    let clients: Vec<_> = (0..4)
+        .map(|client| {
+            let (service, engine, start) = (service.clone(), engine.clone(), start.clone());
+            std::thread::spawn(move || {
+                start.wait();
+                for n in 1..=200 {
+                    let edit = |saved: EngineSettings| match client {
+                        0 => EngineSettings {
+                            cache_mib: Some(16 + n),
+                            ..saved
+                        },
+                        1 => EngineSettings {
+                            stall_timeout_secs: Some(11 + n),
+                            ..saved
+                        },
+                        2 => EngineSettings {
+                            upload_limit_kib: Some(16 + n),
+                            ..saved
+                        },
+                        _ => EngineSettings {
+                            upload_limit_kib: Some(1000 + n),
+                            ..saved
+                        },
+                    };
+                    service.update_blocking(&engine, edit).unwrap();
+                }
+            })
+        })
+        .collect();
+    for client in clients {
+        client.join().unwrap();
+    }
+    let saved = service.saved().await;
+    assert_eq!(saved.cache_mib, Some(216));
+    assert_eq!(saved.stall_timeout_secs, Some(211));
+    let limit = saved.upload_limit_kib.map(|kib| u64::from(kib) << 10);
+    assert_eq!(limit, Some(engine.rate_limits().1), "saved and running");
+    engine.shutdown().await;
+}
+
+/// Behind a SOCKS5 proxy the engine never listens for peers, uses no DHT and
+/// asks no router. A fixed port is then nothing to restart for, and the status
+/// reports the services in use, not the switches.
+#[cfg(feature = "proxy")]
+#[tokio::test]
+async fn a_proxy_leaves_nothing_pending_and_status_reports_what_runs() {
+    let proxy = seedpipe_wire::Socks5Proxy::parse("socks5://127.0.0.1:9").unwrap();
+    let cfg = EngineConfig {
+        listen: Some(std::net::SocketAddr::from(([127, 0, 0, 1], 51413))),
+        egress: Some(seedpipe_wire::Egress::Socks5(proxy)),
+        ..EngineConfig::default()
+    };
+    let engine = Engine::start(cfg.clone()).await;
+    let store = std::sync::Arc::new(seedpipe_engine::MemStore::default());
+    let addr = serve_settings(&engine, store, cfg, Default::default()).await;
+    let view = request(addr, "GET", "/api/v1/settings", &[]).await;
+    let view: serde_json::Value = serde_json::from_slice(&view.body).unwrap();
+    assert_eq!(view["restart_required"], false, "{view}");
+    assert_eq!(view["running"]["bt_port"], 0, "{view}");
+    let status = request(addr, "GET", "/api/v1/status", &[]).await;
+    let status: serde_json::Value = serde_json::from_slice(&status.body).unwrap();
+    for service in ["dht", "lsd", "upnp", "natpmp"] {
+        assert_eq!(status["network"][service], false, "{service}: {status}");
+    }
+    assert_eq!(status["network"]["public_trackers"], true, "over HTTP");
+    engine.shutdown().await;
 }
 
 /// A mark with only a byte offset (VLC reports nothing) and a duration read from

@@ -389,6 +389,11 @@ pub(crate) fn show(args: &RemoteArgs, json: bool) -> Result<(), Failure> {
     let (settings, located) = args.settings()?;
     let file = file_map(located.as_ref())?;
     let report = report(&settings, located.as_ref(), &file, &env);
+    if let Some(serve) = report["serve"].as_object()
+        && let Some(error) = invalid(serve).into_iter().next()
+    {
+        return Err(error.into());
+    }
     if json {
         println!("{report}");
     } else {
@@ -416,6 +421,60 @@ pub(crate) fn effective_serve(
 ) -> Result<serde_json::Map<String, Value>, String> {
     let located = locate(config);
     Ok(serve_map(&file_map(located.as_ref())?, &env))
+}
+
+/// A setting of [`serve_map`] that is not a default.
+pub(crate) fn given<'a>(serve: &'a serde_json::Map<String, Value>, key: &str) -> Option<&'a str> {
+    let entry = serve.get(key)?;
+    (entry["source"] != "default")
+        .then(|| entry["value"].as_str())
+        .flatten()
+}
+
+/// The numbers and sizes in `serve` ([`serve_map`]) with which serve would not
+/// start, and why. Only what is in effect counts: a value in the config file
+/// that the environment replaces is never used.
+pub(crate) fn invalid(serve: &serde_json::Map<String, Value>) -> Vec<String> {
+    fn number<T: std::str::FromStr<Err: std::fmt::Display>>(v: &str) -> Result<T, String> {
+        v.trim().parse().map_err(|e: T::Err| e.to_string())
+    }
+    fn stall(v: &str) -> Result<(), String> {
+        match number::<u32>(v)? {
+            0..11 => Err("must be at least 11 seconds".to_owned()),
+            _ => Ok(()),
+        }
+    }
+    let limit = |v: &str, upload: bool| {
+        let kib = Some(number(v)?);
+        crate::RateLimitArgs {
+            download_limit: kib.filter(|_| !upload),
+            upload_limit: kib.filter(|_| upload),
+        }
+        .check()
+    };
+    type Check<'a> = &'a dyn Fn(&str) -> Result<(), String>;
+    let checks: [(&str, Check<'_>); 9] = [
+        ("listen", &|v| number::<SocketAddr>(v).map(drop)),
+        ("bt_port", &|v| number::<u16>(v).map(drop)),
+        ("cache", &|v| crate::parse_size(v).map(drop)),
+        ("cache_burst", &|v| crate::parse_burst(v).map(drop)),
+        ("peers", &|v| crate::parse_peers(v).map(drop)),
+        ("stall_timeout", &stall),
+        ("stall_hard_limit", &stall),
+        ("download_limit", &|v| limit(v, false)),
+        ("upload_limit", &|v| limit(v, true)),
+    ];
+    checks
+        .into_iter()
+        .filter_map(|(key, check)| {
+            let value = given(serve, key)?;
+            let error = check(value).err()?;
+            let source = serve[key]["source"].as_str().unwrap_or_default();
+            Some(format!(
+                "{key} = {value:?} ({source}) is not valid: {error}"
+            ))
+        })
+        .collect()
 }
 
 fn entry(value: Value, source: String) -> Value {
@@ -446,7 +505,7 @@ fn serve_map(
                 _ => value,
             };
             (value, key.env.unwrap_or_default().to_owned())
-        } else if let Some(value) = file.get(key.name) {
+        } else if let Some(value) = file.get(key.name).filter(|value| !value.is_null()) {
             (shown(key.name, value), "config file".to_owned())
         } else {
             (key.default, "default".to_owned())

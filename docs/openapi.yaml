@@ -944,7 +944,7 @@ paths:
       summary: Replace saved engine settings
       description: >-
         Replaces every saved value: an omitted or null field returns to its default.
-        Values for locked fields are ignored and not saved. Rate limits and
+        Values for locked fields are ignored, even out of range, and not saved. Rate limits and
         update_check apply at once; restart the engine (or seedpipe) to apply the rest.
       requestBody:
         required: true
@@ -2202,13 +2202,34 @@ components:
         https_url: {type: [string, 'null'], description: The address to enter in a web app; null while HTTPS is not served.}
         certificate_expires: {type: [string, 'null'], description: The served certificate's last day (UTC, YYYY-MM-DD).}
         error: {type: [string, 'null'], description: Why saved settings could not be applied at start, or that the certificate has expired.}
+    EngineSettingsInUse:
+      type: object
+      required: [cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib, update_check]
+      description: >-
+        The fields of EngineSettings, every one present. Launch options take wider ranges
+        than saved settings, such as a cache under 16 MiB or a stall timeout over 600
+        seconds. The switches say what is turned on; behind a proxy or a bound interface
+        some are not used, see DaemonStatus.network.
+      properties:
+        cache_mib: {type: integer, minimum: 0, description: 'Payload memory cache in MiB, rounded down.'}
+        cache_burst_mib: {type: integer, minimum: 0, description: 'The most the cache may grow to, in MiB, rounded down; off when not above the cache.'}
+        peers: {type: integer, minimum: 1, maximum: 65535}
+        bt_port: {type: integer, minimum: 0, maximum: 65535}
+        dht: {type: boolean}
+        public_trackers: {type: boolean}
+        upnp: {type: boolean}
+        natpmp: {type: boolean}
+        stall_timeout_secs: {type: integer, minimum: 11}
+        download_limit_kib: {type: integer, minimum: 0}
+        upload_limit_kib: {type: integer, minimum: 0}
+        update_check: {type: boolean}
     EngineSettingsView:
       type: object
       required: [saved, defaults, running, locked, persisted, restart_supported, restart_required]
       properties:
         saved: {$ref: '#/components/schemas/EngineSettings'}
-        defaults: {$ref: '#/components/schemas/EngineSettings', description: Profile defaults with launch options applied; every field present.}
-        running: {$ref: '#/components/schemas/EngineSettings', description: What the engine runs with now; bt_port is the bound port.}
+        defaults: {$ref: '#/components/schemas/EngineSettingsInUse', description: Profile defaults with launch options applied.}
+        running: {$ref: '#/components/schemas/EngineSettingsInUse', description: What the engine runs with now; bt_port is the bound port.}
         locked:
           type: array
           description: Fields fixed by launch options; saved values for them are ignored.
@@ -2315,7 +2336,7 @@ components:
           properties:
             bt_port: {$ref: '#/components/schemas/Count', description: 'The bound port, perhaps a fallback (see bt_port_error); 0 when none could be bound.'}
             bt_port_error: {type: [string, 'null'], description: Why the configured port could not be bound. See EngineSettingsView.bt_port_error.}
-            dht: {type: boolean}
+            dht: {type: boolean, description: 'Whether the DHT is used: not behind a SOCKS5 proxy. Like upnp, natpmp and lsd, which are not used with any egress set.'}
             public_trackers: {type: boolean, description: Whether torrents that are not private also ask the built-in public trackers.}
             upnp: {type: boolean}
             natpmp: {type: boolean}

@@ -68,12 +68,12 @@
         },
         seedpipe_url: { en: 'Server address', ru: 'Адрес сервера', uk: 'Адреса сервера', be: 'Адрас сервера', fr: 'Adresse du serveur', zh: '服务器地址' },
         seedpipe_url_descr: {
-            en: 'For example http://127.0.0.1:7373 for the app on this TV. Empty: where this plugin was loaded from.',
-            ru: 'Например http://127.0.0.1:7373 для приложения на этом ТВ. Пусто: откуда загружен плагин.',
-            uk: 'Наприклад http://127.0.0.1:7373 для застосунку на цьому ТВ. Порожньо: звідки завантажено плагін.',
-            be: 'Напрыклад, http://127.0.0.1:7373 для праграмы на гэтым тэлевізары. Калі поле пустое, выкарыстоўваецца адрас, з якога загружана ўбудова.',
-            fr: 'Par exemple, http://127.0.0.1:7373 pour l’application sur ce téléviseur. Laissez vide pour utiliser l’adresse d’origine du plugin.',
-            zh: '例如，本机电视应用使用 http://127.0.0.1:7373。留空则使用加载本插件的地址。'
+            en: 'For example http://127.0.0.1:7373 for the app on this device. Empty: where this plugin was loaded from.',
+            ru: 'Например http://127.0.0.1:7373 для приложения на этом устройстве. Пусто: откуда загружен плагин.',
+            uk: 'Наприклад http://127.0.0.1:7373 для застосунку на цьому пристрої. Порожньо: звідки завантажено плагін.',
+            be: 'Напрыклад, http://127.0.0.1:7373 для праграмы на гэтай прыладзе. Калі поле пустое, выкарыстоўваецца адрас, з якога загружана ўбудова.',
+            fr: 'Par exemple, http://127.0.0.1:7373 pour l’application sur cet appareil. Laissez vide pour utiliser l’adresse d’origine du plugin.',
+            zh: '例如，本设备上的应用使用 http://127.0.0.1:7373。留空则使用加载本插件的地址。'
         },
         seedpipe_token: { en: 'Management token', ru: 'Токен управления', uk: 'Токен керування', be: 'Токен кіравання', fr: 'Jeton de gestion', zh: '管理令牌' },
         seedpipe_token_descr: {
@@ -193,6 +193,14 @@
         seedpipe_delete: { en: 'Remove from Seedpipe', ru: 'Удалить из Seedpipe', uk: 'Видалити з Seedpipe', be: 'Выдаліць з Seedpipe', fr: 'Retirer de Seedpipe', zh: '从 Seedpipe 移除' },
         seedpipe_deleted: { en: 'Removed', ru: 'Удалено', uk: 'Видалено', be: 'Выдалена', fr: 'Retiré', zh: '已移除' },
         seedpipe_added: { en: 'Added to Seedpipe', ru: 'Добавлено в Seedpipe', uk: 'Додано до Seedpipe', be: 'Дададзена ў Seedpipe', fr: 'Ajouté à Seedpipe', zh: '已添加到 Seedpipe' },
+        seedpipe_not_started: {
+            en: 'Seedpipe is not running. It starts when you choose a torrent.',
+            ru: 'Seedpipe не запущен. Он запустится, когда вы выберете раздачу.',
+            uk: 'Seedpipe не запущено. Він запуститься, коли ви виберете роздачу.',
+            be: 'Seedpipe не запушчаны. Ён запусціцца, калі вы выберыце раздачу.',
+            fr: 'Seedpipe n’est pas lancé. Il démarre quand vous choisissez un torrent.',
+            zh: 'Seedpipe 未运行。选择种子后会自动启动。'
+        },
         seedpipe_starting: { en: 'Starting Seedpipe…', ru: 'Запуск Seedpipe…', uk: 'Запуск Seedpipe…', be: 'Запуск Seedpipe…', fr: 'Démarrage de Seedpipe…', zh: '正在启动 Seedpipe…' },
         seedpipe_resolving: { en: 'Getting the torrent\'s details from peers…', ru: 'Получение данных торрента от пиров…', uk: 'Отримання даних торента від пірів…', be: 'Атрыманне звестак пра торэнт ад піраў…', fr: 'Récupération des métadonnées auprès des pairs…', zh: '正在从节点获取种子信息…' },
         seedpipe_no_video: { en: 'This torrent has no video files', ru: 'В этом торренте нет видеофайлов', uk: 'У цьому торенті немає відеофайлів', be: 'У гэтым торэнце няма відэафайлаў', fr: 'Ce torrent ne contient aucune vidéo', zh: '此种子没有视频文件' },
@@ -1860,6 +1868,36 @@
         utils.rewriteIfHTTPS = rewrite;
     }
 
+    /**
+     * Lampa runs a plugin's saved copy (inline, with no script URL) when loading it from
+     * its address failed, then says plugins failed to load. Seedpipe on this Android
+     * device was only not running: this copy works and starts it when a torrent is
+     * chosen, so say that instead. Other plugins that failed are still named.
+     */
+    function explainNotLoaded() {
+        var noty = Lampa.Noty;
+        if (SCRIPT_URL || !noty || typeof noty.show !== 'function' || noty.show.seedpipe) return;
+        var original = noty.show;
+        var done = false;
+        var show = function (message) {
+            if (done || typeof message !== 'string' || !opensApp(server())) return original.apply(this, arguments);
+            var prefix = Lampa.Lang.translate('plugins_no_loaded') + ' (';
+            if (message.indexOf(prefix) !== 0 || message.slice(-1) !== ')') return original.apply(this, arguments);
+            var self = bareAddress(server() + '/seedpipe.js');
+            var urls = message.slice(prefix.length, -1).split(', ');
+            var others = urls.filter(function (url) { return bareAddress(url.split('?')[0]) !== self; });
+            if (others.length === urls.length) return original.apply(this, arguments);
+            done = true;
+            if (t('seedpipe_not_started') === 'seedpipe_not_started') Lampa.Lang.add(TEXT);
+            var ours = escapeHtml(t('seedpipe_not_started'));
+            var args = Array.prototype.slice.call(arguments);
+            args[0] = others.length ? prefix + others.join(', ') + ')<br>' + ours : ours;
+            return original.apply(this, args);
+        };
+        show.seedpipe = true;
+        noty.show = show;
+    }
+
     function init() {
         Lampa.Lang.add(TEXT);
         keepLoopbackHttp();
@@ -1868,6 +1906,8 @@
         hooks();
         followTimeline();
     }
+
+    explainNotLoaded();
 
     if (window.appready) init();
     else {

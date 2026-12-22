@@ -194,7 +194,7 @@ final class UpdateFlow {
         String size = release.apkSize > 0 ? String.format(Locale.ROOT, " (%.0f MiB)", release.apkSize / (1024.0 * 1024.0)) : "";
         AlertDialog ask = new AlertDialog.Builder(app)
                 .setTitle(I18n.f("Seedpipe %s is available", release.version))
-                .setMessage(I18n.f("This TV has %1$s. Update downloads the new version from GitHub%2$s, checks it,"
+                .setMessage(I18n.f("This device has %1$s. Update downloads the new version from GitHub%2$s, checks it,"
                         + " and Android asks you to confirm the install. Seedpipe closes while it installs, so playback"
                         + " stops for a moment; the library and settings stay.", Updater.installedName(app), size))
                 .setNegativeButton(I18n.t("Later"), null)

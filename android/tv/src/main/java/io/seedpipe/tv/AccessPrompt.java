@@ -25,7 +25,7 @@ final class AccessPrompt {
     static AlertDialog show(Activity activity, SeedpipeApi client, JSONObject request, Runnable done) {
         String id = request.optString("id");
         boolean opensNetwork = request.optBoolean("opens_network");
-        String from = request.optBoolean("local") ? I18n.t("this TV") : text(request, "address");
+        String from = request.optBoolean("local") ? I18n.t("this device") : text(request, "address");
         String origin = text(request, "origin");
         if (!origin.isEmpty()) from = from.isEmpty() ? origin : from + ", " + origin;
         StringBuilder message = new StringBuilder(I18n.f("Number: %s", text(request, "code"))).append('\n')

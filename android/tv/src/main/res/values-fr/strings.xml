@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="keep_alive_description">Maintient Seedpipe en activité lorsque le téléviseur ferme les applications en arrière-plan. Seedpipe ne lit pas l’écran et ne surveille pas vos appuis sur les touches.</string>
+    <string name="keep_alive_description">Maintient Seedpipe en activité lorsque l’appareil ferme les applications en arrière-plan. Seedpipe ne lit pas l’écran et ne surveille pas vos appuis sur les touches.</string>
 </resources>

@@ -14,8 +14,20 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Changed
+
+- The Android app says "this device" instead of "this TV", in every language,
+  as it also runs on phones and tablets: the notification, the **Phone**
+  screen, **Start with the device** (was **Start with the TV**) and the other
+  settings. The Lampa plugin's address hint says the same.
+
 ### Fixed
 
+- Lampa no longer says plugins failed to load when Seedpipe on the same
+  Android device was not running as Lampa started. Lampa then runs the
+  plugin's saved copy, which works, so the plugin replaces that notice with
+  "Seedpipe is not running. It starts when you choose a torrent." Other
+  plugins that failed are still named.
 - The Android app lists every installed video player again when a default
   browser is set. Before, Android left out players that open any web link,
   such as Vimu, VLC and Just Player, and Seedpipe offered only the browser

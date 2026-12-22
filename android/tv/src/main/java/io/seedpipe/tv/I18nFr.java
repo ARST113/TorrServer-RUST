@@ -78,8 +78,8 @@ final class I18nFr {
         "a magnet link", "un lien magnet",
         "a .torrent file", "un fichier .torrent",
         "Add torrent?", "Ajouter le torrent ?",
-        "Another app asked Seedpipe to add %s. Adding it starts downloading it and sharing it from this TV.",
-        "Une autre application demande à Seedpipe d’ajouter %s. L’ajout lance le téléchargement et le partage depuis ce téléviseur.",
+        "Another app asked Seedpipe to add %s. Adding it starts downloading it and sharing it from this device.",
+        "Une autre application demande à Seedpipe d’ajouter %s. L’ajout lance le téléchargement et le partage depuis cet appareil.",
         "Add torrent", "Ajouter un torrent",
         "Magnet link or info hash", "Lien magnet ou info hash",
         "Open .torrent file", "Ouvrir un fichier .torrent",
@@ -87,8 +87,8 @@ final class I18nFr {
         "Enter a magnet link or info hash", "Saisissez un lien magnet ou un info hash",
         "Adding torrent…", "Ajout du torrent…",
         "Could not read the selected file", "Impossible de lire le fichier sélectionné",
-        "This TV has no compatible file picker. You can add a magnet link.",
-        "Ce téléviseur n’a pas de sélecteur de fichiers compatible. Vous pouvez ajouter un lien magnet.",
+        "This device has no compatible file picker. You can add a magnet link.",
+        "Cet appareil n’a pas de sélecteur de fichiers compatible. Vous pouvez ajouter un lien magnet.",
         "What is “%s”?", "Quelle catégorie pour « %s » ?",
         "Skip", "Passer",
 
@@ -112,7 +112,7 @@ final class I18nFr {
         "Seedpipe request failed.", "Échec de la requête Seedpipe.",
         "Seedpipe returned HTTP %d", "Seedpipe a renvoyé le code HTTP %d",
         "The torrent or response is too large", "Le torrent ou la réponse est trop volumineux",
-        "Ready to stream on this TV", "Prêt à diffuser sur ce téléviseur",
+        "Ready to stream on this device", "Prêt à diffuser sur cet appareil",
         "Connection too slow for smooth playback", "Connexion trop lente pour une lecture fluide",
         "Seedpipe service", "Service Seedpipe",
         "Android did not let Seedpipe start in the background. Select Retry.",
@@ -158,7 +158,7 @@ final class I18nFr {
         "Too long", "Trop long",
         "Saving…", "Enregistrement…",
         "Remove “%s”?", "Retirer « %s » ?",
-        "It leaves the Seedpipe library on this TV.", "Ce torrent sera retiré de la bibliothèque Seedpipe de ce téléviseur.",
+        "It leaves the Seedpipe library on this device.", "Ce torrent sera retiré de la bibliothèque Seedpipe de cet appareil.",
         "Removing torrent…", "Retrait du torrent…",
         "Audio", "Audio",
         "Subtitles", "Sous-titres",
@@ -245,7 +245,7 @@ final class I18nFr {
         // Phone panel
         "Done", "Terminé",
         "The web console is off", "La console web est désactivée",
-        "On this TV, open Settings and go to Phone and service.", "Sur ce téléviseur, ouvrez les paramètres puis Téléphone et service.",
+        "On this device, open Settings and go to Phone and service.", "Sur cet appareil, ouvrez les paramètres puis Téléphone et service.",
         "Set Web console to On. Seedpipe restarts for a few seconds.", "Activez la console web. Le redémarrage de Seedpipe prend quelques secondes.",
         "Select Phone again for the code to scan.", "Sélectionnez à nouveau Téléphone pour afficher le code à scanner.",
         "Making a sign-in code…", "Création du code de connexion…",
@@ -257,15 +257,15 @@ final class I18nFr {
         "Ce code permet de connecter un seul téléphone dans un délai de %d minute."
                 + " Pour un autre téléphone, sélectionnez Nouveau code.|Ce code permet de connecter un seul téléphone dans un délai de %d minutes."
                 + " Pour un autre téléphone, sélectionnez Nouveau code.",
-        "New torrents appear on this TV right away.", "Les nouveaux torrents apparaissent immédiatement sur ce téléviseur.",
+        "New torrents appear on this device right away.", "Les nouveaux torrents apparaissent immédiatement sur cet appareil.",
         "Or type this address on any device on the network", "Ou saisissez cette adresse sur un appareil du réseau",
-        "Console address on this TV", "Adresse de la console de ce téléviseur",
+        "Console address on this device", "Adresse de la console de cet appareil",
         "Then enter this one-time code", "Saisissez ensuite ce code à usage unique",
-        "This TV is not connected to a network, so other devices cannot reach it.",
-        "Ce téléviseur n’est connecté à aucun réseau. Les autres appareils ne peuvent donc pas le joindre.",
+        "This device is not connected to a network, so other devices cannot reach it.",
+        "Cet appareil n’est connecté à aucun réseau. Les autres appareils ne peuvent donc pas le joindre.",
         "No sign-in code could be made. Select New code to try again.", "Impossible de créer un code de connexion. Sélectionnez Nouveau code pour réessayer.",
         "New code", "Nouveau code",
-        "Lampa plugin on this TV", "Extension Lampa sur ce téléviseur",
+        "Lampa plugin on this device", "Extension Lampa sur cet appareil",
         "Lampa plugin on another device", "Extension Lampa sur un autre appareil",
         "Management token", "Jeton de gestion",
         "API for other devices (Control from network is on)", "API pour les autres appareils (contrôle réseau activé)",
@@ -342,7 +342,7 @@ final class I18nFr {
         "Apps you allowed, such as Lampa, may use Seedpipe. Turns on by itself when you allow one.",
         "Les applications autorisées, comme Lampa, peuvent utiliser Seedpipe. Cette option s’active dès que vous en autorisez une.",
         "Allow “%s” to use Seedpipe?", "Autoriser « %s » à utiliser Seedpipe ?",
-        "this TV", "ce téléviseur",
+        "this device", "cet appareil",
         "Number: %s", "Numéro : %s",
         "From: %s", "Provenance : %s",
         "Allow it only if you asked for it and the app shows the same number. It can then manage torrents and settings.",
@@ -359,15 +359,15 @@ final class I18nFr {
         "DLNA for smart TVs", "DLNA pour téléviseurs connectés",
         "Smart TVs and players on this network can browse and play the library, without a sign-in.",
         "Les téléviseurs connectés et les lecteurs de ce réseau peuvent parcourir la bibliothèque et lire son contenu sans s’identifier.",
-        "Start with the TV", "Démarrer avec le téléviseur",
-        "Start Seedpipe when the TV turns on, so phones reach it without opening the app first.",
-        "Lancer Seedpipe à l’allumage du téléviseur pour que les téléphones y accèdent sans ouvrir l’application au préalable.",
+        "Start with the device", "Démarrer avec l’appareil",
+        "Start Seedpipe when the device turns on, so phones reach it without opening the app first.",
+        "Lancer Seedpipe à l’allumage de l’appareil pour que les téléphones y accèdent sans ouvrir l’application au préalable.",
         "New sign-in code", "Nouveau code de connexion",
         "Replaces the management token. Phones and browsers signed in now must sign in again.",
         "Remplace le jeton de gestion. Les téléphones et navigateurs déjà connectés devront se reconnecter.",
         "Stop Seedpipe", "Arrêter Seedpipe",
-        "Stops the engine and the phone console on this TV and closes the app. Opening Seedpipe starts it again.",
-        "Arrête le moteur et la console pour téléphone sur ce téléviseur et ferme l’application. Ouvrez Seedpipe pour le relancer.",
+        "Stops the engine and the phone console on this device and closes the app. Opening Seedpipe starts it again.",
+        "Arrête le moteur et la console pour téléphone sur cet appareil et ferme l’application. Ouvrez Seedpipe pour le relancer.",
         "Turn on the web console?", "Activer la console web ?",
         "Turn off the web console?", "Désactiver la console web ?",
         "Allow web apps?", "Autoriser les applications web ?",
@@ -383,26 +383,26 @@ final class I18nFr {
                 + " Sans code de connexion, ils peuvent parcourir et lire tous les torrents de la bibliothèque et voir vos lectures en cours"
                 + " dans Continuer à regarder. Ils ne peuvent rien ajouter, retirer ni modifier."
                 + " Activez cette option uniquement sur un réseau de confiance.",
-        "TVs on this network no longer see Seedpipe. This TV and the phone console keep working.",
-        "Les téléviseurs du réseau ne verront plus Seedpipe. Ce téléviseur et la console pour téléphone continueront de fonctionner.",
+        "Smart TVs on this network no longer see Seedpipe. This device and the phone console keep working.",
+        "Les téléviseurs connectés du réseau ne verront plus Seedpipe. Cet appareil et la console pour téléphone continueront de fonctionner.",
         "Turn off control from the network?", "Désactiver le contrôle réseau ?",
-        "Web apps such as Lampa, on this TV or (with Control from network) another device, can use Seedpipe through its API once you allow them."
-                + " Apps on this TV can also start Seedpipe; one that asks for access can do so with this off.",
-        "Avec votre autorisation, les applications web comme Lampa peuvent utiliser l’API Seedpipe sur ce téléviseur ou, si le"
-                + " contrôle réseau est activé, sur un autre appareil. Les applications de ce téléviseur peuvent aussi démarrer Seedpipe."
+        "Web apps such as Lampa, on this device or (with Control from network) another device, can use Seedpipe through its API once you allow them."
+                + " Apps on this device can also start Seedpipe; one that asks for access can do so with this off.",
+        "Avec votre autorisation, les applications web comme Lampa peuvent utiliser l’API Seedpipe sur cet appareil ou, si le"
+                + " contrôle réseau est activé, sur un autre appareil. Les applications de cet appareil peuvent aussi démarrer Seedpipe."
                 + " Celles qui demandent un accès le peuvent même si cette option est désactivée.",
         "Web apps can no longer read Seedpipe's answers. Players keep working.",
         "Les applications web ne pourront plus lire les réponses de Seedpipe. Les lecteurs continueront de fonctionner.",
         "Phones and browsers can open the console again with the Phone code.", "Les téléphones et navigateurs pourront de nouveau ouvrir la console avec le code de la rubrique Téléphone.",
-        "Phones and browsers can no longer open the console. This TV, the API and playback keep working.",
-        "Les téléphones et navigateurs ne pourront plus ouvrir la console. Ce téléviseur, l’API et la lecture continueront de fonctionner.",
+        "Phones and browsers can no longer open the console. This device, the API and playback keep working.",
+        "Les téléphones et navigateurs ne pourront plus ouvrir la console. Cet appareil, l’API et la lecture continueront de fonctionner.",
         "Other devices on this network can manage Seedpipe through its API with the sign-in code,"
                 + " for example: seedpipe ls --server http://ADDRESS:PORT --token CODE --allow-http."
                 + " The code travels unencrypted, so turn this on only on a network you trust.",
         "Les autres appareils de ce réseau peuvent gérer Seedpipe via son API avec le code de connexion."
                 + " Exemple : seedpipe ls --server http://ADDRESS:PORT --token CODE --allow-http. Le code est transmis en clair."
                 + " Activez cette option uniquement sur un réseau de confiance.",
-        "Only this TV and the web console can manage Seedpipe again.", "Seuls ce téléviseur et la console web pourront à nouveau gérer Seedpipe.",
+        "Only this device and the web console can manage Seedpipe again.", "Seuls cet appareil et la console web pourront à nouveau gérer Seedpipe.",
         "Seedpipe restarts, so playback stops for a few seconds.", "Seedpipe redémarrera, ce qui interrompra la lecture quelques secondes.",
         "Turn on", "Activer",
         "Turn off", "Désactiver",
@@ -418,8 +418,8 @@ final class I18nFr {
                 + " Les autres appareils utilisant l’API auront besoin du nouveau jeton.",
         "Making a new sign-in code…", "Création d’un nouveau code de connexion…",
         "Stop Seedpipe?", "Arrêter Seedpipe ?",
-        "Playback on this TV and on other devices stops, and phones cannot reach the console until you open Seedpipe again.",
-        "La lecture s’arrêtera sur ce téléviseur et les autres appareils."
+        "Playback on this device and on other devices stops, and phones cannot reach the console until you open Seedpipe again.",
+        "La lecture s’arrêtera sur cet appareil et les autres appareils."
                 + " Les téléphones ne pourront plus accéder à la console jusqu’à la réouverture de Seedpipe.",
         "Could not stop the Seedpipe service.", "Impossible d’arrêter le service Seedpipe.",
         "About", "À propos",
@@ -436,23 +436,23 @@ final class I18nFr {
         "Killed by the system (often low memory)", "Arrêt forcé par le système (souvent par manque de mémoire)",
         "Killed by signal %d", "Arrêt forcé par le signal %d",
         "Closed by the TV's cleaner (TCL)", "Fermeture par le nettoyeur du téléviseur (TCL)",
-        "The TV closes Seedpipe in the background: try Settings > Phone and service > Keep running in the background.",
-        "Le téléviseur ferme Seedpipe en arrière-plan. Essayez Paramètres > Téléphone et service > Maintenir en arrière-plan.",
+        "This device closes Seedpipe in the background: try Settings > Phone and service > Keep running in the background.",
+        "Cet appareil ferme Seedpipe en arrière-plan. Essayez Paramètres > Téléphone et service > Maintenir en arrière-plan.",
         "Keep running in the background", "Maintenir en arrière-plan",
-        "For TVs that close Seedpipe while another app is on screen.",
-        "Pour les téléviseurs qui ferment Seedpipe lorsqu’une autre application est à l’écran.",
-        "To turn it off, select Seedpipe in the TV's accessibility settings and switch it off.",
-        "Pour désactiver ce service, sélectionnez Seedpipe dans les paramètres d’accessibilité du téléviseur et désactivez-le.",
-        "Some TVs close apps that work in the background, and Seedpipe stops until you open it again."
+        "For devices that close Seedpipe while another app is on screen.",
+        "Pour les appareils qui ferment Seedpipe lorsqu’une autre application est à l’écran.",
+        "To turn it off, select Seedpipe in the device's accessibility settings and switch it off.",
+        "Pour désactiver ce service, sélectionnez Seedpipe dans les paramètres d’accessibilité de l’appareil et désactivez-le.",
+        "Some devices close apps that work in the background, and Seedpipe stops until you open it again."
                 + " Android keeps an app running while its accessibility service is on."
-                + " Select Seedpipe in the TV's accessibility settings and switch it on."
+                + " Select Seedpipe in the device's accessibility settings and switch it on."
                 + " Android warns that such a service can observe your actions: Seedpipe's asks for none of that and cannot read the screen.",
-        "Certains téléviseurs ferment les applications en arrière-plan. Seedpipe reste alors à l’arrêt jusqu’à sa réouverture."
+        "Certains appareils ferment les applications en arrière-plan. Seedpipe reste alors à l’arrêt jusqu’à sa réouverture."
                 + " Android maintient une application en activité tant que son service d’accessibilité est activé."
-                + " Dans les paramètres d’accessibilité du téléviseur, sélectionnez Seedpipe et activez-le."
+                + " Dans les paramètres d’accessibilité de l’appareil, sélectionnez Seedpipe et activez-le."
                 + " Android prévient qu’un tel service peut observer vos actions."
                 + " Celui de Seedpipe ne demande aucun accès de ce type et ne peut pas lire l’écran.",
-        "This TV has no accessibility settings to open.", "Aucun paramètre d’accessibilité disponible sur ce téléviseur.",
+        "This device has no accessibility settings to open.", "Aucun paramètre d’accessibilité disponible sur cet appareil.",
         "Android ran low on memory", "Mémoire insuffisante sous Android",
         "App crash", "Plantage de l’application",
         "Engine crash", "Plantage du moteur",
@@ -478,7 +478,7 @@ final class I18nFr {
         "Loading licenses…", "Chargement des licences…",
         "The licenses are missing from this build.", "Les licences sont absentes de cette version.",
         "Privacy", "Confidentialité",
-        "What stays on this TV and what others can see.", "Ce qui reste sur ce téléviseur et ce que les autres peuvent voir.",
+        "What stays on this device and what others can see.", "Ce qui reste sur cet appareil et ce que les autres peuvent voir.",
         "Donate", "Faire un don",
         "Seedpipe is free. Donations pay for development time and test devices.",
         "Seedpipe est gratuit. Les dons financent le temps de développement et les appareils de test.",
@@ -487,20 +487,20 @@ final class I18nFr {
         "Open the page and choose how to donate.", "Ouvrez la page et choisissez un mode de don.",
         "Or open this address", "Ou ouvrez cette adresse",
         "Seedpipe's developers collect nothing: no accounts, analytics or crash reports."
-                + " Your library, settings and where you stopped stay on this TV."
+                + " Your library, settings and where you stopped stay on this device."
                 + " BitTorrent peers and trackers see your IP address and the torrents you download and share."
-                + " Posters load straight from the sites that host them, which see this TV's address."
+                + " Posters load straight from the sites that host them, which see this device's address."
                 + " Where TMDB does not answer, its posters come from the mirror imagetmdb.com."
-                + " Once a day Seedpipe asks GitHub for the newest version, which sees this TV's address and"
+                + " Once a day Seedpipe asks GitHub for the newest version, which sees this device's address and"
                 + " Seedpipe's version; this is on by default, and Check automatically in About turns it off."
                 + " Check for updates asks the same when you select it."
                 + " To delete everything, clear the app's storage in Android Settings.",
         "Les développeurs de Seedpipe ne collectent rien. Aucun compte, aucune statistique d’utilisation, aucun rapport de plantage."
-                + " Votre bibliothèque, vos paramètres et vos positions de lecture restent sur ce téléviseur."
+                + " Votre bibliothèque, vos paramètres et vos positions de lecture restent sur cet appareil."
                 + " Les pairs et les trackers BitTorrent voient votre adresse IP et les torrents que vous téléchargez et partagez."
-                + " Les affiches proviennent directement des sites qui les hébergent, lesquels voient l’adresse du téléviseur."
+                + " Les affiches proviennent directement des sites qui les hébergent, lesquels voient l’adresse de l’appareil."
                 + " Si TMDB ne répond pas, ses affiches proviennent du miroir imagetmdb.com."
-                + " Chaque jour, Seedpipe demande la dernière version à GitHub, qui voit l’adresse du téléviseur et la version de Seedpipe."
+                + " Chaque jour, Seedpipe demande la dernière version à GitHub, qui voit l’adresse de l’appareil et la version de Seedpipe."
                 + " Cette vérification est activée par défaut. Pour la désactiver, décochez Vérifier automatiquement dans À propos."
                 + " Rechercher des mises à jour envoie la même demande à votre initiative."
                 + " Pour tout supprimer, effacez les données de l’application dans les paramètres Android.",
@@ -522,8 +522,8 @@ final class I18nFr {
         "How far ahead to buffer. Larger values smooth fast connections but can slow startup on slow ones.",
         "Quantité à charger en avance. Une valeur élevée améliore la fluidité sur une connexion rapide mais peut retarder le"
                 + " démarrage sur une connexion lente.",
-        "Lets the cache grow while a video downloads at full speed, only while the TV has plenty of free memory.",
-        "Permet au cache de grandir pendant le téléchargement à pleine vitesse d’une vidéo, uniquement si le téléviseur dispose de"
+        "Lets the cache grow while a video downloads at full speed, only while the device has plenty of free memory.",
+        "Permet au cache de grandir pendant le téléchargement à pleine vitesse d’une vidéo, uniquement si l’appareil dispose de"
                 + " beaucoup de mémoire libre.",
         "Up to %d MiB", "Jusqu’à %d Mio",
         "Off: the memory cache is this large already", "Désactivé : le cache mémoire atteint déjà cette taille",
@@ -533,21 +533,21 @@ final class I18nFr {
         "A stream stops after waiting this long for data.", "Le flux s’arrête après ce délai sans données.",
         "Find peers without trackers.", "Trouver des pairs sans trackers.",
         "Forward the BitTorrent port with one small router message an hour.", "Rediriger le port BitTorrent en envoyant un court message au routeur chaque heure.",
-        "Ask the router to forward the BitTorrent port so more peers can reach this TV.",
-        "Demander au routeur de rediriger le port BitTorrent pour que davantage de pairs puissent joindre ce téléviseur.",
+        "Ask the router to forward the BitTorrent port so more peers can reach this device.",
+        "Demander au routeur de rediriger le port BitTorrent pour que davantage de pairs puissent joindre cet appareil.",
         "Auto", "Auto",
         "Default", "Par défaut",
         "Automatic", "Automatique",
         "restart to apply", "redémarrer pour appliquer",
-        "BitTorrent port %1$d could not be bound (%2$s), so this TV listens on port %3$d until the engine restarts."
+        "BitTorrent port %1$d could not be bound (%2$s), so this device listens on port %3$d until the engine restarts."
                 + " Peers can still connect, but a router forward for port %1$d does not reach it.",
-        "Impossible d’utiliser le port BitTorrent %1$d (%2$s). Ce téléviseur écoute donc sur le port %3$d jusqu’au redémarrage du moteur."
+        "Impossible d’utiliser le port BitTorrent %1$d (%2$s). Cet appareil écoute donc sur le port %3$d jusqu’au redémarrage du moteur."
                 + " Les pairs peuvent se connecter, mais la redirection du routeur pour le port %1$d reste sans effet.",
         "Choose another port or Automatic, then Save and restart.", "Choisissez un autre port ou Automatique, puis Enregistrer et redémarrer.",
         "Not listening for peers: BitTorrent port %d could not be bound (%s), nor any other."
-                + " Other peers cannot connect to this TV.",
+                + " Other peers cannot connect to this device.",
         "Aucune écoute pour les pairs. Impossible d’utiliser le port BitTorrent %d (%s) ou un autre port."
-                + " Les autres pairs ne peuvent pas se connecter à ce téléviseur.",
+                + " Les autres pairs ne peuvent pas se connecter à cet appareil.",
         "Seedpipe still connects out and asks trackers and the DHT for peers.", "Seedpipe établit toujours des connexions sortantes et cherche des pairs via les trackers et la DHT.",
         "Seedpipe still connects out and asks trackers for peers.", "Seedpipe établit toujours des connexions sortantes et cherche des pairs via les trackers.",
         "Running on %d", "Port actif : %d",
@@ -561,9 +561,9 @@ final class I18nFr {
         "Nothing changed, so the engine kept running.", "Aucune modification. Le moteur a continué de fonctionner.",
         "Checking for playback…", "Vérification des lectures en cours…",
         "Restart while playing?", "Redémarrer pendant la lecture ?",
-        "%d video is playing on this TV or another device.",
-        "%d vidéo est en cours de lecture sur ce téléviseur ou un autre appareil.|%d vidéos sont en cours de lecture sur ce"
-                + " téléviseur ou un autre appareil.",
+        "%d video is playing on this device or another one.",
+        "%d vidéo est en cours de lecture sur cet appareil ou un autre.|%d vidéos sont en cours de lecture sur ce"
+                + "t appareil ou un autre.",
         "The restart stops playback for a few seconds.", "Le redémarrage interrompt la lecture quelques secondes.",
         "Restart", "Redémarrer",
         "Restarting the engine…", "Redémarrage du moteur…",
@@ -600,10 +600,10 @@ final class I18nFr {
         "Cet appareil utilise %1$s. Seedpipe pour les stations Yandex ne peut pas installer ses propres mises à jour."
                 + " Téléchargez %2$s depuis la page Releases de GitHub et installez-le via Yandex Dialogs comme la première fois."
                 + " L’installation remplace cette version et conserve la bibliothèque et les paramètres.",
-        "This TV has %1$s. Update downloads the new version from GitHub%2$s, checks it,"
+        "This device has %1$s. Update downloads the new version from GitHub%2$s, checks it,"
                 + " and Android asks you to confirm the install. Seedpipe closes while it installs, so playback"
                 + " stops for a moment; the library and settings stay.",
-        "Ce téléviseur utilise %1$s. L’option Mettre à jour télécharge la nouvelle version depuis GitHub%2$s et la vérifie."
+        "Cet appareil utilise %1$s. L’option Mettre à jour télécharge la nouvelle version depuis GitHub%2$s et la vérifie."
                 + " Android vous demande ensuite de confirmer l’installation."
                 + " Seedpipe se ferme pendant l’installation, ce qui interrompt brièvement la lecture."
                 + " La bibliothèque et les paramètres sont conservés.",
@@ -626,7 +626,7 @@ final class I18nFr {
         "Seedpipe %s ne propose pas d’application TV compatible avec cet outil de mise à jour. Téléchargez-la depuis la page Releases.",
         "The update is larger than Seedpipe accepts.", "La mise à jour dépasse la taille maximale acceptée par Seedpipe.",
         "The release's checksums do not list the TV app.", "La liste des sommes de contrôle de cette version ne mentionne pas l’application TV.",
-        "Not enough free space on this TV for the update.", "Espace insuffisant sur ce téléviseur pour la mise à jour.",
+        "Not enough free space on this device for the update.", "Espace insuffisant sur cet appareil pour la mise à jour.",
         "The download does not match the release's checksum. Try again.", "La somme de contrôle du téléchargement ne correspond pas à celle publiée. Réessayez.",
         "Could not save the update.", "Impossible d’enregistrer la mise à jour.",
         "GitHub returned HTTP %d", "GitHub a renvoyé le code HTTP %d",
@@ -644,7 +644,7 @@ final class I18nFr {
         "No Seedpipe release is published yet.", "Aucune version de Seedpipe n’a encore été publiée.",
         "GitHub is limiting requests from this network. Try again later.", "GitHub limite les requêtes de ce réseau. Réessayez plus tard.",
         "GitHub's answer is too large.", "La réponse de GitHub est trop volumineuse.",
-        "Could not reach GitHub. Check the TV's internet connection.", "Impossible de joindre GitHub. Vérifiez la connexion Internet du téléviseur.",
+        "Could not reach GitHub. Check the device's internet connection.", "Impossible de joindre GitHub. Vérifiez la connexion Internet de l’appareil.",
         "Seedpipe updates only over HTTPS.", "Seedpipe se met à jour uniquement via HTTPS.",
         "Android did not show the install screen. Install the update from the Releases page.",
         "Android n’a pas affiché l’écran d’installation. Installez la mise à jour depuis la page Releases.",

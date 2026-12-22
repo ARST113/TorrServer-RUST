@@ -52,7 +52,7 @@ public final class SeedpipeService extends Service {
     private boolean polling;
     /** Polls in a row that found nothing streaming ({@link StreamWatch#idlePolls}). */
     private int idlePolls = StreamWatch.IDLE_POLLS;
-    private String shownText = I18n.t("Ready to stream on this TV");
+    private String shownText = I18n.t("Ready to stream on this device");
     /** When {@link #checkMemory} last trimmed (elapsedRealtime), -1 before; worker thread only. */
     private long lastSelfTrimMs = -1;
     /** How far the cache may grow while a stream downloads flat out, from the device's memory. */
@@ -552,7 +552,7 @@ public final class SeedpipeService extends Service {
             // Allowed in the web console: the app hears of it here.
             keepOpened(this);
             int active = status == null ? -1 : SeedpipeApi.streamsActive(status);
-            String ready = I18n.t("Ready to stream on this TV");
+            String ready = I18n.t("Ready to stream on this device");
             String verdict = status == null ? null
                     : active > 0 && SeedpipeApi.slowStreams(status) > 0
                             ? I18n.t("Connection too slow for smooth playback") : ready;

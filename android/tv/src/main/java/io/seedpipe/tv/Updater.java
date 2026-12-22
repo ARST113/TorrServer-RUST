@@ -210,7 +210,7 @@ final class Updater {
         }
         clear(dir);
         if (release.apkSize > 0 && dir.getUsableSpace() < 2 * release.apkSize + SPARE_BYTES) {
-            throw new IOException(I18n.t("Not enough free space on this TV for the update."));
+            throw new IOException(I18n.t("Not enough free space on this device for the update."));
         }
         File part = new File(dir, name + ".part");
         boolean done = false;
@@ -428,7 +428,7 @@ final class Updater {
                 return output.toByteArray();
             }
         } catch (java.net.UnknownHostException offline) {
-            throw new IOException(I18n.t("Could not reach GitHub. Check the TV's internet connection."), offline);
+            throw new IOException(I18n.t("Could not reach GitHub. Check the device's internet connection."), offline);
         } finally {
             SeedpipeApi.untrack(thread, connection);
             connection.disconnect();

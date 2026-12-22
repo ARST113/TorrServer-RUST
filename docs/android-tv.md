@@ -84,7 +84,7 @@ Open a torrent and hold **OK** on a file, or press the remote's **Menu** key whi
 
 The app's **Phone** button shows the console's network address, a one-time pairing code such as `XXXX-XXXX`, and a QR code with both. Scan the code with a phone on the same network to open the console already signed in, or open the address in any browser there and type the code under **Or a pairing code**. A code signs in one browser, within five minutes; **New code** makes another. Changes made in the browser appear on the TV within about 5 seconds.
 
-The **Phone** screen also shows the [Lampa plugin](lampa.md) addresses: **Lampa plugin on this TV**, and, while other devices can reach the TV, **Lampa plugin on another device**.
+The **Phone** screen also shows the [Lampa plugin](lampa.md) addresses: **Lampa plugin on this device**, and, while other devices can reach the TV, **Lampa plugin on another device**.
 
 On Android 17 and later, Android asks at launch to allow Seedpipe **Nearby devices** (local network access). Allow it: without it no phone or other device on the network reaches the console, the API, DLNA or LSD, and peers on the LAN are unreachable; playback on the TV and peers on the internet still work. If you declined, allow it in Android's **Settings > Apps > Seedpipe > Permissions**.
 
@@ -109,7 +109,7 @@ The management token (also of the form `XXXX-XXXX`) is the API credential. The *
 - **Web apps** (off by default) lets web pages of any origin, such as Lampa on the TV or (with **Control from network**) on another device, call the API and read its answers. They still need the token, which they get when you allow them: an app such as Lampa asks, Seedpipe shows its name and a two-digit number over it or on Home, and **Allow** hands the token over and turns this setting on (for an app on another device, **Control from network** too). Any app on this TV can start a stopped engine, whether this setting is on or off, as the [Lampa plugin](lampa.md) does when you select a torrent; it still needs the token to manage Seedpipe.
 - **DLNA for smart TVs** (off by default); see [DLNA for smart TVs](#dlna-for-smart-tvs).
 - **Network access** sets up HTTPS and the web origins allowed to use it; see [Network access](#network-access). It applies without a restart.
-- **Start with the TV** (on by default); see [Start with the TV](#start-with-the-tv).
+- **Start with the device** (on by default); see [Start with the device](#start-with-the-device).
 - **Keep running in the background** (off by default); see [Keep running in the background](#keep-running-in-the-background).
 - **New sign-in code** replaces the management token and restarts the engine, which signs out every phone and browser; they must scan the new code or type it.
 - **Stop Seedpipe** stops the engine and the phone console and closes the app.
@@ -140,9 +140,9 @@ For `seedpipe serve`, use `--https-listen`, `--tls-cert`, `--tls-key` and `--cor
 
 It shows every torrent's titles and file names to every device on the network, so turn it on only on a network you trust. It waits for the device to get an IPv4 address on Wi-Fi or Ethernet, and follows the address when the device moves to another network (within about 30 seconds). A DLNA player on the same device cannot use it (the server does not answer the device's own address); play from Seedpipe directly there.
 
-## Start with the TV
+## Start with the device
 
-**Settings > Phone and service > Start with the TV** (on by default) starts Seedpipe when the TV boots, and again after the app is updated, so phones reach the console without opening the app first. It changes nothing until the next boot or app update, and the switch does not restart the engine. Android may still refuse to start it (for example for an app the user force-stopped); opening the app then starts it.
+**Settings > Phone and service > Start with the device** (on by default) starts Seedpipe when the TV boots, and again after the app is updated, so phones reach the console without opening the app first. It changes nothing until the next boot or app update, and the switch does not restart the engine. Android may still refuse to start it (for example for an app the user force-stopped); opening the app then starts it.
 
 ## Keep running in the background
 

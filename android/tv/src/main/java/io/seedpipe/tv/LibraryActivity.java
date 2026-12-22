@@ -563,7 +563,7 @@ public final class LibraryActivity extends Activity {
         String what = name != null ? I18n.f("“%s”", name) : I18n.t(magnet ? "a magnet link" : "a .torrent file");
         AlertDialog ask = new AlertDialog.Builder(this).setTitle(I18n.t("Add torrent?"))
                 .setMessage(I18n.f("Another app asked Seedpipe to add %s."
-                        + " Adding it starts downloading it and sharing it from this TV.", what))
+                        + " Adding it starts downloading it and sharing it from this device.", what))
                 .setNegativeButton(I18n.t("Cancel"), null)
                 .setPositiveButton(I18n.t("Add"), (ignored, which) -> {
                     confirmedAdd = intent;
@@ -2597,7 +2597,7 @@ public final class LibraryActivity extends Activity {
 
     private void confirmRemove(String hash, String name) {
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle(I18n.f("Remove “%s”?", name))
-                .setMessage(I18n.t("It leaves the Seedpipe library on this TV."))
+                .setMessage(I18n.t("It leaves the Seedpipe library on this device."))
                 .setNegativeButton(I18n.t("Cancel"), null)
                 .setPositiveButton(I18n.t("Remove"), (ignored, which) -> request(I18n.t("Removing torrent…"), () -> {
                     SeedpipeApi client = api();
@@ -3781,7 +3781,7 @@ public final class LibraryActivity extends Activity {
         if (!client.webConsole()) {
             // Turned off in Settings: say so rather than show a code for a page that is not served.
             QrPanel screen = new QrPanel(null, "", I18n.t("Manage from your phone"), I18n.t("The web console is off"), client.lanControl() || client.webApps());
-            screen.steps(I18n.t("On this TV, open Settings and go to Phone and service."),
+            screen.steps(I18n.t("On this device, open Settings and go to Phone and service."),
                     I18n.t("Set Web console to On. Seedpipe restarts for a few seconds."),
                     I18n.t("Select Phone again for the code to scan."));
             showLanApi(screen, client);
@@ -3814,13 +3814,13 @@ public final class LibraryActivity extends Activity {
             screen.steps(I18n.t("Open your phone camera and point it at the code."),
                     I18n.plural(minutes, "It signs one phone in, within %d minute. For another phone, select New code.",
                             "It signs one phone in, within %d minutes. For another phone, select New code."),
-                    I18n.t("New torrents appear on this TV right away."));
+                    I18n.t("New torrents appear on this device right away."));
         }
         if (lan != null) screen.value(I18n.t("Or type this address on any device on the network"), lan, 2);
-        else screen.value(I18n.t("Console address on this TV"), client.consoleUrl(), 2);
+        else screen.value(I18n.t("Console address on this device"), client.consoleUrl(), 2);
         if (code != null) screen.value(I18n.t("Then enter this one-time code"), code, 1);
         if (lan == null) {
-            screen.note(I18n.t("This TV is not connected to a network, so other devices cannot reach it."));
+            screen.note(I18n.t("This device is not connected to a network, so other devices cannot reach it."));
         } else {
             if (code == null) screen.note(I18n.t("No sign-in code could be made. Select New code to try again."));
             showLanApi(screen, client);
@@ -3842,10 +3842,10 @@ public final class LibraryActivity extends Activity {
      */
     private static void showLanApi(QrPanel screen, SeedpipeApi client) {
         String lan = client.lanOrigin();
-        screen.value(I18n.t("Lampa plugin on this TV"), client.localOrigin() + PLUGIN, 1);
+        screen.value(I18n.t("Lampa plugin on this device"), client.localOrigin() + PLUGIN, 1);
         if (client.lanControl()) {
             if (lan == null) {
-                screen.note(I18n.t("This TV is not connected to a network, so other devices cannot reach it."));
+                screen.note(I18n.t("This device is not connected to a network, so other devices cannot reach it."));
                 return;
             }
             screen.value(I18n.t("Lampa plugin on another device"), lan + PLUGIN, 1);
@@ -4014,7 +4014,7 @@ public final class LibraryActivity extends Activity {
         try {
             startActivityForResult(intent, OPEN_TORRENT);
         } catch (ActivityNotFoundException error) {
-            showError(I18n.t("This TV has no compatible file picker. You can add a magnet link."));
+            showError(I18n.t("This device has no compatible file picker. You can add a magnet link."));
         }
     }
 

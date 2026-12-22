@@ -42,7 +42,7 @@ public final class UpdateReceiver extends BroadcastReceiver {
         String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         Log.w(LibraryActivity.TAG, "Update not installed: " + status + " " + message);
         failed(context, status == PackageInstaller.STATUS_FAILURE_STORAGE
-                ? I18n.t("Not enough free space on this TV for the update.")
+                ? I18n.t("Not enough free space on this device for the update.")
                 : status == PackageInstaller.STATUS_FAILURE_CONFLICT || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE
                 ? I18n.t("Android cannot install this update over this copy of Seedpipe.")
                 : I18n.f("The update was not installed (%s).", message == null ? String.valueOf(status) : message));

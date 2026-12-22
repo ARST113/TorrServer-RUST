@@ -48,7 +48,7 @@ final class Stops {
             text.append(ExitReasons.line(exit.getTimestamp(), zone, exit.getReason(), exit.getStatus(), exit.getRss(),
                     exit.getImportance(), exit.getDescription())).append('\n');
         }
-        if (firmware) text.append('\n').append(I18n.t("The TV closes Seedpipe in the background: try Settings > Phone and service > Keep running in the background.")).append('\n');
+        if (firmware) text.append('\n').append(I18n.t("This device closes Seedpipe in the background: try Settings > Phone and service > Keep running in the background.")).append('\n');
         return text.toString().trim();
     }
 }

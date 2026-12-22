@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Texts Android itself shows (the app's own are in I18n.java). -->
 <resources>
-    <string name="keep_alive_description">Keeps Seedpipe running when the TV closes background apps. Seedpipe does not read the screen or what you press.</string>
+    <string name="keep_alive_description">Keeps Seedpipe running when the device closes background apps. Seedpipe does not read the screen or what you press.</string>
 </resources>

@@ -185,8 +185,8 @@ final class SettingsScreen {
                         state -> new NetworkAccessDialog(app, state).show()));
         page.addView(https, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         boolean onBoot = SeedpipeService.startsOnBoot(engine);
-        View boot = actionRow(SeedpipeService.START_ON_BOOT, I18n.t("Start with the TV"),
-                I18n.t("Start Seedpipe when the TV turns on, so phones reach it without opening the app first."),
+        View boot = actionRow(SeedpipeService.START_ON_BOOT, I18n.t("Start with the device"),
+                I18n.t("Start Seedpipe when the device turns on, so phones reach it without opening the app first."),
                 I18n.t(onBoot ? "On" : "Off"), () -> {
                     // Read at the next boot only: no restart.
                     engine.edit().putBoolean(SeedpipeService.START_ON_BOOT, !onBoot).apply();
@@ -195,7 +195,7 @@ final class SettingsScreen {
         page.addView(boot, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         keptAlive = KeepAliveService.enabled(app);
         View keepAlive = actionRow(KEEP_ALIVE, I18n.t("Keep running in the background"),
-                I18n.t("For TVs that close Seedpipe while another app is on screen."),
+                I18n.t("For devices that close Seedpipe while another app is on screen."),
                 I18n.t(keptAlive ? "On" : "Off"), this::confirmKeepAlive);
         page.addView(keepAlive, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         View code = actionRow("token", I18n.t("New sign-in code"),
@@ -203,7 +203,7 @@ final class SettingsScreen {
                 "", this::confirmNewSignInCode);
         page.addView(code, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         View stop = actionRow("stop", I18n.t("Stop Seedpipe"),
-                I18n.t("Stops the engine and the phone console on this TV and closes the app. Opening Seedpipe starts it again."),
+                I18n.t("Stops the engine and the phone console on this device and closes the app. Opening Seedpipe starts it again."),
                 "", this::confirmStop);
         page.addView(stop, LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
 
@@ -226,7 +226,7 @@ final class SettingsScreen {
                 LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         page.addView(actionRow("licenses", I18n.t("Open-source licenses"), I18n.t("Seedpipe's license and the notices for the code it includes."), "", this::showLicenses),
                 LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
-        page.addView(actionRow("privacy", I18n.t("Privacy"), I18n.t("What stays on this TV and what others can see."), "", this::showPrivacy),
+        page.addView(actionRow("privacy", I18n.t("Privacy"), I18n.t("What stays on this device and what others can see."), "", this::showPrivacy),
                 LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
         page.addView(actionRow("donate", I18n.t("Donate"), I18n.t("Seedpipe is free. Donations pay for development time and test devices."), "", app::showDonate),
                 LibraryActivity.margins(-1, app.dp(76), 0, app.dp(8), 0, 0));
@@ -354,19 +354,19 @@ final class SettingsScreen {
                     + " and play every torrent in the library, without the sign-in code, and see Continue watching:"
                     + " what you are in the middle of. They cannot add, remove or change anything."
                     + " Turn this on only on a network you trust."
-                    : "TVs on this network no longer see Seedpipe. This TV and the phone console keep working.";
+                    : "Smart TVs on this network no longer see Seedpipe. This device and the phone console keep working.";
         } else if (webApps) {
-            message = on ? "Web apps such as Lampa, on this TV or (with Control from network) another device,"
-                    + " can use Seedpipe through its API once you allow them. Apps on this TV can also start Seedpipe; one that asks for access can do so with this off."
+            message = on ? "Web apps such as Lampa, on this device or (with Control from network) another device,"
+                    + " can use Seedpipe through its API once you allow them. Apps on this device can also start Seedpipe; one that asks for access can do so with this off."
                     : "Web apps can no longer read Seedpipe's answers. Players keep working.";
         } else if (console) {
             message = on ? "Phones and browsers can open the console again with the Phone code."
-                    : "Phones and browsers can no longer open the console. This TV, the API and playback keep working.";
+                    : "Phones and browsers can no longer open the console. This device, the API and playback keep working.";
         } else {
             message = on ? "Other devices on this network can manage Seedpipe through its API with the sign-in code,"
                     + " for example: seedpipe ls --server http://ADDRESS:PORT --token CODE --allow-http."
                     + " The code travels unencrypted, so turn this on only on a network you trust."
-                    : "Only this TV and the web console can manage Seedpipe again.";
+                    : "Only this device and the web console can manage Seedpipe again.";
         }
         new AlertDialog.Builder(app).setTitle(title)
                 .setMessage(I18n.t(message) + " " + I18n.t("Seedpipe restarts, so playback stops for a few seconds."))
@@ -477,17 +477,17 @@ final class SettingsScreen {
     private void confirmKeepAlive() {
         new AlertDialog.Builder(app).setTitle(I18n.t("Keep running in the background"))
                 .setMessage(I18n.t(keptAlive
-                        ? "To turn it off, select Seedpipe in the TV's accessibility settings and switch it off."
-                        : "Some TVs close apps that work in the background, and Seedpipe stops until you open it again."
+                        ? "To turn it off, select Seedpipe in the device's accessibility settings and switch it off."
+                        : "Some devices close apps that work in the background, and Seedpipe stops until you open it again."
                         + " Android keeps an app running while its accessibility service is on."
-                        + " Select Seedpipe in the TV's accessibility settings and switch it on."
+                        + " Select Seedpipe in the device's accessibility settings and switch it on."
                         + " Android warns that such a service can observe your actions: Seedpipe's asks for none of that and cannot read the screen."))
                 .setNegativeButton(I18n.t("Cancel"), null)
                 .setPositiveButton(I18n.t("Open settings"), (dialog, which) -> {
                     try {
                         app.startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
                     } catch (RuntimeException missing) {
-                        app.showError(I18n.t("This TV has no accessibility settings to open."));
+                        app.showError(I18n.t("This device has no accessibility settings to open."));
                     }
                 })
                 .show();
@@ -495,7 +495,7 @@ final class SettingsScreen {
 
     private void confirmStop() {
         new AlertDialog.Builder(app).setTitle(I18n.t("Stop Seedpipe?"))
-                .setMessage(I18n.t("Playback on this TV and on other devices stops, and phones cannot reach the console"
+                .setMessage(I18n.t("Playback on this device and on other devices stops, and phones cannot reach the console"
                         + " until you open Seedpipe again."))
                 .setNegativeButton(I18n.t("Cancel"), null)
                 .setPositiveButton(I18n.t("Stop"), (dialog, which) -> {
@@ -573,11 +573,11 @@ final class SettingsScreen {
     private void showPrivacy() {
         new AlertDialog.Builder(app).setTitle(I18n.t("Privacy"))
                 .setMessage(I18n.t("Seedpipe's developers collect nothing: no accounts, analytics or crash reports."
-                        + " Your library, settings and where you stopped stay on this TV."
+                        + " Your library, settings and where you stopped stay on this device."
                         + " BitTorrent peers and trackers see your IP address and the torrents you download and share."
-                        + " Posters load straight from the sites that host them, which see this TV's address."
+                        + " Posters load straight from the sites that host them, which see this device's address."
                         + " Where TMDB does not answer, its posters come from the mirror imagetmdb.com."
-                        + " Once a day Seedpipe asks GitHub for the newest version, which sees this TV's address and"
+                        + " Once a day Seedpipe asks GitHub for the newest version, which sees this device's address and"
                         + " Seedpipe's version; this is on by default, and Check automatically in About turns it off."
                         + " Check for updates asks the same when you select it."
                         + " To delete everything, clear the app's storage in Android Settings."))
@@ -625,7 +625,7 @@ final class SettingsScreen {
     private String hint(String key) {
         return I18n.t(switch (key) {
             case "cache_mib" -> "How far ahead to buffer. Larger values smooth fast connections but can slow startup on slow ones.";
-            case CACHE_BURST -> "Lets the cache grow while a video downloads at full speed, only while the TV has plenty of free memory.";
+            case CACHE_BURST -> "Lets the cache grow while a video downloads at full speed, only while the device has plenty of free memory.";
             case "peers" -> "How many peers to keep connected for each torrent.";
             case "bt_port" -> "The port other peers connect to. Automatic picks a free port and keeps it while it stays free.";
             case "stall_timeout_secs" -> "A stream stops after waiting this long for data.";
@@ -634,7 +634,7 @@ final class SettingsScreen {
             case "natpmp" -> "Forward the BitTorrent port with one small router message an hour.";
             case DOWNLOAD_LIMIT -> "Most seedpipe downloads per second, over all torrents. Blocks a stream needs right away are let through first.";
             case UPLOAD_LIMIT -> "Most seedpipe uploads per second, over all torrents.";
-            default -> "Ask the router to forward the BitTorrent port so more peers can reach this TV.";
+            default -> "Ask the router to forward the BitTorrent port so more peers can reach this device.";
         });
     }
 
@@ -662,12 +662,12 @@ final class SettingsScreen {
         int fallback = running.optInt("bt_port");
         if (fallback != 0) {
             return I18n.f("BitTorrent port %1$d could not be bound (%2$s),"
-                    + " so this TV listens on port %3$d until the engine restarts."
+                    + " so this device listens on port %3$d until the engine restarts."
                     + " Peers can still connect, but a router forward for port %1$d does not reach it.", btPortFailed, btPortError, fallback)
                     + " " + I18n.t("Choose another port or Automatic, then Save and restart.");
         }
         return I18n.f("Not listening for peers: BitTorrent port %d could not be bound (%s), nor any other."
-                + " Other peers cannot connect to this TV.", btPortFailed, btPortError)
+                + " Other peers cannot connect to this device.", btPortFailed, btPortError)
                 + " " + I18n.t(running.optBoolean("dht") ? "Seedpipe still connects out and asks trackers and the DHT for peers."
                         : "Seedpipe still connects out and asks trackers for peers.")
                 + " " + I18n.t("Choose another port or Automatic, then Save and restart.");
@@ -906,8 +906,8 @@ final class SettingsScreen {
                 return;
             }
             new AlertDialog.Builder(app).setTitle(I18n.t("Restart while playing?"))
-                    .setMessage(I18n.plural(streams, "%d video is playing on this TV or another device.",
-                            "%d videos are playing on this TV or another device.")
+                    .setMessage(I18n.plural(streams, "%d video is playing on this device or another one.",
+                            "%d videos are playing on this device or another one.")
                             + " " + I18n.t("The restart stops playback for a few seconds."))
                     .setNegativeButton(I18n.t("Cancel"), null)
                     .setPositiveButton(I18n.t("Restart"), (dialog, which) -> restart(edits))

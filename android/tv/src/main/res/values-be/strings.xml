@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="keep_alive_description">Не дае тэлевізару закрываць Seedpipe у фоне. Seedpipe не счытвае змесціва экрана і не адсочвае націсканні.</string>
+    <string name="keep_alive_description">Не дае прыладзе закрываць Seedpipe у фоне. Seedpipe не счытвае змесціва экрана і не адсочвае націсканні.</string>
 </resources>

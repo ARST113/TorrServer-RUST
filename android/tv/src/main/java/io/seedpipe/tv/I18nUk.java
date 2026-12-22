@@ -78,8 +78,8 @@ final class I18nUk {
         "a magnet link", "magnet-посилання",
         "a .torrent file", "файл .torrent",
         "Add torrent?", "Додати торент?",
-        "Another app asked Seedpipe to add %s. Adding it starts downloading it and sharing it from this TV.",
-        "Інший застосунок просить Seedpipe додати %s. Після цього телевізор почне завантажувати й роздавати торент.",
+        "Another app asked Seedpipe to add %s. Adding it starts downloading it and sharing it from this device.",
+        "Інший застосунок просить Seedpipe додати %s. Після цього пристрій почне завантажувати й роздавати торент.",
         "Add torrent", "Додати торент",
         "Magnet link or info hash", "Magnet-посилання або інфохеш",
         "Open .torrent file", "Відкрити файл .torrent",
@@ -87,8 +87,8 @@ final class I18nUk {
         "Enter a magnet link or info hash", "Введіть magnet-посилання або інфохеш",
         "Adding torrent…", "Додаємо торент…",
         "Could not read the selected file", "Не вдалося прочитати вибраний файл",
-        "This TV has no compatible file picker. You can add a magnet link.",
-        "На цьому телевізорі немає сумісного засобу вибору файлів. Можна додати magnet-посилання.",
+        "This device has no compatible file picker. You can add a magnet link.",
+        "На цьому пристрої немає сумісного засобу вибору файлів. Можна додати magnet-посилання.",
         "What is “%s”?", "Що таке «%s»?",
         "Skip", "Пропустити",
 
@@ -112,7 +112,7 @@ final class I18nUk {
         "Seedpipe request failed.", "Не вдалося виконати запит до Seedpipe.",
         "Seedpipe returned HTTP %d", "Seedpipe повернув HTTP %d",
         "The torrent or response is too large", "Завеликий розмір торента або відповіді",
-        "Ready to stream on this TV", "Можна дивитися на цьому телевізорі",
+        "Ready to stream on this device", "Можна дивитися на цьому пристрої",
         "Connection too slow for smooth playback", "З’єднання надто повільне для плавного відтворення",
         "Seedpipe service", "Служба Seedpipe",
         "Android did not let Seedpipe start in the background. Select Retry.",
@@ -158,7 +158,7 @@ final class I18nUk {
         "Too long", "Назва задовга",
         "Saving…", "Зберігаємо…",
         "Remove “%s”?", "Видалити «%s»?",
-        "It leaves the Seedpipe library on this TV.", "Торент зникне з бібліотеки Seedpipe на цьому телевізорі.",
+        "It leaves the Seedpipe library on this device.", "Торент зникне з бібліотеки Seedpipe на цьому пристрої.",
         "Removing torrent…", "Видаляємо торент…",
         "Audio", "Аудіо",
         "Subtitles", "Субтитри",
@@ -245,7 +245,7 @@ final class I18nUk {
         // Phone panel
         "Done", "Готово",
         "The web console is off", "Вебконсоль вимкнено",
-        "On this TV, open Settings and go to Phone and service.", "На цьому телевізорі відкрийте «Налаштування» й перейдіть до розділу «Телефон і служба».",
+        "On this device, open Settings and go to Phone and service.", "На цьому пристрої відкрийте «Налаштування» й перейдіть до розділу «Телефон і служба».",
         "Set Web console to On. Seedpipe restarts for a few seconds.", "Увімкніть «Вебконсоль». Перезапуск Seedpipe триватиме кілька секунд.",
         "Select Phone again for the code to scan.", "Знову виберіть «Телефон», щоб отримати код для сканування.",
         "Making a sign-in code…", "Створюємо код входу…",
@@ -257,15 +257,15 @@ final class I18nUk {
         "Код для одного телефона діє %d хвилину. Для іншого виберіть «Новий код».|"
                 + "Код для одного телефона діє %d хвилини. Для іншого виберіть «Новий код».|"
                 + "Код для одного телефона діє %d хвилин. Для іншого виберіть «Новий код».",
-        "New torrents appear on this TV right away.", "Нові торенти одразу з’являться на цьому телевізорі.",
+        "New torrents appear on this device right away.", "Нові торенти одразу з’являться на цьому пристрої.",
         "Or type this address on any device on the network", "Або введіть цю адресу на будь-якому пристрої в мережі",
-        "Console address on this TV", "Адреса консолі на цьому телевізорі",
+        "Console address on this device", "Адреса консолі на цьому пристрої",
         "Then enter this one-time code", "Потім введіть цей одноразовий код",
-        "This TV is not connected to a network, so other devices cannot reach it.",
-        "Телевізор не підключено до мережі, тому інші пристрої не можуть з ним з’єднатися.",
+        "This device is not connected to a network, so other devices cannot reach it.",
+        "Пристрій не підключено до мережі, тому інші пристрої не можуть з ним з’єднатися.",
         "No sign-in code could be made. Select New code to try again.", "Не вдалося створити код входу. Виберіть «Новий код», щоб спробувати знову.",
         "New code", "Новий код",
-        "Lampa plugin on this TV", "Плагін Lampa на цьому телевізорі",
+        "Lampa plugin on this device", "Плагін Lampa на цьому пристрої",
         "Lampa plugin on another device", "Плагін Lampa на іншому пристрої",
         "Management token", "Токен керування",
         "API for other devices (Control from network is on)", "API для інших пристроїв (керування з мережі ввімкнено)",
@@ -337,7 +337,7 @@ final class I18nUk {
         "Apps you allowed, such as Lampa, may use Seedpipe. Turns on by itself when you allow one.",
         "Дозволені застосунки, як-от Lampa, можуть користуватися Seedpipe. Вмикається автоматично, коли ви надаєте дозвіл.",
         "Allow “%s” to use Seedpipe?", "Дозволити «%s» користуватися Seedpipe?",
-        "this TV", "цей телевізор",
+        "this device", "цей пристрій",
         "Number: %s", "Номер: %s",
         "From: %s", "Звідки: %s",
         "Allow it only if you asked for it and the app shows the same number. It can then manage torrents and settings.",
@@ -353,15 +353,15 @@ final class I18nUk {
         "DLNA for smart TVs", "DLNA для Smart TV",
         "Smart TVs and players on this network can browse and play the library, without a sign-in.",
         "Smart TV та програвачі в цій мережі можуть переглядати бібліотеку й відтворювати її вміст без входу.",
-        "Start with the TV", "Запускати разом із телевізором",
-        "Start Seedpipe when the TV turns on, so phones reach it without opening the app first.",
-        "Запускати Seedpipe під час увімкнення телевізора, щоб телефони могли підключатися без попереднього відкриття застосунку.",
+        "Start with the device", "Запускати разом із пристроєм",
+        "Start Seedpipe when the device turns on, so phones reach it without opening the app first.",
+        "Запускати Seedpipe під час увімкнення пристрою, щоб телефони могли підключатися без попереднього відкриття застосунку.",
         "New sign-in code", "Новий код входу",
         "Replaces the management token. Phones and browsers signed in now must sign in again.",
         "Замінює токен керування. На підключених телефонах і в браузерах доведеться ввійти знову.",
         "Stop Seedpipe", "Зупинити Seedpipe",
-        "Stops the engine and the phone console on this TV and closes the app. Opening Seedpipe starts it again.",
-        "Зупиняє рушій і консоль для телефона на цьому телевізорі та закриває застосунок. Щоб відновити роботу, знову відкрийте Seedpipe.",
+        "Stops the engine and the phone console on this device and closes the app. Opening Seedpipe starts it again.",
+        "Зупиняє рушій і консоль для телефона на цьому пристрої та закриває застосунок. Щоб відновити роботу, знову відкрийте Seedpipe.",
         "Turn on the web console?", "Увімкнути вебконсоль?",
         "Turn off the web console?", "Вимкнути вебконсоль?",
         "Allow web apps?", "Дозволити вебзастосунки?",
@@ -376,26 +376,26 @@ final class I18nUk {
         "Smart TV, Kodi й VLC у цій мережі бачитимуть Seedpipe як медіасервер. Без коду входу вони зможуть переглядати "
                 + "й відтворювати всі торенти в бібліотеці та бачитимуть у розділі «Продовжити перегляд», що ви зараз дивитеся. "
                 + "Додавати, видаляти чи змінювати вони нічого не зможуть. Вмикайте це лише в мережі, якій довіряєте.",
-        "TVs on this network no longer see Seedpipe. This TV and the phone console keep working.",
-        "Телевізори в цій мережі більше не бачитимуть Seedpipe. Цей телевізор і консоль для телефона працюватимуть далі.",
+        "Smart TVs on this network no longer see Seedpipe. This device and the phone console keep working.",
+        "Смарт-телевізори в цій мережі більше не бачитимуть Seedpipe. Цей пристрій і консоль для телефона працюватимуть далі.",
         "Turn off control from the network?", "Вимкнути керування з мережі?",
-        "Web apps such as Lampa, on this TV or (with Control from network) another device, can use Seedpipe through its API once you allow them."
-                + " Apps on this TV can also start Seedpipe; one that asks for access can do so with this off.",
-        "З вашого дозволу вебзастосунки, як-от Lampa, можуть користуватися API Seedpipe на цьому телевізорі, а з "
-                + "увімкненою опцією «Керування з мережі» — і на іншому пристрої. Застосунки на цьому телевізорі також зможуть "
+        "Web apps such as Lampa, on this device or (with Control from network) another device, can use Seedpipe through its API once you allow them."
+                + " Apps on this device can also start Seedpipe; one that asks for access can do so with this off.",
+        "З вашого дозволу вебзастосунки, як-от Lampa, можуть користуватися API Seedpipe на цьому пристрої, а з "
+                + "увімкненою опцією «Керування з мережі» — і на іншому пристрої. Застосунки на цьому пристрої також зможуть "
                 + "запускати Seedpipe. Для запиту доступу це можливо навіть за вимкненої опції.",
         "Web apps can no longer read Seedpipe's answers. Players keep working.",
         "Вебзастосунки більше не зможуть читати відповіді Seedpipe. Програвачі працюватимуть далі.",
         "Phones and browsers can open the console again with the Phone code.", "На телефонах і в браузерах знову можна буде відкрити консоль за кодом із розділу «Телефон».",
-        "Phones and browsers can no longer open the console. This TV, the API and playback keep working.",
-        "На телефонах і в браузерах більше не можна буде відкрити консоль. Цей телевізор, API й відтворення працюватимуть далі.",
+        "Phones and browsers can no longer open the console. This device, the API and playback keep working.",
+        "На телефонах і в браузерах більше не можна буде відкрити консоль. Цей пристрій, API й відтворення працюватимуть далі.",
         "Other devices on this network can manage Seedpipe through its API with the sign-in code,"
                 + " for example: seedpipe ls --server http://ADDRESS:PORT --token CODE --allow-http."
                 + " The code travels unencrypted, so turn this on only on a network you trust.",
         "Інші пристрої в цій мережі зможуть керувати Seedpipe через API за кодом входу. Наприклад, seedpipe ls --server"
                 + " http://ADDRESS:PORT --token CODE --allow-http. Код передається без шифрування, тому вмикайте це лише в "
                 + "мережі, якій довіряєте.",
-        "Only this TV and the web console can manage Seedpipe again.", "Керувати Seedpipe знову можна буде лише з цього телевізора та вебконсолі.",
+        "Only this device and the web console can manage Seedpipe again.", "Керувати Seedpipe знову можна буде лише з цього пристрою та вебконсолі.",
         "Seedpipe restarts, so playback stops for a few seconds.", "Seedpipe перезапуститься, тож відтворення зупиниться на кілька секунд.",
         "Turn on", "Увімкнути",
         "Turn off", "Вимкнути",
@@ -411,8 +411,8 @@ final class I18nUk {
                 + "Іншим пристроям, що користуються API, знадобиться новий токен.",
         "Making a new sign-in code…", "Створюємо новий код входу…",
         "Stop Seedpipe?", "Зупинити Seedpipe?",
-        "Playback on this TV and on other devices stops, and phones cannot reach the console until you open Seedpipe again.",
-        "Відтворення на цьому телевізорі та інших пристроях зупиниться. Телефони не зможуть підключитися до консолі, доки ви знову не відкриєте Seedpipe.",
+        "Playback on this device and on other devices stops, and phones cannot reach the console until you open Seedpipe again.",
+        "Відтворення на цьому пристрої та інших пристроях зупиниться. Телефони не зможуть підключитися до консолі, доки ви знову не відкриєте Seedpipe.",
         "Could not stop the Seedpipe service.", "Не вдалося зупинити службу Seedpipe.",
         "About", "Про застосунок",
         "Version", "Версія",
@@ -428,22 +428,22 @@ final class I18nUk {
         "Killed by the system (often low memory)", "Завершено системою (часто через брак пам’яті)",
         "Killed by signal %d", "Завершено сигналом %d",
         "Closed by the TV's cleaner (TCL)", "Закрито засобом очищення телевізора (TCL)",
-        "The TV closes Seedpipe in the background: try Settings > Phone and service > Keep running in the background.",
-        "Телевізор закриває Seedpipe у фоні. Спробуйте «Налаштування» > «Телефон і служба» > «Працювати у фоні».",
+        "This device closes Seedpipe in the background: try Settings > Phone and service > Keep running in the background.",
+        "Цей пристрій закриває Seedpipe у фоні. Спробуйте «Налаштування» > «Телефон і служба» > «Працювати у фоні».",
         "Keep running in the background", "Працювати у фоні",
-        "For TVs that close Seedpipe while another app is on screen.",
-        "Для телевізорів, які закривають Seedpipe, коли на екрані інший застосунок.",
-        "To turn it off, select Seedpipe in the TV's accessibility settings and switch it off.",
-        "Щоб вимкнути, виберіть Seedpipe у налаштуваннях спеціальних можливостей телевізора й вимкніть службу.",
-        "Some TVs close apps that work in the background, and Seedpipe stops until you open it again."
+        "For devices that close Seedpipe while another app is on screen.",
+        "Для пристроїв, які закривають Seedpipe, коли на екрані інший застосунок.",
+        "To turn it off, select Seedpipe in the device's accessibility settings and switch it off.",
+        "Щоб вимкнути, виберіть Seedpipe у налаштуваннях спеціальних можливостей пристрою й вимкніть службу.",
+        "Some devices close apps that work in the background, and Seedpipe stops until you open it again."
                 + " Android keeps an app running while its accessibility service is on."
-                + " Select Seedpipe in the TV's accessibility settings and switch it on."
+                + " Select Seedpipe in the device's accessibility settings and switch it on."
                 + " Android warns that such a service can observe your actions: Seedpipe's asks for none of that and cannot read the screen.",
-        "Деякі телевізори закривають фонові застосунки, тож Seedpipe зупиняється, доки ви знову його не відкриєте. "
+        "Деякі пристрої закривають фонові застосунки, тож Seedpipe зупиняється, доки ви знову його не відкриєте. "
                 + "Android не закриває застосунок, поки ввімкнено його службу спеціальних можливостей. Виберіть Seedpipe у "
-                + "налаштуваннях спеціальних можливостей телевізора й увімкніть службу. Android попередить, що така служба може "
+                + "налаштуваннях спеціальних можливостей пристрою й увімкніть службу. Android попередить, що така служба може "
                 + "стежити за вашими діями. Служба Seedpipe не запитує таких дозволів і не може зчитувати вміст екрана.",
-        "This TV has no accessibility settings to open.", "На цьому телевізорі немає налаштувань спеціальних можливостей.",
+        "This device has no accessibility settings to open.", "На цьому пристрої немає налаштувань спеціальних можливостей.",
         "Android ran low on memory", "Android забракло пам’яті",
         "App crash", "Збій застосунку",
         "Engine crash", "Збій рушія",
@@ -469,7 +469,7 @@ final class I18nUk {
         "Loading licenses…", "Завантажуємо ліцензії…",
         "The licenses are missing from this build.", "У цій збірці немає ліцензій.",
         "Privacy", "Конфіденційність",
-        "What stays on this TV and what others can see.", "Що залишається на цьому телевізорі й що можуть бачити інші.",
+        "What stays on this device and what others can see.", "Що залишається на цьому пристрої й що можуть бачити інші.",
         "Donate", "Підтримати",
         "Seedpipe is free. Donations pay for development time and test devices.",
         "Seedpipe безкоштовний. Внески покривають витрати на розробку та пристрої для тестування.",
@@ -478,20 +478,20 @@ final class I18nUk {
         "Open the page and choose how to donate.", "Відкрийте сторінку й виберіть спосіб підтримки.",
         "Or open this address", "Або відкрийте цю адресу",
         "Seedpipe's developers collect nothing: no accounts, analytics or crash reports."
-                + " Your library, settings and where you stopped stay on this TV."
+                + " Your library, settings and where you stopped stay on this device."
                 + " BitTorrent peers and trackers see your IP address and the torrents you download and share."
-                + " Posters load straight from the sites that host them, which see this TV's address."
+                + " Posters load straight from the sites that host them, which see this device's address."
                 + " Where TMDB does not answer, its posters come from the mirror imagetmdb.com."
-                + " Once a day Seedpipe asks GitHub for the newest version, which sees this TV's address and"
+                + " Once a day Seedpipe asks GitHub for the newest version, which sees this device's address and"
                 + " Seedpipe's version; this is on by default, and Check automatically in About turns it off."
                 + " Check for updates asks the same when you select it."
                 + " To delete everything, clear the app's storage in Android Settings.",
         "Розробники Seedpipe нічого не збирають — ані даних облікових записів, ані аналітики, ані звітів про збої. "
-                + "Бібліотека, налаштування й місця зупинки зберігаються на цьому телевізорі. Піри й трекери BitTorrent бачать "
+                + "Бібліотека, налаштування й місця зупинки зберігаються на цьому пристрої. Піри й трекери BitTorrent бачать "
                 + "вашу IP-адресу й торенти, які ви завантажуєте та роздаєте. Постери завантажуються безпосередньо із сайтів, де "
-                + "їх розміщено. Ці сайти бачать адресу телевізора. Якщо TMDB не відповідає, його постери завантажуються з "
+                + "їх розміщено. Ці сайти бачать адресу пристрою. Якщо TMDB не відповідає, його постери завантажуються з "
                 + "дзеркала imagetmdb.com. Раз на день Seedpipe запитує в GitHub найновішу версію. GitHub бачить адресу "
-                + "телевізора та версію Seedpipe. Цю перевірку типово ввімкнено. Щоб вимкнути її, виберіть «Перевіряти "
+                + "пристрою та версію Seedpipe. Цю перевірку типово ввімкнено. Щоб вимкнути її, виберіть «Перевіряти "
                 + "автоматично» в розділі «Про застосунок». Кнопка «Перевірити наявність оновлень» надсилає такий самий запит. "
                 + "Щоб видалити все, очистьте сховище застосунку в налаштуваннях Android.",
         "Ask every time", "Запитувати щоразу",
@@ -509,8 +509,8 @@ final class I18nUk {
         "UPnP port mapping", "Переадресація портів UPnP",
         "How far ahead to buffer. Larger values smooth fast connections but can slow startup on slow ones.",
         "Скільки даних буферизувати наперед. Більший обсяг покращує плавність за швидкого з’єднання, але може сповільнити запуск за повільного.",
-        "Lets the cache grow while a video downloads at full speed, only while the TV has plenty of free memory.",
-        "Дозволяє збільшувати кеш під час завантаження відео на повній швидкості, лише поки в телевізорі багато вільної пам’яті.",
+        "Lets the cache grow while a video downloads at full speed, only while the device has plenty of free memory.",
+        "Дозволяє збільшувати кеш під час завантаження відео на повній швидкості, лише поки в пристрої багато вільної пам’яті.",
         "Up to %d MiB", "До %d MiB",
         "Off: the memory cache is this large already", "Вимкнено · кеш у пам’яті вже такого розміру",
         "How many peers to keep connected for each torrent.", "Скільки пірів тримати підключеними для кожного торента.",
@@ -519,21 +519,21 @@ final class I18nUk {
         "A stream stops after waiting this long for data.", "Якщо за цей час дані не надійдуть, потік зупиниться.",
         "Find peers without trackers.", "Шукати пірів без трекерів.",
         "Forward the BitTorrent port with one small router message an hour.", "Переадресовувати порт BitTorrent одним коротким запитом до маршрутизатора щогодини.",
-        "Ask the router to forward the BitTorrent port so more peers can reach this TV.",
-        "Просити маршрутизатор переадресувати порт BitTorrent, щоб більше пірів могли підключитися до телевізора.",
+        "Ask the router to forward the BitTorrent port so more peers can reach this device.",
+        "Просити маршрутизатор переадресувати порт BitTorrent, щоб більше пірів могли підключитися до пристрою.",
         "Auto", "Авто",
         "Default", "Типово",
         "Automatic", "Автоматично",
         "restart to apply", "перезапустіть для застосування",
-        "BitTorrent port %1$d could not be bound (%2$s), so this TV listens on port %3$d until the engine restarts."
+        "BitTorrent port %1$d could not be bound (%2$s), so this device listens on port %3$d until the engine restarts."
                 + " Peers can still connect, but a router forward for port %1$d does not reach it.",
-        "Не вдалося зайняти порт BitTorrent %1$d (%2$s), тому до перезапуску рушія телевізор слухає порт %3$d. Піри й "
+        "Не вдалося зайняти порт BitTorrent %1$d (%2$s), тому до перезапуску рушія пристрій слухає порт %3$d. Піри й "
                 + "далі можуть підключатися, але переадресація порту %1$d на маршрутизаторі сюди не веде.",
         "Choose another port or Automatic, then Save and restart.", "Виберіть інший порт або «Автоматично», а потім «Зберегти й перезапустити».",
         "Not listening for peers: BitTorrent port %d could not be bound (%s), nor any other."
-                + " Other peers cannot connect to this TV.",
+                + " Other peers cannot connect to this device.",
         "Вхідні з’єднання недоступні. Не вдалося зайняти ані порт BitTorrent %d (%s), ані жоден інший. Інші піри не "
-                + "можуть підключитися до телевізора.",
+                + "можуть підключитися до пристрою.",
         "Seedpipe still connects out and asks trackers and the DHT for peers.", "Seedpipe і далі встановлює вихідні з’єднання та шукає пірів через трекери й DHT.",
         "Seedpipe still connects out and asks trackers for peers.", "Seedpipe і далі встановлює вихідні з’єднання та шукає пірів через трекери.",
         "Running on %d", "Зараз порт %d",
@@ -547,10 +547,10 @@ final class I18nUk {
         "Nothing changed, so the engine kept running.", "Змін немає, тож рушій працює далі.",
         "Checking for playback…", "Перевіряємо, чи триває відтворення…",
         "Restart while playing?", "Перезапустити під час відтворення?",
-        "%d video is playing on this TV or another device.",
-        "На цьому телевізорі або іншому пристрої відтворюється %d відео.|"
-                + "На цьому телевізорі або іншому пристрої відтворюються %d відео.|"
-                + "На цьому телевізорі або іншому пристрої відтворюється %d відео.",
+        "%d video is playing on this device or another one.",
+        "На цьому або іншому пристрої відтворюється %d відео.|"
+                + "На цьому або іншому пристрої відтворюються %d відео.|"
+                + "На цьому або іншому пристрої відтворюється %d відео.",
         "The restart stops playback for a few seconds.", "Перезапуск зупинить відтворення на кілька секунд.",
         "Restart", "Перезапустити",
         "Restarting the engine…", "Перезапускаємо рушій…",
@@ -586,10 +586,10 @@ final class I18nUk {
         "На цьому пристрої встановлено %1$s. Seedpipe для Яндекс Станцій не може самостійно встановлювати оновлення. "
                 + "Завантажте %2$s зі сторінки Releases на GitHub і встановіть через Яндекс Діалоги, як і першого разу. Оновлення"
                 + " встановиться поверх цієї копії. Бібліотека й налаштування збережуться.",
-        "This TV has %1$s. Update downloads the new version from GitHub%2$s, checks it,"
+        "This device has %1$s. Update downloads the new version from GitHub%2$s, checks it,"
                 + " and Android asks you to confirm the install. Seedpipe closes while it installs, so playback"
                 + " stops for a moment; the library and settings stay.",
-        "На цьому телевізорі встановлено %1$s. Кнопка «Оновити» завантажить нову версію з GitHub%2$s і перевірить її. "
+        "На цьому пристрої встановлено %1$s. Кнопка «Оновити» завантажить нову версію з GitHub%2$s і перевірить її. "
                 + "Android попросить підтвердити встановлення. На цей час Seedpipe закриється й відтворення ненадовго зупиниться."
                 + " Бібліотека й налаштування збережуться.",
         "Later", "Пізніше",
@@ -610,7 +610,7 @@ final class I18nUk {
         "У Seedpipe %s немає застосунку для ТВ, сумісного з цим засобом оновлення. Завантажте застосунок зі сторінки Releases.",
         "The update is larger than Seedpipe accepts.", "Розмір оновлення перевищує ліміт Seedpipe.",
         "The release's checksums do not list the TV app.", "У списку контрольних сум випуску немає застосунку для ТВ.",
-        "Not enough free space on this TV for the update.", "На цьому телевізорі замало вільного місця для оновлення.",
+        "Not enough free space on this device for the update.", "На цьому пристрої замало вільного місця для оновлення.",
         "The download does not match the release's checksum. Try again.", "Контрольна сума завантаженого файлу не збігається з указаною у випуску. Спробуйте знову.",
         "Could not save the update.", "Не вдалося зберегти оновлення.",
         "GitHub returned HTTP %d", "GitHub повернув HTTP %d",
@@ -627,7 +627,7 @@ final class I18nUk {
         "No Seedpipe release is published yet.", "Ще не опубліковано жодного випуску Seedpipe.",
         "GitHub is limiting requests from this network. Try again later.", "GitHub обмежує запити з цієї мережі. Спробуйте пізніше.",
         "GitHub's answer is too large.", "Відповідь GitHub завелика.",
-        "Could not reach GitHub. Check the TV's internet connection.", "Не вдалося підключитися до GitHub. Перевірте підключення телевізора до інтернету.",
+        "Could not reach GitHub. Check the device's internet connection.", "Не вдалося підключитися до GitHub. Перевірте підключення пристрою до інтернету.",
         "Seedpipe updates only over HTTPS.", "Seedpipe оновлюється лише через HTTPS.",
         "Android did not show the install screen. Install the update from the Releases page.",
         "Android не показав екран встановлення. Установіть оновлення зі сторінки Releases.",

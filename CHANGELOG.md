@@ -32,6 +32,10 @@ date when cutting the release.
   browser is set. Before, Android left out players that open any web link,
   such as Vimu, VLC and Just Player, and Seedpipe offered only the browser
   or a file manager's player.
+- The Android app's streaming statistics (on a torrent's page and while it
+  buffers) put a value under its label when both do not fit, on a phone or
+  tablet or with a long translation. Before, the value squeezed its label to
+  one letter per line.
 
 ## [1.5.0] - 2026-12-22
 

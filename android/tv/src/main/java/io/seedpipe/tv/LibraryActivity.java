@@ -3357,12 +3357,10 @@ public final class LibraryActivity extends Activity {
                     row = new LinearLayout(LibraryActivity.this);
                     view.addView(row, margins(-1, -2, 0, i == 0 ? 0 : dp(6), 0, 0));
                 }
-                LinearLayout cell = new LinearLayout(LibraryActivity.this);
-                cell.addView(label(I18n.t(NAMES[i]), 15, MUTED), new LinearLayout.LayoutParams(0, -2, 1));
                 TextView value = bold(label("–", 15, TEXT));
                 values.put(NAMES[i], value);
-                cell.addView(value);
-                row.addView(cell, margins(0, -2, i % 2 == 0 ? 0 : dp(24), 0, 0, 0, 1));
+                row.addView(new Pair(label(I18n.t(NAMES[i]), 15, MUTED), value),
+                        margins(0, -2, i % 2 == 0 ? 0 : dp(24), 0, 0, 0, 1));
             }
             view.setContentDescription(I18n.t("Streaming statistics"));
         }
@@ -3418,6 +3416,42 @@ public final class LibraryActivity extends Activity {
 
         private void set(String name, String text) {
             values.get(name).setText(text);
+        }
+    }
+
+    /**
+     * A label with its value at the end of the line, or, when both do not fit (a narrow
+     * screen, a long translation), the value under the label. Else the value took the width
+     * and squeezed the label to a letter per line.
+     */
+    private final class Pair extends LinearLayout {
+        private final TextView name;
+        private final TextView value;
+
+        Pair(TextView name, TextView value) {
+            super(LibraryActivity.this);
+            this.name = name;
+            this.value = value;
+            addView(name);
+            addView(value);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec);
+            int unbounded = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            name.measure(unbounded, unbounded);
+            value.measure(unbounded, unbounded);
+            boolean fits = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED
+                    || name.getMeasuredWidth() + dp(8) + value.getMeasuredWidth() <= width;
+            // Changed in place: new layout params here would ask for another layout pass. The
+            // value stays wrap_content either way, so a new text lays the pair out again.
+            setOrientation(fits ? HORIZONTAL : VERTICAL);
+            LayoutParams forName = (LayoutParams) name.getLayoutParams();
+            forName.width = fits ? 0 : LayoutParams.MATCH_PARENT;
+            forName.weight = fits ? 1 : 0;
+            ((LayoutParams) value.getLayoutParams()).setMarginStart(fits ? dp(8) : 0);
+            super.onMeasure(widthSpec, heightSpec);
         }
     }
 

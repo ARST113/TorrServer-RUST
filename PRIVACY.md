@@ -117,7 +117,7 @@ When you choose an external player, the app hands it a link to the video on the 
 
 ## Lampa plugin
 
-The plugin talks only to the seedpipe address you enter in Lampa. It requests error messages in Lampa’s language when available. Once you allow it in Seedpipe, it keeps the management token in Lampa's storage. It sends seedpipe the torrents you choose with their title and poster, and your playback position. Lampa itself, its indexers and image hosts work under their own policies.
+The plugin talks only to the seedpipe address you enter in Lampa. It requests error messages in Lampa’s language when available. Once you allow it in Seedpipe, it keeps the management token in Lampa's storage. Before playback it writes seedpipe's address into Lampa's **Other torrent server** setting, on the same device, so Lampa counts the video as a torrent. It sends seedpipe the torrents you choose with their title and poster, and your playback position. Lampa itself, its indexers and image hosts work under their own policies.
 
 ## Deleting your data
 

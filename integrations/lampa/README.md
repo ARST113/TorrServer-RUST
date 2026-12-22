@@ -30,6 +30,9 @@ results), the `torrent` listener's long-press menu, `Lampa.Component` and
 `Lampa.Menu` (the library, as Lampa's Torrents page or its own Seedpipe page),
 `Lampa.SettingsApi` (its settings), `Lampa.Loading` (buffer progress),
 `Lampa.Player.play` and `.playlist` (with `torrent_hash`, so the player chosen
-for torrents is used), `Lampa.Timeline` (progress, kept in step with
+for torrents is used), Lampa's `torrent_server_other` setting (the stream's
+origin, written before each playback when empty or last written by the plugin,
+which `seedpipe_server_other` remembers: with `torrent_hash`, Lampa then counts
+the video as a torrent and plays no advert), `Lampa.Timeline` (progress, kept in step with
 seedpipe's resume marks) and `Lampa.Plugins` (keeps a loopback plugin address
 on `http`).

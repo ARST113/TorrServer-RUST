@@ -16,6 +16,12 @@ date when cutting the release.
 
 ### Added
 
+- Videos played from [Lampa](docs/lampa.md) through Seedpipe no longer get
+  Lampa's advert, as with TorrServe. The plugin enters Seedpipe's address
+  under Lampa's **Settings > TorrServer > Other torrent server** (in Lampa
+  builds from 22 December 2026 on) and updates it when the address changes.
+  An address you typed there yourself is kept.
+
 - The Android TV app's Settings screen has **Download limit** and **Upload
   limit**, as the web console and API do. A choice applies at once, with no
   restart.

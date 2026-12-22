@@ -311,6 +311,29 @@
         return String(Lampa.Storage.get('seedpipe_token', '') || '').trim();
     }
 
+    /** An address as Lampa compares it to the "Other torrent server" setting: no scheme, no trailing slash, any case. */
+    function bareAddress(url) {
+        return String(url || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
+    }
+
+    /**
+     * Lampa counts a video as a torrent, and plays no advert before it, only
+     * when its address is TorrServe's or starts with the "Other torrent
+     * server" setting (`torrent_server_other`, added to Lampa in December
+     * 2026; older Lampa ignores it). Before each playback the stream's origin
+     * goes there, but only when the setting is empty or holds the address the
+     * plugin wrote last: an address the user typed is left alone.
+     */
+    function claimTorrentServer(origin) {
+        if (!/^https?:\/\/[^\/?#]+(\/[^?#]*)?$/i.test(origin)) return;
+        var current = String(Lampa.Storage.get('torrent_server_other', '') || '');
+        var ours = String(Lampa.Storage.get('seedpipe_server_other', '') || '');
+        if (bareAddress(current) === bareAddress(origin)) return;
+        if (bareAddress(current) && bareAddress(current) !== bareAddress(ours)) return;
+        Lampa.Storage.set('torrent_server_other', origin);
+        Lampa.Storage.set('seedpipe_server_other', origin);
+    }
+
     function intercepting() {
         return Lampa.Storage.field('seedpipe_intercept') !== false;
     }
@@ -1373,6 +1396,7 @@
         data.playlist = playlist;
         // A card rebuilt from what seedpipe kept is too thin for Lampa's history.
         if (ctx.movie.id && !ctx.movie.seedpipe_partial) Lampa.Favorite.add('history', ctx.movie, 100);
+        claimTorrentServer(origin);
         Lampa.Player.play(data);
         Lampa.Player.callback(function () {
             Lampa.Controller.toggle('modal');

@@ -330,6 +330,60 @@ check('preparing a selected file does not start the player', function () {
 }());
 
 (function () {
+    /** Lampa's Torserver.owns() for the "Other torrent server" setting (lampa-source #439). */
+    var owns = function (link) {
+        var clean = function (u) { return String(u).trim().replace(/^https?:\/\//i, ''); };
+        var other = clean(store.torrent_server_other || '').replace(/\/+$/, '').toLowerCase();
+        return Boolean(other) && clean(link).toLowerCase().indexOf(other + '/') === 0;
+    };
+    /** Plays the first file with Lampa's setting at `other` and what the plugin wrote last at `ours`. */
+    var play = function (other, ours) {
+        if (other === undefined) delete store.torrent_server_other;
+        else store.torrent_server_other = other;
+        if (ours === undefined) delete store.seedpipe_server_other;
+        else store.seedpipe_server_other = ours;
+        player.data = null;
+        rows[0].handlers['hover:enter']();
+        assert.ok(player.data, 'nothing played');
+        return store.torrent_server_other;
+    };
+
+    // Empty: filled with the stream's origin, which Lampa then counts as a torrent.
+    assert.strictEqual(play(undefined, undefined), 'http://tv:7373');
+    assert.strictEqual(store.seedpipe_server_other, 'http://tv:7373');
+    assert.ok(owns(player.data.url), player.data.url);
+    player.playlist.forEach(function (entry) { assert.ok(owns(entry.url), entry.url); });
+    assert.ok(player.data.subtitles.every(function (sub) { return owns(sub.url); }));
+    // Cleared by the user: filled again.
+    assert.strictEqual(play('', 'http://tv:7373'), 'http://tv:7373');
+    // The address the plugin wrote before (the server moved to another port): updated.
+    assert.strictEqual(play('http://tv:7374', 'http://tv:7374'), 'http://tv:7373');
+    assert.strictEqual(store.seedpipe_server_other, 'http://tv:7373');
+    // An address the user typed: kept, whether another server or this one written differently.
+    assert.strictEqual(play('http://nas:8091', 'http://tv:7374'), 'http://nas:8091');
+    assert.strictEqual(store.seedpipe_server_other, 'http://tv:7374');
+    assert.strictEqual(play('http://nas:8091', undefined), 'http://nas:8091');
+    assert.strictEqual(play('TV:7373/', undefined), 'TV:7373/');
+    assert.strictEqual(store.seedpipe_server_other, undefined);
+    assert.ok(owns(player.data.url));
+
+    // A server that names no host: its stream URL is root-relative, so the setting is its address, path included.
+    var route = routes['POST /api/v1/play'];
+    var url = store.seedpipe_url;
+    store.seedpipe_url = 'http://proxy.lan/seedpipe';
+    routes['POST /api/v1/play'] = { json: { url: '/stream/aa/0?k=v', playlist: '/playlist/aa?k=v', prebuffer: null } };
+    assert.strictEqual(play('http://tv:7373', 'http://tv:7373'), 'http://proxy.lan/seedpipe');
+    assert.strictEqual(player.data.url, 'http://proxy.lan/seedpipe/stream/aa/0?k=v');
+    assert.ok(owns(player.data.url));
+    routes['POST /api/v1/play'] = route;
+    store.seedpipe_url = url;
+    delete store.torrent_server_other;
+    delete store.seedpipe_server_other;
+    checks++;
+    console.log('ok - playback fills Lampa\'s "Other torrent server" with its own address, never one the user typed');
+}());
+
+(function () {
     var playRoute = routes['POST /api/v1/play'];
     var session = '/api/v1/torrents/aa/files/0/prebuffer/s1';
     routes['POST /api/v1/play'] = {

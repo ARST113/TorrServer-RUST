@@ -14,6 +14,8 @@ date when cutting the release.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-22
+
 ### Added
 
 - When another app, such as NUM, hands the Android app a magnet link or a

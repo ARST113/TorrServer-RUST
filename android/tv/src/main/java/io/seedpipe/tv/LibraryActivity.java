@@ -52,6 +52,7 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -169,6 +170,7 @@ public final class LibraryActivity extends Activity {
     /** The Continue watching card focused last ("hash:index"), or null when a library card was. */
     private String focusResume;
     private View firstCard;
+    private View removeAll;
     private String firstHash;
     private FrameLayout root;
     private FrameLayout screens;
@@ -215,7 +217,7 @@ public final class LibraryActivity extends Activity {
     private int resumeTicket, resumeApplied;
     boolean busy;
     /** Bumped by every request and by Back while one runs: a result for an older one is dropped. */
-    private int generation;
+    private volatile int generation;
     /** The request in flight, how it reports failure, and its worker thread while it runs. */
     private Future<?> running;
     private Result<String> runningFailure;
@@ -1247,6 +1249,7 @@ public final class LibraryActivity extends Activity {
         homeStale = false;
         signature = built;
         View focused = getCurrentFocus();
+        boolean onRemoveAll = focused != null && focused == removeAll;
         clearRows();
         if (byHash.isEmpty()) {
             notice(I18n.t("No torrents yet"), I18n.t("Add one here or scan the Phone code to add from your phone"),
@@ -1277,8 +1280,10 @@ public final class LibraryActivity extends Activity {
             } else {
                 addGrid(tabNames[tab] + "  ·  " + visible.size(), visible);
             }
+            addRemoveAll(visible);
         }
-        keepFocus(focused);
+        if (onRemoveAll && removeAll != null) removeAll.requestFocus();
+        else keepFocus(focused);
         showHero(focusHash);
     }
 
@@ -1289,6 +1294,7 @@ public final class LibraryActivity extends Activity {
         resumeCards.clear();
         firstCard = null;
         firstHash = null;
+        removeAll = null;
         rows.removeAllViews();
         glow(Color.TRANSPARENT);
     }
@@ -1318,6 +1324,19 @@ public final class LibraryActivity extends Activity {
             rows.addView(cardLine(items.subList(start, Math.min(items.size(), start + columns))),
                     margins(-2, -2, -dp(8), 0, 0, 0));
         }
+    }
+
+    /**
+     * Below the last row, out of the way of a stray OK: removes every torrent shown (the whole
+     * library, or what the category tab and the search leave). One torrent has Remove on its page.
+     */
+    private void addRemoveAll(List<JSONObject> shown) {
+        if (shown.size() < 2) return;
+        var hashes = new ArrayList<String>();
+        for (JSONObject torrent : shown) hashes.add(torrent.optString("info_hash"));
+        Button all = button(I18n.t("Remove all") + "  ·  " + hashes.size(), SECONDARY, () -> confirmRemoveAll(hashes));
+        rows.addView(all, margins(-2, dp(48), 0, dp(20), 0, dp(8)));
+        removeAll = all;
     }
 
     private TextView rowHeader(CharSequence text) {
@@ -2635,7 +2654,53 @@ public final class LibraryActivity extends Activity {
                     showHome();
                     showLibrary(list);
                 })).create();
-        // A stray OK should never delete: start on Cancel.
+        showOnCancel(dialog);
+    }
+
+    private void confirmRemoveAll(List<String> hashes) {
+        showOnCancel(new AlertDialog.Builder(this)
+                .setTitle(I18n.plural(hashes.size(), "Remove %d torrent?", "Remove %d torrents?"))
+                .setMessage(I18n.t("They leave the Seedpipe library on this device, and anything playing from them stops."))
+                .setNegativeButton(I18n.t("Cancel"), null)
+                .setPositiveButton(I18n.t("Remove all"), (ignored, which) -> removeAll(hashes)).create());
+    }
+
+    /** Removes exactly the torrents counted in the question, not ones added since. */
+    private void removeAll(List<String> hashes) {
+        String pending = I18n.t("Removing torrents…");
+        // The ticket request() takes next. Back changes it, which stops the loop even when the
+        // HTTP client has used up the thread's interrupt.
+        int ticket = generation + 1;
+        request(pending, () -> {
+            SeedpipeApi client = api();
+            for (int i = 0; i < hashes.size(); i++) {
+                String step = pending + "  " + (i + 1) + "/" + hashes.size();
+                runOnUiThread(() -> { if (ticket == generation) progress(step); });
+                if (ticket != generation) throw new InterruptedIOException(I18n.t("Cancelled."));
+                try {
+                    client.remove(hashes.get(i));
+                } catch (Exception error) {
+                    // Already gone (the phone console, or a temporary one that idled out) is fine.
+                    if (listed(client.torrents(), hashes.get(i))) throw error;
+                }
+            }
+            return client.torrents();
+        }, list -> {
+            if (hashes.contains(focusHash)) focusHash = null;
+            showLibrary(list);
+        });
+    }
+
+    private static boolean listed(JSONArray torrents, String hash) {
+        for (int i = 0; i < torrents.length(); i++) {
+            JSONObject torrent = torrents.optJSONObject(i);
+            if (torrent != null && hash.equals(torrent.optString("info_hash"))) return true;
+        }
+        return false;
+    }
+
+    /** Shows a question whose OK deletes, starting on Cancel: a stray OK should never delete. */
+    private static void showOnCancel(AlertDialog dialog) {
         dialog.setOnShowListener(ignored -> {
             Button cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
             if (cancel != null) cancel.requestFocus();

@@ -14,6 +14,12 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Added
+
+- The Android app's Home has **Remove all** below the last row: it removes
+  every torrent shown there at once, after asking. On a category tab or with a
+  search it removes only the ones shown.
+
 ## [1.5.1] - 2026-12-22
 
 ### Added

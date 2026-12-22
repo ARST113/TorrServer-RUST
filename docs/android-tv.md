@@ -50,6 +50,8 @@ A torrent added on the TV goes in without a category, under **Uncategorized**; s
 
 A torrent's detail screen has **Edit** for its category and display title; Back or **Cancel** in either editor returns to the Edit list. The poster and original title are set from the web console. Posters are kept on disk as small thumbnails (up to 8 MiB, least recently used first out, in the app's cache, which Android may clear), so they show without the network after a restart; a torrent changing state (Ready, Asleep, Slow) updates its card in place.
 
+**Remove all**, below the last row on Home, removes every torrent shown there at once, after asking: the whole library, or on a category tab or with a search only the ones shown. The number on the button says how many. To remove a single torrent, use **Remove** on its detail screen.
+
 A torrent added from [Lampa](lampa.md) with **Keep torrents in Seedpipe** off is temporary: Home's line above the rows and its detail screen say **Temporary · removed when idle**. It is not saved in the library, saves no positions, and is removed 5 minutes after nothing plays from it. **Keep** on its detail screen saves it as an ordinary torrent and the marker goes, as **Keep** does in the web console.
 
 ### Playing

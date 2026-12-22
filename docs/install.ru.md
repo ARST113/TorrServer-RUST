@@ -97,7 +97,7 @@ docker run -d --name seedpipe --restart unless-stopped \
   ghcr.io/lieranderl/seedpipe:latest serve --no-upnp --web-ui
 ```
 
-Затем откройте `http://<host>:7373/ui` и войдите с этим токеном. Чтобы остаться на одном релизе, укажите вместо `latest` его тег (например, `:1.4.0`) и добавьте `--no-update-check`, если консоль не должна сообщать о выходе новой версии.
+Затем откройте `http://<host>:7373/ui` и войдите с этим токеном. Чтобы остаться на одном релизе, укажите вместо `latest` его тег (например, `:1.5.0`) и добавьте `--no-update-check`, если консоль не должна сообщать о выходе новой версии.
 
 Для Docker Compose скопируйте [`packaging/docker/compose.yaml`](../packaging/docker/compose.yaml) в отдельный каталог, запишите `SEEDPIPE_TOKEN=...` в файл `.env` рядом с ним и выполните `docker compose up -d`. Образу нужен токен, потому что запросы извне контейнера считаются управлением из сети. Порты, хранение состояния, обновление и `make image` описаны в разделе [Docker](guide.ru.md#docker).
 
@@ -130,7 +130,7 @@ docker run -d --name seedpipe --restart unless-stopped \
 ### Архивы для Linux, FreeBSD и macOS
 
 ```bash
-v=1.4.0   # укажите нужную версию со страницы релизов
+v=1.5.0   # укажите нужную версию со страницы релизов
 base=https://github.com/lieranderl/seedpipe/releases/download/v$v
 curl -LO "$base/seedpipe-$v-linux-x86_64.tar.gz" -LO "$base/SHA256SUMS"
 sha256sum -c SHA256SUMS --ignore-missing

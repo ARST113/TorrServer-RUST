@@ -135,7 +135,7 @@ docker run -d --name seedpipe --restart unless-stopped \
   ghcr.io/lieranderl/seedpipe:latest serve --no-upnp --web-ui
 ```
 
-Then open `http://<host>:7373/ui` and sign in with the token. To stay on one release, use its tag (such as `:1.4.0`) instead of `latest`, and add `--no-update-check` if the console should not say when a newer one is out.
+Then open `http://<host>:7373/ui` and sign in with the token. To stay on one release, use its tag (such as `:1.5.0`) instead of `latest`, and add `--no-update-check` if the console should not say when a newer one is out.
 
 For Docker Compose, copy [`packaging/docker/compose.yaml`](../packaging/docker/compose.yaml) into a directory, put `SEEDPIPE_TOKEN=...` in a `.env` file next to it and run `docker compose up -d`. The image needs a token, because requests from outside the container count as network control. [Docker](guide.md#docker) covers ports, state, upgrades and `make image`.
 
@@ -168,7 +168,7 @@ Each archive holds one directory, `seedpipe-X.Y.Z-NAME/`, with the binary, READM
 ### Linux, FreeBSD and macOS archives
 
 ```bash
-v=1.4.0   # set this to the version you want from the Releases page
+v=1.5.0   # set this to the version you want from the Releases page
 base=https://github.com/lieranderl/seedpipe/releases/download/v$v
 curl -LO "$base/seedpipe-$v-linux-x86_64.tar.gz" -LO "$base/SHA256SUMS"
 sha256sum -c SHA256SUMS --ignore-missing

@@ -14,6 +14,8 @@ date when cutting the release.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-22
+
 ### Added
 
 - Videos played from [Lampa](docs/lampa.md) through Seedpipe no longer get

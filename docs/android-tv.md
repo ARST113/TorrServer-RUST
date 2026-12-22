@@ -42,7 +42,7 @@ Opening the app starts the engine as an Android foreground service. If another a
 
 ### Adding torrents
 
-**Add** takes a magnet link or info hash, or opens a `.torrent` file through the system document picker where the TV has one. Other apps can hand Seedpipe a `magnet:` link or a `.torrent` file (Open with Seedpipe); it names the torrent and asks before adding it, since any app or web page can send one. Torrents can also be added from a phone through the web console (see [Phone and web console](#phone-and-web-console)).
+**Add** takes a magnet link or info hash, or opens a `.torrent` file through the system document picker where the TV has one. Other apps can hand Seedpipe a `magnet:` link or a `.torrent` file (Open with Seedpipe); it names the torrent and asks before adding it, since any app or web page can send one. **Add** adds it to the library; **Play** adds it and starts playing at once, from the file the torrent's main button would choose, as catalog apps such as NUM expect. Torrents can also be added from a phone through the web console (see [Phone and web console](#phone-and-web-console)).
 
 A torrent added on the TV goes in without a category, under **Uncategorized**; set one later with **Edit** on its detail screen. To be asked each time instead, turn on **Settings > Library > Ask for a category**.
 

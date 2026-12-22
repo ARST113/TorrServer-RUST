@@ -14,6 +14,13 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Added
+
+- When another app, such as NUM, hands the Android app a magnet link or a
+  `.torrent` file, the **Add torrent?** question now also offers **Play**: it
+  adds the torrent and starts playing at once, from the file the torrent's
+  main button would choose. **Add** still only adds it.
+
 ### Changed
 
 - The Android app says "this device" instead of "this TV", in every language,

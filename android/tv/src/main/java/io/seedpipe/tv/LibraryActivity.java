@@ -276,6 +276,8 @@ public final class LibraryActivity extends Activity {
      * would not do, since other apps can send LibraryActivity an ADD of their own).
      */
     private Intent confirmedAdd;
+    /** Whether {@link #confirmedAdd} came from Play: add, then play where the main button would. */
+    private boolean watchConfirmed;
     /** What Watch Next shows now ({@link WatchNextPlan#signature}), so an unchanged row is not rewritten. */
     private String watchNextShown;
     /** The signature whose Watch Next sync last failed, and how many times in a row. */
@@ -517,6 +519,8 @@ public final class LibraryActivity extends Activity {
             return;
         }
         confirmedAdd = null;
+        boolean watch = watchConfirmed;
+        watchConfirmed = false;
         if (buffering != null) buffering.cancel();
         if (panel != null) panel.close();
         if (onSubScreen()) showHome();
@@ -526,9 +530,9 @@ public final class LibraryActivity extends Activity {
             if ("magnet".equalsIgnoreCase(uri.getScheme())) {
                 String link = Links.torrentLink(uri.toString());
                 if (link == null) showError(I18n.t("This magnet link has no torrent in it."));
-                else addLink(link);
+                else addLink(link, watch);
             } else {
-                addFile(uri);
+                addFile(uri, watch);
             }
         } else if (OpenActivity.SEARCH.equals(action)) {
             String query = intent.getStringExtra(OpenActivity.EXTRA_QUERY);
@@ -543,7 +547,9 @@ public final class LibraryActivity extends Activity {
     /**
      * Any app, or a page in the TV's browser, can hand Seedpipe a magnet link or .torrent file:
      * name it and ask before anything downloads (and is shared from this TV's address). Asks over
-     * whatever is on screen; only Add interrupts it, through {@link #openPending} again.
+     * whatever is on screen; only Add or Play interrupts it, through {@link #openPending} again.
+     * Play adds, then plays where the torrent's main button would: what catalog apps such as NUM
+     * hand over is meant to be watched.
      */
     private void confirmAdd(Intent intent) {
         Uri uri = intent.getData();
@@ -565,14 +571,19 @@ public final class LibraryActivity extends Activity {
                 .setMessage(I18n.f("Another app asked Seedpipe to add %s."
                         + " Adding it starts downloading it and sharing it from this device.", what))
                 .setNegativeButton(I18n.t("Cancel"), null)
-                .setPositiveButton(I18n.t("Add"), (ignored, which) -> {
-                    confirmedAdd = intent;
-                    pendingOpen = intent;
-                    openPending();
-                }).show();
+                .setNeutralButton(I18n.t("Add"), (ignored, which) -> confirmed(intent, false))
+                .setPositiveButton(I18n.t("Play"), (ignored, which) -> confirmed(intent, true))
+                .show();
         // Another app opened this dialog, so a stray OK press must not add: start on Cancel.
         Button cancel = ask.getButton(DialogInterface.BUTTON_NEGATIVE);
         if (cancel != null) cancel.requestFocus();
+    }
+
+    private void confirmed(Intent intent, boolean watch) {
+        confirmedAdd = intent;
+        watchConfirmed = watch;
+        pendingOpen = intent;
+        openPending();
     }
 
     /** The file name a content URI's provider gives, else its last path segment; null if neither. */
@@ -2040,6 +2051,28 @@ public final class LibraryActivity extends Activity {
         request(I18n.t("Loading files…"), () -> api().files(hash), files -> renderDetail(torrent, files));
     }
 
+    /**
+     * Where Play and Play all start: the file stopped part-way last (resumed), else the one after
+     * the last watched to the end, else the first episode or the film (not its sample).
+     */
+    static final class Start {
+        final Video video;
+        final boolean resume;
+
+        private Start(Video video, boolean resume) {
+            this.video = video;
+            this.resume = resume;
+        }
+
+        static Start of(List<Video> videos) {
+            Video latest = null;
+            for (Video video : videos) if (video.resumable() && (latest == null || video.resumeAt > latest.resumeAt)) latest = video;
+            if (latest != null) return new Start(latest, true);
+            int next = StartFile.nextUp(videos);
+            return new Start(videos.get(next >= 0 ? next : StartFile.first(videos)), false);
+        }
+    }
+
     /** The files of a listing the TV offers to play, in episode order (not the torrent's). */
     private List<Video> playable(JSONArray files) {
         var videos = new ArrayList<Video>();
@@ -2200,22 +2233,16 @@ public final class LibraryActivity extends Activity {
         detailRows.clear();
         Button play = null;
         if (!videos.isEmpty()) {
-            Video latest = null;
-            for (Video video : videos) if (video.resumable() && (latest == null || video.resumeAt > latest.resumeAt)) latest = video;
-            // Where Play and Play all start: the file stopped part-way last, else the one after
-            // the last watched to the end, else the first episode or the film (not its sample).
-            Video start;
-            boolean resume = latest != null;
-            if (latest != null) {
-                start = latest;
+            Start begin = Start.of(videos);
+            Video start = begin.video;
+            boolean resume = begin.resume;
+            if (resume) {
                 String which = videos.size() > 1 ? " " + episode(start, videos) : "";
                 play = button(I18n.t("Resume") + which + " · " + start.resumeClock(), PRIMARY,
                         () -> play(hash, start, name, true));
             } else if (StartFile.nextUp(videos) >= 0) {
-                start = videos.get(StartFile.nextUp(videos));
                 play = button(I18n.t("Play next") + " · " + episode(start, videos), PRIMARY, () -> play(hash, start, name, false));
             } else {
-                start = videos.get(StartFile.first(videos));
                 String label = videos.size() > 1 && "series".equals(torrent.optString("category")) ? I18n.t("Play episode 1") : I18n.t("Play");
                 play = button(label, PRIMARY, () -> play(hash, start, name, false));
             }
@@ -4023,15 +4050,24 @@ public final class LibraryActivity extends Activity {
 
     /** Adds a magnet link or info hash, then shows it (and asks for a category, if set to). */
     private void addLink(String link) {
+        addLink(link, false);
+    }
+
+    /** Adds {@code link}; with {@code watch}, then plays it ({@link #added}). */
+    private void addLink(String link, boolean watch) {
         request(I18n.t("Adding torrent…"), () -> {
             SeedpipeApi client = api();
             JSONObject torrent = client.addLink(link);
-            return new Added(torrent, client.torrents());
+            return new Added(torrent, client.torrents(), watch ? client.files(torrent.optString("info_hash")) : null);
         }, this::added);
     }
 
     /** Uploads the .torrent file at {@code uri} (the document picker's, or another app's), then shows it. */
     private void addFile(Uri uri) {
+        addFile(uri, false);
+    }
+
+    private void addFile(Uri uri, boolean watch) {
         request(I18n.t("Adding torrent…"), () -> {
             SeedpipeApi client = api();
             JSONObject torrent;
@@ -4039,7 +4075,7 @@ public final class LibraryActivity extends Activity {
                 if (input == null) throw new IOException(I18n.t("Could not read the selected file"));
                 torrent = client.addFile(input);
             }
-            return new Added(torrent, client.torrents());
+            return new Added(torrent, client.torrents(), watch ? client.files(torrent.optString("info_hash")) : null);
         }, this::added);
     }
 
@@ -4087,14 +4123,16 @@ public final class LibraryActivity extends Activity {
         if (uri != null) addFile(uri);
     }
 
-    /** A torrent just added and the listing after it. */
+    /** A torrent just added, the listing after it, and its files when it is to be played at once. */
     private static final class Added {
         final JSONObject torrent;
         final JSONArray list;
+        final JSONArray files;
 
-        Added(JSONObject torrent, JSONArray list) {
+        Added(JSONObject torrent, JSONArray list, JSONArray files) {
             this.torrent = torrent;
             this.list = list;
+            this.files = files;
         }
     }
 
@@ -4113,8 +4151,19 @@ public final class LibraryActivity extends Activity {
      */
     private void added(Added added) {
         showLibrary(added.list);
-        if (!asksCategory()) return;
         String hash = added.torrent.optString("info_hash");
+        if (added.files != null) {
+            // Play: start where the main button would; a torrent with nothing to play opens its page.
+            JSONObject torrent = byHash.get(hash);
+            List<Video> videos = playable(added.files);
+            if (torrent == null || videos.isEmpty()) openDetail(hash);
+            else {
+                Start start = Start.of(videos);
+                play(hash, start.video, title(torrent), start.resume);
+            }
+            return;
+        }
+        if (!asksCategory()) return;
         JSONObject torrent = byHash.get(hash);
         if (torrent != null && categoryIndex(torrent.optString("category")) == CATEGORY_KEYS.length - 1) {
             chooseCategory(hash, I18n.f("What is “%s”?", title(torrent)), I18n.t("Skip"));

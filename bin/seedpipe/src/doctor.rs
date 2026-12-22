@@ -521,15 +521,21 @@ fn check_discovery(local: &Local, report: &mut Report) {
     let on = |b: bool| if b { "on" } else { "off" };
     // An egress option turns LSD and port mapping off; a proxy the DHT too.
     let egress = local.egress.as_ref();
-    let mapped = egress.is_none();
     let proxy = egress.is_some_and(|(key, _)| *key == "proxy");
+    let services = seedpipe_engine::Services {
+        dht: local.dht,
+        lsd: local.lsd,
+        upnp: local.upnp,
+        natpmp: local.natpmp,
+    }
+    .through(egress.is_some(), proxy);
     let mut detail = format!(
         "DHT {}, public trackers {}, UPnP {}, NAT-PMP/PCP {}, LSD {} ({} profile defaults, then the config and saved settings)",
-        on(local.dht && !proxy),
+        on(services.dht),
         on(local.dht && local.public_trackers),
-        on(local.upnp && mapped),
-        on(local.natpmp && mapped),
-        on(local.lsd && mapped),
+        on(services.upnp),
+        on(services.natpmp),
+        on(services.lsd),
         match local.profile {
             Profile::Desktop => "desktop",
             Profile::Tv => "tv",

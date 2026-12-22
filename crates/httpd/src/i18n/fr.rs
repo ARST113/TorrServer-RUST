@@ -174,12 +174,12 @@ pub(super) const API: &[(&str, &str)] = &[
         "envoyez un objet JSON contenant uniquement cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib et update_check",
     ),
     (
-        "persistence is off, so settings cannot be saved",
-        "la persistance est désactivée. Impossible d’enregistrer les paramètres",
+        "Persistence is off, so engine settings cannot be saved.",
+        "La persistance est désactivée. Impossible d’enregistrer les paramètres du moteur.",
     ),
     (
-        "the settings could not be saved",
-        "impossible d’enregistrer les paramètres",
+        "Could not save the settings. Try again.",
+        "Impossible d’enregistrer les paramètres. Réessayez.",
     ),
     (
         "this host cannot restart the engine; restart seedpipe instead",
@@ -200,6 +200,10 @@ pub(super) const API: &[(&str, &str)] = &[
     (
         "access was denied; wait before asking again",
         "accès refusé. Patientez avant de refaire une demande",
+    ),
+    (
+        "the last access request from this device still waits for an answer; wait a few seconds before asking again",
+        "la dernière demande d’accès de cet appareil attend encore une réponse. Patientez quelques secondes avant de refaire une demande",
     ),
     (
         "too many apps are asking for access; answer them or wait a few minutes",
@@ -449,6 +453,10 @@ pub(super) const UI: &[(&str, &str)] = &[
     ("Don't allow", "Refuser"),
     ("Allow", "Autoriser"),
     ("Access allowed.", "Accès autorisé."),
+    (
+        "Access allowed. Control from network is on now.",
+        "Accès autorisé. Le contrôle réseau est maintenant activé.",
+    ),
     ("Access denied.", "Accès refusé."),
     (
         "This request has expired or was already answered.",
@@ -1149,10 +1157,6 @@ pub(super) const UI: &[(&str, &str)] = &[
         "Paramètres de lecture enregistrés.",
     ),
     (
-        "Could not save the settings. Try again.",
-        "Impossible d’enregistrer les paramètres. Réessayez.",
-    ),
-    (
         "Could not read the settings form.",
         "Impossible de lire le formulaire des paramètres.",
     ),
@@ -1377,10 +1381,6 @@ pub(super) const UI: &[(&str, &str)] = &[
         "Enregistrer pour le prochain démarrage",
     ),
     ("Save and restart", "Enregistrer et redémarrer"),
-    (
-        "Persistence is off, so engine settings cannot be saved.",
-        "La persistance est désactivée. Impossible d’enregistrer les paramètres du moteur.",
-    ),
     (
         "Saved. Restarting the engine; this page reloads in a few seconds.",
         "Paramètres enregistrés. Le moteur redémarre. Cette page s’actualisera dans quelques secondes.",

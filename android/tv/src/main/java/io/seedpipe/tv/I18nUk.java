@@ -349,6 +349,7 @@ final class I18nUk {
         "Allow", "Дозволити",
         "Don't allow", "Не дозволяти",
         "Could not answer the request.", "Не вдалося відповісти на запит.",
+        "Access allowed. Control from network is on now.", "Доступ надано. Керування з мережі тепер увімкнено.",
         "DLNA for smart TVs", "DLNA для Smart TV",
         "Smart TVs and players on this network can browse and play the library, without a sign-in.",
         "Smart TV та програвачі в цій мережі можуть переглядати бібліотеку й відтворювати її вміст без входу.",
@@ -400,6 +401,8 @@ final class I18nUk {
         "Turn off", "Вимкнути",
         "Restarting Seedpipe…", "Перезапускаємо Seedpipe…",
         "Could not save the setting.", "Не вдалося зберегти налаштування.",
+        "Persistence is off, so engine settings cannot be saved.", "Збереження даних вимкнено, тому налаштування рушія неможливо зберегти.",
+        "Could not save the settings. Try again.", "Не вдалося зберегти налаштування. Повторіть спробу.",
         "Seedpipe did not come back. Select Retry on Home.", "Seedpipe не запустився. Виберіть «Повторити» на головній.",
         "Make a new sign-in code?", "Створити новий код входу?",
         "Phones and browsers signed in now are signed out and must sign in again with a code from the Phone button."

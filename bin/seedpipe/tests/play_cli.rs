@@ -367,7 +367,7 @@ async fn clients_find_the_daemon_through_the_config_file() {
         (r#"{"cache":"1Foo"}"#, "foo"),
         (r#"{"cache_burst":"many"}"#, "many"),
         (r#"{"peers":0}"#, "peers"),
-        (r#"{"stall_timeout":5}"#, "stall_timeout"),
+        (r#"{"stall_timeout":5}"#, "at least 11 seconds"),
         (r#"{"upload_limit":3}"#, "Upload limit"),
     ] {
         std::fs::write(&path, file).unwrap();
@@ -412,6 +412,20 @@ async fn clients_find_the_daemon_through_the_config_file() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{stderr}");
     assert!(stderr.contains("SEEDPIPE_PEERS"), "{stderr}");
+    // As are the other values serve reads from the environment.
+    let out = tokio::process::Command::new(env!("CARGO_BIN_EXE_seedpipe"))
+        .args(["config", "show", "--config"])
+        .arg(&path)
+        .env("SEEDPIPE_PROFILE", "phone")
+        .output()
+        .await
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("SEEDPIPE_PROFILE") && stderr.contains("desktop, tv"),
+        "{stderr}"
+    );
     // A typo names the file instead of being ignored.
     std::fs::write(&path, r#"{"client": {"sever": "http://x"}}"#).unwrap();
     let out = seedpipe_at_home(home.path(), &["ls"]).await;

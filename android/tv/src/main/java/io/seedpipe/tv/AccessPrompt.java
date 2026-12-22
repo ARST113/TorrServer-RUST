@@ -24,6 +24,7 @@ final class AccessPrompt {
     /** Asks about {@code request} ({@link SeedpipeApi#accessRequests}); {@code done} runs once it is gone. */
     static AlertDialog show(Activity activity, SeedpipeApi client, JSONObject request, Runnable done) {
         String id = request.optString("id");
+        boolean opensNetwork = request.optBoolean("opens_network");
         String from = request.optBoolean("local") ? I18n.t("this TV") : text(request, "address");
         String origin = text(request, "origin");
         if (!origin.isEmpty()) from = from.isEmpty() ? origin : from + ", " + origin;
@@ -31,7 +32,7 @@ final class AccessPrompt {
                 .append(I18n.f("From: %s", from)).append("\n\n")
                 .append(I18n.t("Allow it only if you asked for it and the app shows the same number."
                         + " It can then manage torrents and settings."));
-        if (request.optBoolean("opens_network")) {
+        if (opensNetwork) {
             message.append("\n\n").append(I18n.t("This also turns on Control from network: any device on this network"
                     + " that has the token can then manage Seedpipe. The token travels unencrypted, so allow it only"
                     + " on a network you trust."));
@@ -39,8 +40,8 @@ final class AccessPrompt {
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle(I18n.f("Allow “%s” to use Seedpipe?", text(request, "name")))
                 .setMessage(message)
-                .setNegativeButton(I18n.t("Don't allow"), (ignored, which) -> answer(activity, client, id, false))
-                .setPositiveButton(I18n.t("Allow"), (ignored, which) -> answer(activity, client, id, true))
+                .setNegativeButton(I18n.t("Don't allow"), (ignored, which) -> answer(activity, client, id, false, false))
+                .setPositiveButton(I18n.t("Allow"), (ignored, which) -> answer(activity, client, id, true, opensNetwork))
                 .create();
         dialog.setOnDismissListener(ignored -> done.run());
         dialog.show();
@@ -62,13 +63,21 @@ final class AccessPrompt {
         return request.isNull(key) ? "" : request.optString(key);
     }
 
-    /** Sends the answer, then saves what it turned on. */
-    private static void answer(Activity activity, SeedpipeApi client, String id, boolean allow) {
+    /**
+     * Sends the answer, then saves what it turned on, and says so when that was control from the
+     * network, as the console and the CLI do.
+     */
+    private static void answer(Activity activity, SeedpipeApi client, String id, boolean allow,
+            boolean opensNetwork) {
         var context = activity.getApplicationContext();
         new Thread(() -> {
             try {
                 client.answerAccess(id, allow);
                 SeedpipeService.keepOpened(context);
+                if (opensNetwork) {
+                    new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(context,
+                            I18n.t("Access allowed. Control from network is on now."), Toast.LENGTH_LONG).show());
+                }
             } catch (Exception error) {
                 Log.w("Seedpipe", "Access request not answered", error);
                 String reason = error.getMessage();

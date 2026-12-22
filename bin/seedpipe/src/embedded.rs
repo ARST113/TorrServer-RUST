@@ -2,9 +2,7 @@
 
 use std::{path::Path, sync::Arc, time::Duration};
 
-use seedpipe_engine::{
-    CACHE_MIB_RANGE, Engine, EngineConfig, EngineSettings, Locked, MetaStore, PEERS_RANGE,
-};
+use seedpipe_engine::{Engine, EngineConfig, EngineSettings, Locked, MetaStore};
 use seedpipe_httpd::{
     AccessRequests, Authenticator, NetworkAccess, SaveError, SettingsPatch, SettingsService,
     TokenAuth, router_with, serve_router, with_host_metrics, with_profile,
@@ -383,17 +381,11 @@ impl Server {
     /// or null. The engine then listens on the free port `running.bt_port`
     /// instead, or on none (0).
     pub(crate) fn settings_json(&self) -> String {
-        let most = self.settings.next_config(&EngineSettings {
-            cache_mib: Some(*CACHE_MIB_RANGE.end()),
-            peers: Some(*PEERS_RANGE.end()),
-            ..EngineSettings::default()
-        });
-        let most = EngineSettings::of(&most, None);
         serde_json::json!({
             "saved": self.settings.saved_blocking(),
             "defaults": EngineSettings::of(self.settings.defaults(), None),
             "running": self.settings.running(&self.engine),
-            "limits": { "cache_mib": most.cache_mib, "peers": most.peers },
+            "limits": self.settings.limits(),
             "bt_port_error": self.engine.listen_error(),
             "bt_port_failed": self
                 .engine
@@ -416,10 +408,7 @@ impl Server {
         self.settings
             .update_blocking(&self.engine, |saved| patch.onto(saved))
             .map(drop)
-            .map_err(|error| match error {
-                SaveError::NoStore => "the settings cannot be saved".to_owned(),
-                SaveError::Invalid(error) | SaveError::Store(error) => error,
-            })
+            .map_err(SaveError::message)
     }
 
     /// Give cache memory back under Android memory pressure (the service's

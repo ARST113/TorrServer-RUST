@@ -171,12 +171,12 @@ pub(super) const API: &[(&str, &str)] = &[
         "надішліть об’єкт JSON лише з полями cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib і update_check",
     ),
     (
-        "persistence is off, so settings cannot be saved",
-        "збереження даних вимкнено, тому налаштування неможливо зберегти",
+        "Persistence is off, so engine settings cannot be saved.",
+        "Збереження даних вимкнено, тому налаштування рушія неможливо зберегти.",
     ),
     (
-        "the settings could not be saved",
-        "не вдалося зберегти налаштування",
+        "Could not save the settings. Try again.",
+        "Не вдалося зберегти налаштування. Повторіть спробу.",
     ),
     (
         "this host cannot restart the engine; restart seedpipe instead",
@@ -197,6 +197,10 @@ pub(super) const API: &[(&str, &str)] = &[
     (
         "access was denied; wait before asking again",
         "у доступі відмовлено. Зачекайте, перш ніж запитувати знову",
+    ),
+    (
+        "the last access request from this device still waits for an answer; wait a few seconds before asking again",
+        "останній запит доступу з цього пристрою ще чекає на відповідь. Зачекайте кілька секунд, перш ніж запитувати знову",
     ),
     (
         "too many apps are asking for access; answer them or wait a few minutes",
@@ -446,6 +450,10 @@ pub(super) const UI: &[(&str, &str)] = &[
     ("Don't allow", "Не дозволяти"),
     ("Allow", "Дозволити"),
     ("Access allowed.", "Доступ надано."),
+    (
+        "Access allowed. Control from network is on now.",
+        "Доступ надано. Керування з мережі тепер увімкнено.",
+    ),
     ("Access denied.", "У доступі відмовлено."),
     (
         "This request has expired or was already answered.",
@@ -1137,10 +1145,6 @@ pub(super) const UI: &[(&str, &str)] = &[
         "Налаштування відтворення збережено.",
     ),
     (
-        "Could not save the settings. Try again.",
-        "Не вдалося зберегти налаштування. Повторіть спробу.",
-    ),
-    (
         "Could not read the settings form.",
         "Не вдалося прочитати форму налаштувань.",
     ),
@@ -1356,10 +1360,6 @@ pub(super) const UI: &[(&str, &str)] = &[
     ),
     ("Save for next start", "Зберегти для наступного запуску"),
     ("Save and restart", "Зберегти й перезапустити"),
-    (
-        "Persistence is off, so engine settings cannot be saved.",
-        "Збереження даних вимкнено, тому налаштування рушія неможливо зберегти.",
-    ),
     (
         "Saved. Restarting the engine; this page reloads in a few seconds.",
         "Збережено. Рушій перезапускається. Сторінка оновиться за кілька секунд.",

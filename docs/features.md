@@ -36,6 +36,7 @@ Everything seedpipe does, by area. The [README](../README.md) has the short list
 - Management is loopback-only by default; the token travels in a header, and wrong token guesses from other devices or from cross-site web pages are limited to about one a second.
 - Players get signed, expiring links, never the token.
 - One-time pairing codes for phones and TVs.
+- Apps such as Lampa ask for access instead of the token: allowed with one press on the TV, in the web console or with `seedpipe access`.
 - DNS-rebinding and cross-site request guards.
 - Self-signed TLS with a pinnable fingerprint, and a Content Security Policy on every page.
 - Server-side `.torrent` downloads reach only public addresses unless `--fetch-private` is given.
@@ -60,7 +61,8 @@ Everything seedpipe does, by area. The [README](../README.md) has the short list
 **Integrations**
 
 - An **Android TV app** with the engine built in: one APK, no separate server. It shows a notification when a newer release is out, and installs it from **Settings > About** once you confirm.
-- A **[Lampa](lampa.md) plugin** served by seedpipe itself, which plays Lampa's search results through seedpipe.
+- A **[Lampa](lampa.md) plugin** served by seedpipe itself, which plays Lampa's search results through seedpipe. It connects with one press, and on the same Android TV it starts a stopped engine.
 - A **[Chrome extension](browser-extension.md)** that adds and plays magnet links and `.torrent` files from any page.
 - A **[DLNA media server](guide.md#dlna-for-smart-tvs)**, off by default, that smart TVs (Samsung, LG, Sony and others), Kodi and VLC can browse and play from with nothing installed; so far it has been tried by hand on a Samsung Tizen TV and a Mi TV box. The TV app has it as a switch (**DLNA for smart TVs**); the command line has it as `serve --dlna`, in every release build.
 - Runs as a service: systemd, launchd or Windows (NSSM).
+- Interface languages: the TV app, web console, API errors, Lampa plugin and Chrome extension come in English, Russian, Ukrainian, Belarusian, French and Simplified Chinese.

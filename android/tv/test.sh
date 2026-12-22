@@ -5,8 +5,9 @@
 set -euo pipefail
 
 app=$(cd "$(dirname "$0")" && pwd)
-# Cases shared with the server's Rust tests (where a torrent starts playing).
+# Cases shared with the server's Rust tests (where a torrent starts playing, how search folds text).
 cases="$app/../../crates/httpd/testdata/start_file.txt"
+search="$app/../../crates/httpd/testdata/search_fold.txt"
 main="$app/src/main/java/io/seedpipe/tv"
 plain=(BufferChoice CacheBurst Canvas Episodes ExitReasons Format I18n I18nRu I18nUk I18nBe I18nFr I18nZh Links MediaTypes MemoryPressure PosterCache PosterHosts Search StartFile StreamWatch Subtitle Updates Video WatchNextPlan Wrap)
 java_bin=${JAVA_HOME:+$JAVA_HOME/bin/}
@@ -18,4 +19,4 @@ for name in "${plain[@]}"; do sources+=("$main/$name.java"); done
 while IFS= read -r -d '' source; do sources+=("$source"); done \
   < <(find "$app/src/test/java" -type f -name '*.java' -print0)
 "${java_bin}javac" --release 17 -encoding UTF-8 -Xlint:all -d "$work" "${sources[@]}"
-"${java_bin}java" -ea -Dstart_file_cases="$cases" -cp "$work" io.seedpipe.tv.Tests
+"${java_bin}java" -ea -Dstart_file_cases="$cases" -Dsearch_fold_cases="$search" -cp "$work" io.seedpipe.tv.Tests

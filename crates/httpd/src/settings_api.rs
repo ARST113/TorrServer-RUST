@@ -13,7 +13,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use seedpipe_engine::{Engine, EngineConfig, EngineSettings, Locked, MetaStore};
+use seedpipe_engine::{
+    CACHE_MIB_RANGE, Engine, EngineConfig, EngineSettings, Locked, MetaStore, PEERS_RANGE,
+};
 use serde::Serialize;
 
 use crate::Authenticator;
@@ -51,6 +53,28 @@ pub enum SaveError {
     /// A value out of range; the text is for people.
     Invalid(String),
     Store(String),
+}
+
+impl SaveError {
+    /// What every client tells people: the console, the API and the TV app.
+    /// A store failure is logged here; its text is not for people.
+    pub fn message(self) -> String {
+        match self {
+            Self::NoStore => "Persistence is off, so engine settings cannot be saved.".to_owned(),
+            Self::Invalid(detail) => detail,
+            Self::Store(error) => {
+                tracing::warn!(%error, "could not save engine settings");
+                "Could not save the settings. Try again.".to_owned()
+            }
+        }
+    }
+}
+
+/// The most this host allows of the settings it caps ([`SettingsService::limits`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Limits {
+    pub cache_mib: u32,
+    pub peers: u16,
 }
 
 impl SettingsService {
@@ -110,8 +134,12 @@ impl SettingsService {
 
     /// The configuration the next start would use with `saved`.
     pub fn next_config(&self, saved: &EngineSettings) -> EngineConfig {
+        self.capped(saved, self.locked)
+    }
+
+    fn capped(&self, saved: &EngineSettings, locked: Locked) -> EngineConfig {
         let mut next = self.defaults.clone();
-        saved.apply(&mut next, self.locked);
+        saved.apply(&mut next, locked);
         if let Some(cap) = self.peer_cap {
             next.peer_target = next.peer_target.min(cap);
         }
@@ -120,6 +148,24 @@ impl SettingsService {
         }
         next.fit_egress();
         next
+    }
+
+    /// The most `cache_mib` and `peers` this host allows: what the next start
+    /// would clamp the largest saved values to.
+    pub fn limits(&self) -> Limits {
+        // The host's own limits, whatever a launch option fixed.
+        let most = self.capped(
+            &EngineSettings {
+                cache_mib: Some(*CACHE_MIB_RANGE.end()),
+                peers: Some(*PEERS_RANGE.end()),
+                ..EngineSettings::default()
+            },
+            Locked::default(),
+        );
+        Limits {
+            cache_mib: u32::try_from(most.cache_bytes >> 20).unwrap_or(u32::MAX),
+            peers: u16::try_from(most.peer_target).unwrap_or(u16::MAX),
+        }
     }
 
     pub fn defaults(&self) -> &EngineConfig {
@@ -286,6 +332,7 @@ impl SettingsService {
             defaults: EngineSettings::of(&self.defaults, None),
             running: self.running(engine),
             locked: self.locked.names(),
+            limits: self.limits(),
             persisted: self.persisted(),
             persistence_error: engine.store_error().map(str::to_owned),
             restart_supported: self.can_restart(),
@@ -337,6 +384,8 @@ pub struct SettingsView {
     pub defaults: EngineSettings,
     pub running: EngineSettings,
     pub locked: Vec<&'static str>,
+    /// The most `cache_mib` and `peers` this host allows.
+    pub limits: Limits,
     pub persisted: bool,
     /// Why persistence is off although a state directory was configured (the
     /// store failed to open); `null` otherwise.
@@ -411,21 +460,13 @@ fn invalid_body() -> Response {
 fn saved(state: &ApiState, result: Result<EngineSettings, SaveError>) -> Response {
     match result {
         Ok(saved) => no_store(Json(state.settings.view_of(&state.engine, saved)).into_response()),
-        Err(SaveError::NoStore) => problem(
-            StatusCode::CONFLICT,
-            "persistence-disabled",
-            "persistence is off, so settings cannot be saved".into(),
-        ),
-        Err(SaveError::Invalid(detail)) => {
-            problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid-settings", detail)
-        }
-        Err(SaveError::Store(error)) => {
-            tracing::warn!(%error, "could not save engine settings");
-            problem(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "store-failed",
-                "the settings could not be saved".into(),
-            )
+        Err(error) => {
+            let (status, code) = match error {
+                SaveError::NoStore => (StatusCode::CONFLICT, "persistence-disabled"),
+                SaveError::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid-settings"),
+                SaveError::Store(_) => (StatusCode::INTERNAL_SERVER_ERROR, "store-failed"),
+            };
+            problem(status, code, error.message())
         }
     }
 }

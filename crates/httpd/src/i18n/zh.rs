@@ -160,10 +160,13 @@ pub(super) const API: &[(&str, &str)] = &[
         "请发送 JSON 对象，仅允许以下字段：cache_mib、cache_burst_mib、peers、bt_port、dht、public_trackers、upnp、natpmp、stall_timeout_secs、download_limit_kib、upload_limit_kib 和 update_check",
     ),
     (
-        "persistence is off, so settings cannot be saved",
-        "未启用持久化，无法保存设置",
+        "Persistence is off, so engine settings cannot be saved.",
+        "未启用持久化，无法保存引擎设置。",
     ),
-    ("the settings could not be saved", "无法保存设置"),
+    (
+        "Could not save the settings. Try again.",
+        "无法保存设置。请重试。",
+    ),
     (
         "this host cannot restart the engine; restart seedpipe instead",
         "此宿主无法重启引擎，请重启 seedpipe",
@@ -183,6 +186,10 @@ pub(super) const API: &[(&str, &str)] = &[
     (
         "access was denied; wait before asking again",
         "访问被拒绝，请稍后再申请",
+    ),
+    (
+        "the last access request from this device still waits for an answer; wait a few seconds before asking again",
+        "此设备的上一个访问申请仍在等待答复，请过几秒再申请",
     ),
     (
         "too many apps are asking for access; answer them or wait a few minutes",
@@ -417,6 +424,10 @@ pub(super) const UI: &[(&str, &str)] = &[
     ("Don't allow", "拒绝"),
     ("Allow", "允许"),
     ("Access allowed.", "已允许访问。"),
+    (
+        "Access allowed. Control from network is on now.",
+        "已允许访问。网络控制现已开启。",
+    ),
     ("Access denied.", "已拒绝访问。"),
     (
         "This request has expired or was already answered.",
@@ -978,10 +989,6 @@ pub(super) const UI: &[(&str, &str)] = &[
         "请输入 HTTP(S) 源地址，不含路径、查询参数、凭据或片段标识符。",
     ),
     ("Playback settings saved.", "已保存播放设置。"),
-    (
-        "Could not save the settings. Try again.",
-        "无法保存设置。请重试。",
-    ),
     ("Could not read the settings form.", "无法读取设置表单。"),
     ("Network access", "网络访问"),
     ("Server URL for web apps:", "网页应用使用的服务器地址："),
@@ -1183,10 +1190,6 @@ pub(super) const UI: &[(&str, &str)] = &[
     ),
     ("Save for next start", "保存，下次启动时生效"),
     ("Save and restart", "保存并重启"),
-    (
-        "Persistence is off, so engine settings cannot be saved.",
-        "未启用持久化，无法保存引擎设置。",
-    ),
     (
         "Saved. Restarting the engine; this page reloads in a few seconds.",
         "已保存。正在重启引擎，此页面将在几秒后重新加载。",

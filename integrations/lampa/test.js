@@ -742,6 +742,20 @@ console.log('ok - every Template.get value and Noty.show message (' + sites + ' 
             assert.strictEqual(pending.length, 0);
         });
     });
+    check('asking again while the last question waits: wait, then ask afresh', function () {
+        var later = [], wait = sandbox.setTimeout;
+        sandbox.setTimeout = function (fn, ms) { if (ms === 10000) later.push(fn); else wait(fn, ms); };
+        reset('');
+        routes[ask] = { status: 429, problem: { type: 'urn:seedpipe:problem:access-request-waiting', detail: 'wait' } };
+        Lampa.Torrent.start({ InfoHash: 'aa' }, { title: 'Film' });
+        assert.deepStrictEqual(sent, [ask]);
+        assert.strictEqual(later.length, 1, 'no error, a second ask is due');
+        routes[ask] = asked;
+        later.shift()();
+        assert.deepStrictEqual(sent, [ask, ask]);
+        assert.ok(text.indexOf('42') >= 0, text.join());
+        sandbox.setTimeout = wait;
+    });
     check('Back stops waiting', function () {
         markup.push('');
         begin('');
@@ -783,7 +797,7 @@ console.log('ok - every Template.get value and Noty.show message (' + sites + ' 
         Lampa.Platform.is = platform;
         store.seedpipe_url = url;
     });
-    check('cold start without a token: the link that needs no Web apps', function () {
+    check('cold start without a token: the link that also asks', function () {
         reset('');
         store.seedpipe_url = 'http://127.0.0.1:7373';
         var opened = [], down = true;

@@ -323,7 +323,8 @@ final class SettingsScreen {
             } catch (IllegalStateException stopped) {
                 throw new IOException(I18n.t("Seedpipe is stopped. Go back to Home and select Retry."));
             } catch (IllegalArgumentException error) {
-                throw new IOException(error.getMessage());
+                // The engine's own words, as the web console shows them.
+                throw new IOException(I18n.t(error.getMessage()));
             }
             return on;
         }, saved -> {
@@ -798,7 +799,8 @@ final class SettingsScreen {
             } catch (IllegalStateException stopped) {
                 throw new IOException(I18n.t("Seedpipe is stopped. Go back to Home and select Retry."));
             } catch (IllegalArgumentException error) {
-                throw new IOException(error.getMessage());
+                // The engine's own words, as the web console shows them.
+                throw new IOException(I18n.t(error.getMessage()));
             }
             return key;
         }, ignored -> {
@@ -919,7 +921,8 @@ final class SettingsScreen {
             try {
                 SeedpipeService.saveSettingsNative(edits.toString());
             } catch (IllegalArgumentException | IllegalStateException error) {
-                throw new IOException(error.getMessage());
+                // The engine's own words, as the web console shows them.
+                throw new IOException(I18n.t(error.getMessage()));
             }
             // This screen stays when the wait below is cancelled or fails: what is saved now is
             // then no longer an edit, and putting it back is one.

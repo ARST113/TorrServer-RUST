@@ -2,7 +2,7 @@
 
 **English** · [Русский](lampa.ru.md)
 
-[Lampa](https://github.com/yumata/lampa) is a media catalog app (web, Android, Tizen, webOS) that finds torrents through Jackett or Prowlarr. The Seedpipe plugin for it, [`integrations/lampa/seedpipe.js`](../integrations/lampa/seedpipe.js), plays those torrents through seedpipe instead of Lampa's own torrent playback. seedpipe serves it at `/seedpipe.js`: release builds and the TV app include it (cargo feature `lampa`, on by default; about 23 KiB gzipped).
+[Lampa](https://github.com/yumata/lampa) is a media catalog app (web, Android, Tizen, webOS) that finds torrents through Jackett or Prowlarr. The Seedpipe plugin for it, [`integrations/lampa/seedpipe.js`](../integrations/lampa/seedpipe.js), plays those torrents through seedpipe instead of Lampa's own torrent playback. seedpipe serves it at `/seedpipe.js`: release builds and the TV app include it (cargo feature `lampa`, on by default; about 28 KiB gzipped).
 
 The plugin follows Lampa’s interface language. It includes English, Russian, Ukrainian, Belarusian, French and Simplified Chinese. The languages you can select depend on your Lampa build.
 
@@ -48,7 +48,7 @@ If Jackett or Prowlarr runs on the seedpipe host or the LAN, start `serve` with 
 
 Open Lampa over `http`: a page on `https` cannot call a plain-HTTP server on the LAN (browsers allow it only for `127.0.0.1`), and on such a page Lampa checks plugins over `https`, so the plugin keeps loopback addresses on `http` for it (an `https` page may call `127.0.0.1` over plain HTTP).
 
-When **Connect** fails, the plugin says why: seedpipe is not running (nothing answers at the address after 6 seconds of retries: open the TV app or start `seedpipe serve`), it is running but does not let this page use it (turn on **Web apps** or check `--cors-origin`), it cannot be reached for a reason the browser does not tell (check the address, and that Lampa is opened over `http`), access was refused or not allowed in time, or seedpipe answers only its own device (pass `--lan-control`).
+When **Connect** fails, the plugin says why: seedpipe is not running (nothing answers at the address after 6 seconds of retries: open the TV app or start `seedpipe serve`; if the TV closes Seedpipe in the background (TCL), turn on [Keep running in the background](android-tv.md#keep-running-in-the-background)), it is running but does not let this page use it (turn on **Web apps** or check `--cors-origin`), it cannot be reached for a reason the browser does not tell (check the address, and that Lampa is opened over `http`), the server rejected the token (select **Connect** under **Settings > Seedpipe** and allow again), access was refused or not allowed in time, or seedpipe answers only its own device (pass `--lan-control`).
 
 ## Use
 

@@ -329,7 +329,8 @@ enum Cmd {
         category: Option<seedpipe_engine::TorrentCategory>,
         /// Search display titles, original titles, torrent names, or info hashes.
         ///
-        /// Matches a case-insensitive substring. Can be combined with --category.
+        /// Case, accents and separators are ignored, and every word must match. Can be combined
+        /// with --category.
         #[arg(long, value_name = "TEXT")]
         search: Option<String>,
         #[command(flatten)]

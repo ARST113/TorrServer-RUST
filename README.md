@@ -36,6 +36,8 @@ The same engine runs as a single command-line binary, as a daemon with a REST AP
 </p>
 <p align="center"><sub>The Android TV app with films from the <a href="https://studio.blender.org/films/">Blender Foundation</a>, CC BY.</sub></p>
 
+The Android TV app, web console, API errors, Lampa plugin and browser extension come in English, Russian, Ukrainian, Belarusian, French and Simplified Chinese; the guides in English and Russian (see [Documentation](#documentation)).
+
 ## Quick start
 
 Install it ([every other way](docs/install.md), including Docker and release archives):
@@ -274,6 +276,7 @@ Lists page with stable cursors, `.torrent` URLs from indexers such as Jackett an
 | `playback` | Print a signed playback link or playlist |
 | `status` | Live daemon, torrent and stream health, peers and cache (`--watch`), and a newer release when there is one |
 | `pair` | Show a one-time code and QR code that sign a phone in |
+| `access` | List apps asking for access, such as Lampa; allow or refuse one by its number |
 | `doctor` | Check this machine and the daemon |
 | `config`, `service`, `stop` | Show where settings come from, run as a service, stop the daemon |
 

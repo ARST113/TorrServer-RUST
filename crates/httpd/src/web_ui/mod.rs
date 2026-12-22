@@ -2071,6 +2071,64 @@ mod tests {
         for text in crate::i18n::untranslated(&String::from_utf8_lossy(&login), &KEPT_LATIN) {
             missed.push(format!("login: {text}"));
         }
+        // An app on another device asks for access, which would open the
+        // network: the question, allowing it, and an answer too late.
+        let access = Arc::new(crate::AccessRequests::opening("AURJ-78DD", false, false));
+        access.ask_from(std::net::IpAddr::from([192, 168, 0, 20]), "Lampa");
+        let id = access.waiting()[0].id.clone();
+        assert!(access.waiting()[0].opens_network);
+        let auth: Arc<dyn Authenticator> = Arc::new(crate::TokenAuth::new("AURJ-78DD"));
+        let options = WebUiOptions {
+            token_required: true,
+            store: Some(store.clone()),
+            lan: true,
+            access: Some(access),
+            ..WebUiOptions::default()
+        };
+        let asked = with_web_ui(Router::new(), engine.clone(), auth, options)
+            .await
+            .unwrap_or_default()
+            .layer(Extension(LoopbackPeer(false)));
+        let cookie = signed_in(&store);
+        for (method, uri) in [
+            (Method::GET, "/ui".to_owned()),
+            (Method::POST, format!("/ui/access/{id}/allow")),
+            (Method::POST, "/ui/access/0000/deny".to_owned()),
+        ] {
+            let request = axum::http::Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header(header::HOST, "192.168.0.9:7373")
+                .header(header::ORIGIN, "http://192.168.0.9:7373")
+                .header(header::COOKIE, &cookie)
+                .header("datastar-request", "true")
+                .body(axum::body::Body::empty())
+                .unwrap_or_default();
+            let response = match asked.clone().oneshot(request).await {
+                Ok(response) => response,
+                Err(never) => match never {},
+            };
+            let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+                .await
+                .unwrap_or_default();
+            let mut html = String::from_utf8_lossy(&body).into_owned();
+            if html.contains("data: elements ") {
+                html = html
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("data: elements "))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+            }
+            let expected = match uri.as_str() {
+                "/ui" => "This also turns on Control from network",
+                "/ui/access/0000/deny" => "This request has expired or was already answered.",
+                _ => "Access allowed. Control from network is on now.",
+            };
+            assert!(html.contains(expected), "{uri}: {html}");
+            for text in crate::i18n::untranslated(&html, &KEPT_LATIN) {
+                missed.push(format!("{uri}: {text}"));
+            }
+        }
         assert!(
             missed.is_empty(),
             "English left on translated pages:\n{}",

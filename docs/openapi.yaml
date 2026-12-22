@@ -80,13 +80,15 @@ paths:
           description: >-
             Words to find in the display title, original title, torrent name or
             info hash. Case, accents and strokes of Latin letters (including
-            Vietnamese; `ß` is `ss`, `ł` is `l`) and separators are ignored
+            Vietnamese; `ß` is `ss`, `ł` is `l`), accents of Greek letters,
+            `ё` (as `е`), the final `ς` (as `σ`) and separators are ignored
             (dots, dashes, underscores and spaces all split words), and every
-            word must occur, so `test movie` finds `Test.Movie.2024`.
+            word must occur, so `test movie` finds `Test.Movie.2024`. Other
+            Cyrillic letters keep their marks (`й`, `ї`, `ў`).
         - name: sort
           in: query
           schema: {type: string, enum: [hash, name, added, size], default: hash}
-          description: 'Sort key, then info hash: name is the display title (title, else name) in natural order ignoring case; added is added_at; size is size_bytes.'
+          description: 'Sort key, then info hash: name is the display title (title, else name) in natural order, folded as for q; added is added_at; size is size_bytes.'
         - name: order
           in: query
           schema: {type: string, enum: [asc, desc], default: asc}
@@ -1180,7 +1182,8 @@ paths:
         Lampa, so that nobody types the token: show the user the returned code,
         and poll claim with the secret until somebody who manages the server
         allows the request. Asking again from the same address and origin
-        replaces the last request. Cache-Control is no-store.
+        replaces the last request; while a request from that address is
+        unanswered, the next waits 10 seconds. Cache-Control is no-store.
       security: []
       requestBody:
         required: true
@@ -1214,7 +1217,12 @@ paths:
               schema: {$ref: '#/components/schemas/Problem'}
         '429':
           $ref: '#/components/responses/Retry'
-          description: 'access-denied: this client was refused within the last 30 seconds; too-many-access-requests: too many wait already.'
+          description: 'access-denied: this client was refused within the last 30 seconds; access-request-waiting: its last request, under 10 seconds old, waits for an answer; too-many-access-requests: too many wait already.'
+        '503':
+          description: no-random-source.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /api/v1/access/claim:
     post:
@@ -2208,7 +2216,7 @@ components:
         cache_mib: {type: [integer, 'null'], minimum: 16, maximum: 4096, description: 'Payload memory cache in MiB. 32-bit builds (for example armeabi-v7a TV boxes) allow at most 512, and the TV app clamps the cache to a quarter of the device''s RAM at start.'}
         cache_burst_mib: {type: [integer, 'null'], minimum: 0, maximum: 4096, description: 'The most the cache may grow to, in MiB, while a stream reads as fast as the swarm delivers; it goes back to cache_mib about 10 s after. 0, or not above cache_mib, turns it off; else at least 16. Within half the memory free beyond 1 GiB on desktop, and the memory the TV app grants.'}
         peers: {type: [integer, 'null'], minimum: 1, maximum: 500, description: Connected peers to aim for per torrent.}
-        bt_port: {type: [integer, 'null'], minimum: 0, maximum: 65535, description: BitTorrent port; 0 picks a free port at every start.}
+        bt_port: {type: [integer, 'null'], minimum: 0, maximum: 65535, description: 'BitTorrent port; 0 picks a free port; with daemon state the next start reuses it while it stays free.'}
         dht: {type: [boolean, 'null'], description: DHT peer discovery.}
         public_trackers: {type: [boolean, 'null'], description: 'Also ask a built-in list of public trackers for peers of every torrent not known to be private (a magnet does not say until its metadata has arrived). Not while dht is off. On by default.'}
         upnp: {type: [boolean, 'null'], description: UPnP mapping of the BitTorrent port.}
@@ -2269,7 +2277,7 @@ components:
         update_check: {type: boolean}
     EngineSettingsView:
       type: object
-      required: [saved, defaults, running, locked, persisted, restart_supported, restart_required]
+      required: [saved, defaults, running, locked, limits, persisted, restart_supported, restart_required]
       properties:
         saved: {$ref: '#/components/schemas/EngineSettings'}
         defaults: {$ref: '#/components/schemas/EngineSettingsInUse', description: Profile defaults with launch options applied.}
@@ -2282,6 +2290,13 @@ components:
         restart_supported: {type: boolean, description: Whether POST /api/v1/restart works on this host.}
         restart_required: {type: boolean, description: Whether the next start would run with different settings. A bt_port this start failed to bind does not count; see bt_port_error.}
         bt_port_error: {type: [string, 'null'], description: 'Why the configured BitTorrent port could not be bound (in use, or privileged). The engine then listens on a free port (running.bt_port), or, with none, runs outbound-only (running.bt_port 0): no inbound peers or port mapping, trackers announced with port 0. Null when it bound the port.'}
+        limits:
+          type: object
+          required: [cache_mib, peers]
+          description: The most cache_mib and peers this host allows (its memory and file-descriptor limits); a start clamps saved values to them.
+          properties:
+            cache_mib: {type: integer, minimum: 0}
+            peers: {type: integer, minimum: 1}
         persistence_error: {type: [string, 'null'], description: 'Why persistence is off although a state directory was configured (the default one failed to open). Null otherwise.'}
     MediaTracks:
       type: object

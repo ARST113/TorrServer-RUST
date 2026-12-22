@@ -138,13 +138,14 @@
             zh: '请在 Seedpipe 中允许 Lampa 访问'
         },
         seedpipe_asking_where: {
-            en: 'Open the Seedpipe app on the TV, or its web console, and select Allow if it shows this number:',
-            ru: 'Откройте приложение Seedpipe на ТВ или его веб-консоль и выберите «Разрешить», если там показано это число:',
-            uk: 'Відкрийте застосунок Seedpipe на ТВ або його вебконсоль і виберіть «Дозволити», якщо там показано це число:',
-            be: 'Адкрыйце праграму Seedpipe на тэлевізары або яе вэб-кансоль і выберыце «Дазволіць», калі там паказаны гэты лік:',
-            fr: 'Ouvrez Seedpipe sur le téléviseur ou sa console web. Sélectionnez « Autoriser » si ce numéro s’affiche :',
-            zh: '打开电视上的 Seedpipe 应用或网页控制台。如果显示以下数字，请选择“允许”：'
+            en: 'Open Seedpipe (the TV app or the web console) or run seedpipe access NUMBER, and select Allow if it shows this number:',
+            ru: 'Откройте Seedpipe (приложение на ТВ или веб-консоль) или выполните seedpipe access ЧИСЛО и выберите «Разрешить», если там показано это число:',
+            uk: 'Відкрийте Seedpipe (застосунок на ТВ або вебконсоль) або виконайте seedpipe access ЧИСЛО і виберіть «Дозволити», якщо там показано це число:',
+            be: 'Адкрыйце Seedpipe (праграму на тэлевізары або вэб-кансоль) або выканайце seedpipe access ЛІК і выберыце «Дазволіць», калі там паказаны гэты лік:',
+            fr: 'Ouvrez Seedpipe (l’application du téléviseur ou la console web) ou lancez seedpipe access NUMÉRO. Sélectionnez « Autoriser » si ce numéro s’affiche :',
+            zh: '打开 Seedpipe（电视应用或网页控制台）或运行 seedpipe access 数字。如果显示以下数字，请选择“允许”：'
         },
+
         seedpipe_err_denied: {
             en: 'Access was not allowed in Seedpipe.',
             ru: 'В Seedpipe не разрешили доступ.',
@@ -208,7 +209,7 @@
         seedpipe_mark_unwatched: { en: 'Clear progress', ru: 'Сбросить прогресс', uk: 'Скинути прогрес', be: 'Скінуць прагрэс', fr: 'Effacer la progression', zh: '清除进度' },
         seedpipe_err_unreachable: {
             en: 'Seedpipe cannot be reached. Check the address, that Web apps is on in the TV app (or serve --cors-origin), and that Lampa is opened over http.',
-            ru: 'Seedpipe недоступен. Проверьте адрес, что в приложении на ТВ включены Web apps (или serve --cors-origin) и что Lampa открыта по http.',
+            ru: 'Seedpipe недоступен. Проверьте адрес, что в приложении на ТВ включены «Веб-приложения» (или serve --cors-origin) и что Lampa открыта по http.',
             uk: 'Seedpipe недоступний. Перевірте адресу. Переконайтеся, що в застосунку на ТВ увімкнено «Вебзастосунки» (або serve --cors-origin), а Lampa відкрито через HTTP.',
             be: 'Seedpipe недаступны. Праверце адрас. Пераканайцеся, што ў праграме на тэлевізары ўключаны «Вэб-праграмы» (або serve --cors-origin), а Lampa адкрыта праз HTTP.',
             fr: 'Seedpipe est inaccessible. Vérifiez l’adresse, activez « Applications web » sur le téléviseur (ou serve --cors-origin) et ouvrez Lampa en HTTP.',
@@ -224,7 +225,7 @@
         },
         seedpipe_err_blocked: {
             en: 'Seedpipe is running but does not let this page use it. Turn on Web apps in the TV app (or serve --cors-origin).',
-            ru: 'Seedpipe запущен, но не разрешает этой странице обращаться к нему. Включите Web apps в приложении на ТВ (или serve --cors-origin).',
+            ru: 'Seedpipe запущен, но не разрешает этой странице обращаться к нему. Включите «Веб-приложения» в приложении на ТВ (или serve --cors-origin).',
             uk: 'Seedpipe запущено, але він не дозволяє цій сторінці звертатися до нього. Увімкніть «Вебзастосунки» у застосунку на ТВ (або serve --cors-origin).',
             be: 'Seedpipe працуе, але не дазваляе доступ з гэтай старонкі. Уключыце «Вэб-праграмы» ў праграме на тэлевізары (або serve --cors-origin).',
             fr: 'Seedpipe fonctionne mais refuse l’accès à cette page. Activez « Applications web » sur le téléviseur (ou serve --cors-origin).',
@@ -248,7 +249,7 @@
         },
         seedpipe_err_local: {
             en: 'Seedpipe answers only this device. Turn on Control from network in the TV app (or serve --lan-control).',
-            ru: 'Seedpipe отвечает только своему устройству. Включите Control from network в приложении на ТВ (или serve --lan-control).',
+            ru: 'Seedpipe отвечает только своему устройству. Включите «Управление из сети» в приложении на ТВ (или serve --lan-control).',
             uk: 'Seedpipe відповідає лише своєму пристрою. Увімкніть «Керування з мережі» у застосунку на ТВ (або serve --lan-control).',
             be: 'Seedpipe адказвае толькі на запыты з гэтай прылады. Уключыце «Кіраванне з сеткі» ў праграме на тэлевізары (або serve --lan-control).',
             fr: 'Seedpipe répond uniquement sur cet appareil. Activez « Contrôle réseau » sur le téléviseur (ou serve --lan-control).',
@@ -537,6 +538,12 @@
         }, function (problem) {
             if (problem.status === 404) takesNoRequests = base;
             if (ctx.cancelled) return;
+            // This device's last question still waits, unanswered: ask afresh once it may.
+            if (problem.status === 429 && problem.code === 'access-request-waiting') {
+                return setTimeout(function () {
+                    if (!ctx.cancelled) connect(ctx, ready, refused);
+                }, Math.max(1, problem.retryAfter || 10) * 1000);
+            }
             if (problem.status !== 404) return refused(problem);
             ready();
         });
@@ -865,7 +872,8 @@
                     if (xhr.status || xhr.statusText === 'timeout') return ready();
                     if (!polls) {
                         try {
-                            // Not allowed in yet: Web apps may be off, which `start` needs.
+                            // With a token `start` just wakes the engine; without one `connect`
+                            // wakes it and shows the access question.
                             window.AndroidJS.openBrowser(token() ? 'seedpipe://start' : 'seedpipe://connect');
                         } catch (e) {
                             return fail(ctx, { reach: 'down' });

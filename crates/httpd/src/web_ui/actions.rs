@@ -538,9 +538,21 @@ pub(super) async fn keep(
     }
 }
 
-/// Give an app that asked for access the token.
+/// Give an app that asked for access the token, saying so when that also
+/// turned on control from the network, as the CLI and the TV app do.
 pub(super) async fn allow_access(State(ui): State<Ui>, Path(id): Path<String>) -> Response {
-    answered(&ui, |access| access.allow(&id), "Access allowed.")
+    let opens_network = ui.access.as_deref().is_some_and(|access| {
+        access
+            .waiting()
+            .iter()
+            .any(|request| request.id == id && request.opens_network)
+    });
+    let done = if opens_network {
+        "Access allowed. Control from network is on now."
+    } else {
+        "Access allowed."
+    };
+    answered(&ui, |access| access.allow(&id), done)
 }
 
 /// Refuse an app that asked for access.

@@ -16,6 +16,7 @@ Thanks for your interest. Bug reports, measurements from real devices and swarms
 - **The binary-size gate** fails a change that grows a release binary by more than 15% against `.github/size-baseline`. Shrink it, or raise the line in the same change and say why. See [docs/release.md](docs/release.md#binary-size-gate).
 - **Docs follow the code.** User-visible behaviour is documented in the [README](README.md) and [docs](docs/), and the HTTP surface in [docs/openapi.yaml](docs/openapi.yaml); the API docs page is built from that spec and fails the build when an operation lacks its Try-it form. A change to what seedpipe stores or sends over the network also updates [PRIVACY.md](PRIVACY.md).
 - **Russian guides.** A change to a guide that has a `.ru.md` version updates both, or the pull request says that the Russian one still needs it.
+- **Every locale.** A new or changed user-visible string updates every locale the client has (English, Russian, Ukrainian, Belarusian, French, Simplified Chinese): the TV app's `I18n*.java`, the browser extension's `_locales` and `locales/be.json`, the Lampa plugin's tables in `seedpipe.js`, and the console and API catalogs in `crates/httpd/src/i18n`; or the pull request lists the locales still missing.
 - **Note user-visible changes** under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), in the same pull request.
 
 ## Pull requests

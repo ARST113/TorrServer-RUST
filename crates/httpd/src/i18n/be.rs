@@ -171,12 +171,12 @@ pub(super) const API: &[(&str, &str)] = &[
         "дашліце аб’ект JSON толькі з палямі cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib і update_check",
     ),
     (
-        "persistence is off, so settings cannot be saved",
-        "захаванне выключана, таму захаваць налады немагчыма",
+        "Persistence is off, so engine settings cannot be saved.",
+        "Захаванне выключана, таму захаваць налады рухавіка немагчыма.",
     ),
     (
-        "the settings could not be saved",
-        "не ўдалося захаваць налады",
+        "Could not save the settings. Try again.",
+        "Не ўдалося захаваць налады. Паўтарыце спробу.",
     ),
     (
         "this host cannot restart the engine; restart seedpipe instead",
@@ -197,6 +197,10 @@ pub(super) const API: &[(&str, &str)] = &[
     (
         "access was denied; wait before asking again",
         "у доступе адмоўлена. Пачакайце, перш чым запытваць доступ зноў",
+    ),
+    (
+        "the last access request from this device still waits for an answer; wait a few seconds before asking again",
+        "апошні запыт доступу з гэтай прылады яшчэ чакае адказу. Пачакайце некалькі секунд, перш чым запытваць доступ зноў",
     ),
     (
         "too many apps are asking for access; answer them or wait a few minutes",
@@ -443,6 +447,10 @@ pub(super) const UI: &[(&str, &str)] = &[
     ("Don't allow", "Не дазваляць"),
     ("Allow", "Дазволіць"),
     ("Access allowed.", "Доступ дазволены."),
+    (
+        "Access allowed. Control from network is on now.",
+        "Доступ дазволены. Кіраванне з сеткі цяпер уключана.",
+    ),
     ("Access denied.", "У доступе адмоўлена."),
     (
         "This request has expired or was already answered.",
@@ -1125,10 +1133,6 @@ pub(super) const UI: &[(&str, &str)] = &[
     ),
     ("Playback settings saved.", "Налады прайгравання захаваны."),
     (
-        "Could not save the settings. Try again.",
-        "Не ўдалося захаваць налады. Паўтарыце спробу.",
-    ),
-    (
         "Could not read the settings form.",
         "Не ўдалося прачытаць форму налад.",
     ),
@@ -1338,10 +1342,6 @@ pub(super) const UI: &[(&str, &str)] = &[
     ),
     ("Save for next start", "Захаваць для наступнага запуску"),
     ("Save and restart", "Захаваць і перазапусціць"),
-    (
-        "Persistence is off, so engine settings cannot be saved.",
-        "Захаванне выключана, таму захаваць налады рухавіка немагчыма.",
-    ),
     (
         "Saved. Restarting the engine; this page reloads in a few seconds.",
         "Захавана. Рухавік перазапускаецца. Старонка абновіцца праз некалькі секунд.",

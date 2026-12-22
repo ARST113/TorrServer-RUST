@@ -349,6 +349,7 @@ final class I18nBe {
         "Allow", "Дазволіць",
         "Don't allow", "Не дазваляць",
         "Could not answer the request.", "Не ўдалося адказаць на запыт.",
+        "Access allowed. Control from network is on now.", "Доступ дазволены. Кіраванне з сеткі цяпер уключана.",
         "DLNA for smart TVs", "DLNA для Smart TV",
         "Smart TVs and players on this network can browse and play the library, without a sign-in.",
         "Smart TV і прайгравальнікі ў гэтай сетцы могуць праглядаць бібліятэку і прайграваць яе змесціва без уваходу.",
@@ -400,6 +401,8 @@ final class I18nBe {
         "Turn off", "Выключыць",
         "Restarting Seedpipe…", "Перазапускаем Seedpipe…",
         "Could not save the setting.", "Не ўдалося захаваць наладу.",
+        "Persistence is off, so engine settings cannot be saved.", "Захаванне выключана, таму захаваць налады рухавіка немагчыма.",
+        "Could not save the settings. Try again.", "Не ўдалося захаваць налады. Паўтарыце спробу.",
         "Seedpipe did not come back. Select Retry on Home.", "Seedpipe не запусціўся. Выберыце «Паўтарыць» на галоўнай.",
         "Make a new sign-in code?", "Стварыць новы код уваходу?",
         "Phones and browsers signed in now are signed out and must sign in again with a code from the Phone button."

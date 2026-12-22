@@ -431,7 +431,16 @@ pub(crate) fn given<'a>(serve: &'a serde_json::Map<String, Value>, key: &str) ->
         .flatten()
 }
 
-/// The numbers and sizes in `serve` ([`serve_map`]) with which serve would not
+/// The minimum stall timeout and hard limit, as `--stall-timeout` and
+/// `--stall-hard-limit` take: above the engine's 10 s watchdog warning.
+pub(crate) fn stall_secs(secs: u32) -> Result<(), String> {
+    match secs {
+        0..11 => Err("must be at least 11 seconds".to_owned()),
+        _ => Ok(()),
+    }
+}
+
+/// The values in `serve` ([`serve_map`]) with which serve would not
 /// start, and why. Only what is in effect counts: a value in the config file
 /// that the environment replaces is never used.
 pub(crate) fn invalid(serve: &serde_json::Map<String, Value>) -> Vec<String> {
@@ -439,10 +448,24 @@ pub(crate) fn invalid(serve: &serde_json::Map<String, Value>) -> Vec<String> {
         v.trim().parse().map_err(|e: T::Err| e.to_string())
     }
     fn stall(v: &str) -> Result<(), String> {
-        match number::<u32>(v)? {
-            0..11 => Err("must be at least 11 seconds".to_owned()),
-            _ => Ok(()),
-        }
+        stall_secs(number(v)?)
+    }
+    fn boolish(v: &str) -> Result<(), String> {
+        use clap::builder::TypedValueParser;
+        clap::builder::BoolishValueParser::new()
+            .parse_ref(&clap::Command::new("serve"), None, std::ffi::OsStr::new(v))
+            .map(drop)
+            .map_err(|_| "must be true or false".to_owned())
+    }
+    fn choice<T: clap::ValueEnum>(v: &str) -> Result<(), String> {
+        T::from_str(v, false).map(drop).map_err(|_| {
+            let names: Vec<String> = T::value_variants()
+                .iter()
+                .filter_map(T::to_possible_value)
+                .map(|value| value.get_name().to_owned())
+                .collect();
+            format!("must be one of {}", names.join(", "))
+        })
     }
     let limit = |v: &str, upload: bool| {
         let kib = Some(number(v)?);
@@ -453,9 +476,12 @@ pub(crate) fn invalid(serve: &serde_json::Map<String, Value>) -> Vec<String> {
         .check()
     };
     type Check<'a> = &'a dyn Fn(&str) -> Result<(), String>;
-    let checks: [(&str, Check<'_>); 9] = [
+    let checks: &[(&str, Check<'_>)] = &[
         ("listen", &|v| number::<SocketAddr>(v).map(drop)),
+        ("https_listen", &|v| number::<SocketAddr>(v).map(drop)),
         ("bt_port", &|v| number::<u16>(v).map(drop)),
+        ("profile", &choice::<Profile>),
+        ("lan_control", &boolish),
         ("cache", &|v| crate::parse_size(v).map(drop)),
         ("cache_burst", &|v| crate::parse_burst(v).map(drop)),
         ("peers", &|v| crate::parse_peers(v).map(drop)),
@@ -463,10 +489,14 @@ pub(crate) fn invalid(serve: &serde_json::Map<String, Value>) -> Vec<String> {
         ("stall_hard_limit", &stall),
         ("download_limit", &|v| limit(v, false)),
         ("upload_limit", &|v| limit(v, true)),
+        ("idle_unload", &|v| number::<u32>(v).map(drop)),
+        ("keep_warm", &|v| number::<u32>(v).map(drop)),
+        #[cfg(feature = "mse")]
+        ("encryption", &choice::<crate::EncryptionPolicy>),
     ];
     checks
-        .into_iter()
-        .filter_map(|(key, check)| {
+        .iter()
+        .filter_map(|&(key, check)| {
             let value = given(serve, key)?;
             let error = check(value).err()?;
             let source = serve[key]["source"].as_str().unwrap_or_default();

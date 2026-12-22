@@ -260,7 +260,7 @@ pub(crate) fn search_names(entry: &Entry, details: &TorrentDetails) -> String {
 
 /// Whether every word of a [`fold`]ed `query` occurs in [`fold`]ed `text`, so
 /// "test movie" finds `Test.Movie.2024.1080p` (WEB-8).
-pub(crate) fn search_matches(text: &str, query: &str) -> bool {
+pub fn search_matches(text: &str, query: &str) -> bool {
     query.split(' ').all(|word| text.contains(word))
 }
 
@@ -292,7 +292,7 @@ fn latin_base(c: char) -> Option<char> {
         b"________________________________",
         b"oo_____________uu_______________",
         b"_____________aaiioouuuuuuuuuu_aa",
-        b"aa____ggkkoooo__j___gg__nnaa____",
+        b"aa____ggkkoooo__j___gg__nnaa__oo",
         b"aaaaeeeeiiiioooorrrruuuusstt__hh",
         b"______aaeeooooooooyy____________",
         b"________________________________",
@@ -303,7 +303,7 @@ fn latin_base(c: char) -> Option<char> {
         b"gghhhhhhhhhhiiiikkkkkkllllllllmm",
         b"mmmmnnnnnnnnoooooooopppprrrrrrrr",
         b"ssssssssssttttttttuuuuuuuuuuvvvv",
-        b"wwwwwwwwwwxxxxyyzzzzzzhtwy______",
+        b"wwwwwwwwwwxxxxyyzzzzzzhtwy_s____",
         b"aaaaaaaaaaaaaaaaaaaaaaaaeeeeeeee",
         b"eeeeeeeeiiiioooooooooooooooooooo",
         b"oooouuuuuuuuuuuuuuyyyyyyyy______",
@@ -317,18 +317,31 @@ fn latin_base(c: char) -> Option<char> {
         .map(|&base| char::from(base))
 }
 
-/// Text for searching: lower case, accents of Latin letters (and of `ё`)
-/// dropped (`é` is `e`, `ł` is `l`, `ß` is `ss`), `ς` as `σ`, and every run of other
-/// characters (dots, dashes, underscores, brackets, spaces) one space. The
-/// console folds the same way in the browser (`console.js`, with Unicode
-/// NFD and the few letters NFD keeps, which a test checks against this), and
-/// so does the TV app (`Search.java`).
-pub(crate) fn fold(text: &str) -> String {
+/// Text for searching and sorting by name, the one rule of the API, the CLI,
+/// the web console (`fold` in console.js) and the TV app (`Search.java`);
+/// `testdata/search_fold.txt` holds the cases all three pass. Lower case;
+/// accents dropped from Latin letters (`é` is `e`, `ł` is `l`, `ß` is `ss`,
+/// `æ` is `ae`) and Greek ones (`ά` is `α`), `ς` as `σ`; in Cyrillic only `ё`
+/// becomes `е`, as `й`, `ї` and `ў` are letters of their own, also typed as a
+/// letter and a combining mark. Every run of other characters (dots, dashes,
+/// underscores, brackets, spaces) is one space.
+pub fn fold(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut gap = false;
     for c in text.chars() {
-        // Combining accents (of a decomposed `é`) belong to the letter before.
+        // A combining accent belongs to the letter before: dropped, except
+        // the marks that make `й`, `ў` and `ї`.
         if ('\u{300}'..='\u{36f}').contains(&c) {
+            let joined = match (out.chars().next_back(), c) {
+                (Some('и'), '\u{306}') => Some('й'),
+                (Some('у'), '\u{306}') => Some('ў'),
+                (Some('і'), '\u{308}') => Some('ї'),
+                _ => None,
+            };
+            if let Some(joined) = joined.filter(|_| !gap) {
+                out.pop();
+                out.push(joined);
+            }
             continue;
         }
         if !c.is_alphanumeric() {
@@ -340,13 +353,21 @@ pub(crate) fn fold(text: &str) -> String {
         }
         gap = false;
         match c {
-            'Æ' | 'æ' => out.push_str("ae"),
+            'Æ' | 'æ' | 'Ǣ' | 'ǣ' | 'Ǽ' | 'ǽ' => out.push_str("ae"),
             'Œ' | 'œ' => out.push_str("oe"),
             'ß' | 'ẞ' => out.push_str("ss"),
             'Þ' | 'þ' => out.push_str("th"),
             'Ĳ' | 'ĳ' => out.push_str("ij"),
+            'Ǯ' | 'ǯ' => out.push('ʒ'),
             'Ё' | 'ё' => out.push('е'),
             'ς' => out.push('σ'),
+            'Ά' | 'ά' => out.push('α'),
+            'Έ' | 'έ' => out.push('ε'),
+            'Ή' | 'ή' => out.push('η'),
+            'Ί' | 'ί' | 'Ϊ' | 'ϊ' | 'ΐ' => out.push('ι'),
+            'Ό' | 'ό' => out.push('ο'),
+            'Ύ' | 'ύ' | 'Ϋ' | 'ϋ' | 'ΰ' => out.push('υ'),
+            'Ώ' | 'ώ' => out.push('ω'),
             _ => match latin_base(c) {
                 Some(base) => out.push(base),
                 None => out.extend(c.to_lowercase()),
@@ -2054,31 +2075,35 @@ mod tests {
         assert!(CONSOLE.contains(".replace(KEPT, (letter) => LETTERS[letter])"));
     }
 
+    /// `\uXXXX` in a line of `testdata/search_fold.txt` as that character.
+    fn unescape(line: &str) -> String {
+        let mut parts = line.split("\\u");
+        let mut out = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let (code, rest) = part.split_at(4);
+            let code = u32::from_str_radix(code, 16).unwrap_or_else(|e| panic!("{line}: {e}"));
+            out.extend(char::from_u32(code));
+            out.push_str(rest);
+        }
+        out
+    }
+
+    /// The cases the console's and the TV app's fold pass too.
     #[test]
-    fn search_folds_case_accents_and_separators() {
-        assert_eq!(
-            fold("Test.Movie_2024-1080p [RUS]"),
-            "test movie 2024 1080p rus"
-        );
-        assert_eq!(
-            fold("  Amélie (Le Fabuleux Destin d'Amélie Poulain) "),
-            "amelie le fabuleux destin d amelie poulain"
-        );
-        assert_eq!(fold("Straße Œuvre ŽIŽEK Łódź"), "strasse oeuvre zizek lodz");
-        assert_eq!(fold("Ёлки ÉCOLE"), "елки ecole");
-        // Not an accent: `й` is a letter of its own.
-        assert_eq!(fold("Йога Їжак"), "йога їжак");
-        // The sigma that ends a word is the same letter.
-        assert_eq!(fold("ΟΔΥΣΣΕΑΣ"), fold("οδυσσεας"));
-        // A decomposed é (e and a combining accent) folds like the composed one.
-        assert_eq!(fold("Cafe\u{301}"), "cafe");
-        // Ligatures fold to both letters; Romanian and Vietnamese letters to
-        // their base (U+0218.., U+1Exx), as the browser's NFD does.
-        assert_eq!(fold("ĲSSEL ĳssel"), "ijssel ijssel");
-        assert_eq!(
-            fold("Bucureşti București Phở Tiếng Việt ẞ"),
-            "bucuresti bucuresti pho tieng viet ss"
-        );
+    fn search_fold_cases_shared_with_the_console_and_the_tv_app() {
+        let mut cases = 0;
+        for line in include_str!("../testdata/search_fold.txt").lines() {
+            let Some((text, folded)) = line.split_once('\t') else {
+                continue;
+            };
+            assert_eq!(fold(&unescape(text)), unescape(folded), "{line}");
+            cases += 1;
+        }
+        assert!(cases >= 20, "{cases}");
+    }
+
+    #[test]
+    fn search_matches_every_word() {
         let text = fold("Test.Movie.2024.1080p");
         assert!(search_matches(&text, &fold("test movie")));
         assert!(search_matches(&text, &fold("MOVIE test")));

@@ -26,7 +26,7 @@ For an update, upload a later stable release's ZIP.
 
 ## Store listing
 
-**Category:** Tools. **Language:** English, with Russian.
+**Category:** Tools. **Languages:** English, Russian, Ukrainian, Belarusian, French and Simplified Chinese.
 
 Show only freely licensed films (such as Blender's) in screenshots, never a
 torrent site or a commercial title: the store forbids promoting unauthorized
@@ -53,7 +53,7 @@ access to copyrighted media.
 | `contextMenus` | The commands on a link or selected text. |
 | `activeTab` | Reads the title, poster and torrent links of the page where the user runs a command or opens the popup. |
 | `scripting` | Runs that reading and shows the result on the page; registers the magnet click handler when the user turns it on. |
-| `storage` | Keeps the server profiles on this computer. |
+| `storage` | Keeps the server profiles and the chosen extension language on this computer. |
 | `downloads` (optional) | Saves the playlist that opens in the user's media player. Asked for only when the user chooses the system player. |
 | Host access (optional) | The address of the user's server, which can be any address; a site whose `.torrent` file needs the user's session; the pages checked for new releases. All sites only when the user turns on magnet clicks, as a magnet link can be on any page. |
 

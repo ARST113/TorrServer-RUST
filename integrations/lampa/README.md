@@ -9,7 +9,7 @@ seedpipe's own `/api/v1`. Setup and behaviour are in
 For Android playback on loopback, the plugin checks `HEAD /seedpipe.js`
 without a token. If the service is down, Lampa's `AndroidJS.openBrowser`
 sends `ACTION_VIEW` for `seedpipe://start`. The TV app's `WakeActivity`
-starts the service with **Web apps** enabled and returns to Lampa. The
+starts the service, as `seedpipe://connect` does, and returns to Lampa. The
 plugin waits for the server before sending the torrent over the usual API.
 
 Without a token (or when the server refuses it) the plugin sends

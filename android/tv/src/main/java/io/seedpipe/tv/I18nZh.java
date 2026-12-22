@@ -348,6 +348,7 @@ final class I18nZh {
         "Allow", "允许",
         "Don't allow", "不允许",
         "Could not answer the request.", "无法回应请求。",
+        "Access allowed. Control from network is on now.", "已允许访问。网络控制现已开启。",
         "DLNA for smart TVs", "智能电视 DLNA",
         "Smart TVs and players on this network can browse and play the library, without a sign-in.",
         "此网络中的智能电视和播放器无需登录即可浏览并播放媒体库内容。",
@@ -393,6 +394,8 @@ final class I18nZh {
         "Turn off", "关闭",
         "Restarting Seedpipe…", "正在重启 Seedpipe…",
         "Could not save the setting.", "无法保存设置。",
+        "Persistence is off, so engine settings cannot be saved.", "未启用持久化，无法保存引擎设置。",
+        "Could not save the settings. Try again.", "无法保存设置。请重试。",
         "Seedpipe did not come back. Select Retry on Home.", "Seedpipe 未能重启。请在首页选择“重试”。",
         "Make a new sign-in code?", "生成新的登录码？",
         "Phones and browsers signed in now are signed out and must sign in again with a code from the Phone button."

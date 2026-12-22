@@ -3,7 +3,11 @@ package io.seedpipe.tv;
 import static io.seedpipe.tv.Tests.check;
 import static io.seedpipe.tv.Tests.eq;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.regex.Pattern;
 
 final class SearchTest {
     private SearchTest() {}
@@ -25,22 +29,22 @@ final class SearchTest {
         check(finds("AB12CD", "Film ab12cd34"), "an info hash");
     }
 
-    /** The examples of the server's own test (search_folds_case_accents_and_separators, api.rs). */
-    static void testFoldsAsTheServerDoes() {
-        eq("test movie 2024 1080p rus", Search.fold("Test.Movie_2024-1080p [RUS]"));
-        eq("amelie le fabuleux destin d amelie poulain", Search.fold("  Amélie (Le Fabuleux Destin d'Amélie Poulain) "));
-        eq("strasse oeuvre zizek lodz", Search.fold("Straße Œuvre ŽIŽEK Łódź"));
-        eq("елки ecole", Search.fold("Ёлки ÉCOLE"));
-        eq("cafe", Search.fold("Cafe\u0301"));
-        eq("ijssel ijssel", Search.fold("ĲSSEL ĳssel"));
-        eq("bucuresti bucuresti pho tieng viet ss", Search.fold("Bucureşti București Phở Tiếng Việt ẞ"));
-        eq("ss ae oe th d o d h i ij k l l n n t s", Search.fold("ß æ œ þ ð ø đ ħ ı ĳ ĸ ŀ ł ŉ ŋ ŧ ſ"));
-        eq("οδυσσεασ", Search.fold("ΟΔΥΣΣΕΑΣ"));
-        eq("οδυσσεασ", Search.fold("οδυσσεας"));
-        // Letters of their own in Cyrillic, not accents, also when written as two characters.
-        eq("йога їжак", Search.fold("Йога Їжак"));
-        eq("йога", Search.fold("И\u0306ога"));
-        eq("東京 2020", Search.fold("【東京】 2020"));
+    /** The cases the server's fold and the web console's pass too (crates/httpd/testdata/search_fold.txt). */
+    static void testFoldCasesSharedWithTheServer() throws IOException {
+        int cases = 0;
+        for (String line : Files.readAllLines(Path.of(System.getProperty("search_fold_cases")))) {
+            int tab = line.indexOf('\t');
+            if (tab < 0) continue;
+            eq(line + " -> " + unescape(line.substring(tab + 1)), line + " -> " + Search.fold(unescape(line.substring(0, tab))));
+            cases++;
+        }
+        check(cases >= 20, cases + " cases");
+    }
+
+    /** Each backslash, "u" and four hex digits as that character. */
+    private static String unescape(String text) {
+        return Pattern.compile("\\\\u([0-9a-fA-F]{4})").matcher(text)
+                .replaceAll(m -> Character.toString(Integer.parseInt(m.group(1), 16)));
     }
 
     /** The library's order: natural, by the folded title, as the console's "Name". */

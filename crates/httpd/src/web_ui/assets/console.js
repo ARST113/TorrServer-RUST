@@ -7,22 +7,43 @@
   const HASH = /^[0-9a-f]{40}$/;
   const NUMBER = /^\d+$/;
 
-  // Search text and queries alike: no case, no accents, any run of separators
-  // (dots, dashes, underscores, brackets...) one space. A query matches when
-  // every word in it does (WEB-8).
-  // The letters NFD does not decompose fold as the server's api::fold maps
-  // them, so a query matches the cards the API would find (a Rust test in
-  // api.rs reads this table).
+  // Search text and queries alike, by the rule of the server's api::fold (the
+  // cases in testdata/search_fold.txt): no case, no accents on Latin and Greek
+  // letters, ё as е (й, ї and ў stay), any run of separators (dots, dashes,
+  // underscores, brackets...) one space. A query matches when every word in it
+  // does (WEB-8).
+  // The letters NFD does not decompose fold as api::fold maps them (a Rust
+  // test in api.rs reads this table).
   const LETTERS = {ß: "ss", æ: "ae", œ: "oe", þ: "th", ð: "d", ø: "o", đ: "d", ħ: "h", ı: "i", ĳ: "ij", ĸ: "k", ŀ: "l", ł: "l", ŉ: "n", ŋ: "n", ŧ: "t", ſ: "s", ς: "σ"};
   const KEPT = new RegExp(`[${Object.keys(LETTERS).join("")}]`, "gu");
-  const fold = (text) =>
-    (text || "")
-      .normalize("NFD")
-      .replace(/\p{M}+/gu, "")
-      .toLowerCase()
-      .replace(KEPT, (letter) => LETTERS[letter])
-      .replace(/[^\p{L}\p{N}]+/gu, " ")
-      .trim();
+  // The Latin and Greek letters whose accents NFD splits off.
+  const ACCENTED = /[\u00c0-\u024f\u0386-\u03ce\u1e00-\u1eff]/;
+  const MARKS = /[\u0300-\u036f]/g;
+  const WORD = /[\p{Alphabetic}\p{N}]/u;
+  // A Cyrillic letter and the combining mark that make a letter of their own.
+  const JOINED = {"и\u0306": "й", "у\u0306": "ў", "і\u0308": "ї"};
+  const fold = (text) => {
+    let out = "";
+    let gap = false;
+    for (const c of text || "") {
+      if (c >= "\u0300" && c <= "\u036f") {
+        const joined = !gap && JOINED[out.slice(-1) + c];
+        if (joined) out = out.slice(0, -1) + joined;
+        continue;
+      }
+      if (!WORD.test(c)) {
+        gap = true;
+        continue;
+      }
+      if (gap && out) out += " ";
+      gap = false;
+      out += (ACCENTED.test(c) ? c.normalize("NFD").replace(MARKS, "") : c)
+        .toLowerCase()
+        .replace(KEPT, (letter) => LETTERS[letter])
+        .replace("ё", "е");
+    }
+    return out;
+  };
 
   // Keep the catalogs as JSON for the locale coverage test.
   const catalogs = {

@@ -171,12 +171,12 @@ pub(super) const API: &[(&str, &str)] = &[
         "отправьте JSON-объект только с cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib и update_check",
     ),
     (
-        "persistence is off, so settings cannot be saved",
-        "сохранение выключено, поэтому настройки нельзя сохранить",
+        "Persistence is off, so engine settings cannot be saved.",
+        "Сохранение выключено, поэтому настройки движка нельзя сохранить.",
     ),
     (
-        "the settings could not be saved",
-        "не удалось сохранить настройки",
+        "Could not save the settings. Try again.",
+        "Не удалось сохранить настройки. Повторите.",
     ),
     (
         "this host cannot restart the engine; restart seedpipe instead",
@@ -197,6 +197,10 @@ pub(super) const API: &[(&str, &str)] = &[
     (
         "access was denied; wait before asking again",
         "в доступе отказано; подождите, прежде чем просить снова",
+    ),
+    (
+        "the last access request from this device still waits for an answer; wait a few seconds before asking again",
+        "последний запрос доступа с этого устройства ещё ждёт ответа; подождите несколько секунд, прежде чем просить снова",
     ),
     (
         "too many apps are asking for access; answer them or wait a few minutes",
@@ -443,6 +447,10 @@ pub(super) const UI: &[(&str, &str)] = &[
     ("Don't allow", "Не разрешать"),
     ("Allow", "Разрешить"),
     ("Access allowed.", "Доступ разрешён."),
+    (
+        "Access allowed. Control from network is on now.",
+        "Доступ разрешён. Управление из сети теперь включено.",
+    ),
     ("Access denied.", "В доступе отказано."),
     (
         "This request has expired or was already answered.",
@@ -1119,10 +1127,6 @@ pub(super) const UI: &[(&str, &str)] = &[
         "Настройки воспроизведения сохранены.",
     ),
     (
-        "Could not save the settings. Try again.",
-        "Не удалось сохранить настройки. Повторите.",
-    ),
-    (
         "Could not read the settings form.",
         "Не удалось прочитать форму настроек.",
     ),
@@ -1338,10 +1342,6 @@ pub(super) const UI: &[(&str, &str)] = &[
     ),
     ("Save for next start", "Сохранить до следующего запуска"),
     ("Save and restart", "Сохранить и перезапустить"),
-    (
-        "Persistence is off, so engine settings cannot be saved.",
-        "Сохранение выключено, поэтому настройки движка нельзя сохранить.",
-    ),
     (
         "Saved. Restarting the engine; this page reloads in a few seconds.",
         "Сохранено. Движок перезапускается; страница обновится через несколько секунд.",

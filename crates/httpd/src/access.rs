@@ -44,6 +44,9 @@ use crate::{
 pub const ACCESS_REQUEST_TTL: Duration = Duration::from_secs(300);
 /// How long a denied app must wait before it may ask again.
 const DENIED_WAIT: Duration = Duration::from_secs(30);
+/// How long a device waits to ask again while its last request is unanswered,
+/// so that asking over and over does not bring up question after question.
+const ASK_AGAIN_WAIT: Duration = Duration::from_secs(10);
 /// Requests kept at once from other devices, and as many from this one, so
 /// that the network cannot keep an app here from asking; and those of one device.
 const MAX_REQUESTS: usize = 8;
@@ -78,6 +81,7 @@ struct Entry {
     client: IpAddr,
     local: bool,
     answer: Answer,
+    asked: Instant,
     expires: Instant,
 }
 
@@ -179,6 +183,15 @@ impl AccessRequests {
         }) {
             return Err(DENIED);
         }
+        if entries.iter().any(|entry| {
+            // Scoped as a refusal is: an app on this machine never waits for another one.
+            entry.answer == Answer::Pending
+                && entry.client == asker.client
+                && (!asker.local || entry.origin == asker.origin)
+                && now < entry.asked + ASK_AGAIN_WAIT
+        }) {
+            return Err(ASKED);
+        }
         // Asking again replaces the app's last request, whatever became of it.
         entries.retain(|entry| !same(entry));
         while entries.iter().filter(|e| e.client == asker.client).count() >= MAX_PER_CLIENT {
@@ -207,6 +220,7 @@ impl AccessRequests {
             client: asker.client,
             local: asker.local,
             answer: Answer::Pending,
+            asked: now,
             expires: now + ACCESS_REQUEST_TTL,
         };
         let asked = Asked {
@@ -216,6 +230,18 @@ impl AccessRequests {
         };
         entries.push(entry);
         Ok(asked)
+    }
+
+    /// A request from an app on another device at `address`, for tests elsewhere.
+    #[cfg(all(test, feature = "web-ui"))]
+    pub(crate) fn ask_from(&self, address: IpAddr, name: &str) {
+        let asker = Asker {
+            address: Some(address),
+            client: address,
+            local: false,
+            origin: None,
+        };
+        assert!(self.ask(asker, name, Instant::now()).is_ok());
     }
 
     /// The answer to the request `secret` belongs to, or `None` when there is
@@ -316,6 +342,12 @@ const DENIED: Problem = Problem::new(
     "access was denied; wait before asking again",
 )
 .with_retry_after("30");
+const ASKED: Problem = Problem::new(
+    StatusCode::TOO_MANY_REQUESTS,
+    "access-request-waiting",
+    "the last access request from this device still waits for an answer; wait a few seconds before asking again",
+)
+.with_retry_after("10");
 const TOO_MANY: Problem = Problem::new(
     StatusCode::TOO_MANY_REQUESTS,
     "too-many-access-requests",
@@ -566,20 +598,58 @@ mod tests {
         let access = AccessRequests::new("t");
         let now = Instant::now();
         let first = asked(&access, asker(20, None), now);
-        let replaced = asked(&access, asker(20, None), now);
-        assert_eq!(access.answer(&first.secret, now), None, "replaced");
-        assert_eq!(access.waiting_at(now).len(), 1);
+        let mut at = now + ASK_AGAIN_WAIT;
+        let replaced = asked(&access, asker(20, None), at);
+        assert_eq!(access.answer(&first.secret, at), None, "replaced");
+        assert_eq!(access.waiting_at(at).len(), 1);
         for page in 0..20 {
-            asked(&access, asker(20, Some(&format!("http://{page}"))), now);
+            at += ASK_AGAIN_WAIT;
+            asked(&access, asker(20, Some(&format!("http://{page}"))), at);
         }
-        assert_eq!(access.waiting_at(now).len(), MAX_PER_CLIENT);
-        assert_eq!(access.answer(&replaced.secret, now), None);
+        assert_eq!(access.waiting_at(at).len(), MAX_PER_CLIENT);
+        assert_eq!(access.answer(&replaced.secret, at), None);
         for last in 30..36 {
-            asked(&access, asker(last, None), now);
+            asked(&access, asker(last, None), at);
         }
-        assert_eq!(access.ask(asker(40, None), "x", now).unwrap_err(), TOO_MANY);
+        assert_eq!(access.ask(asker(40, None), "x", at).unwrap_err(), TOO_MANY);
         // The network cannot shut out an app on this machine.
-        asked(&access, asker(1, None), now);
+        asked(&access, asker(1, None), at);
+    }
+
+    /// Asking again and again brings up one question every few seconds at
+    /// most, whatever origin the device names; the request it has stays.
+    #[test]
+    fn asking_again_waits_while_the_last_request_is_unanswered() {
+        let access = AccessRequests::new("t");
+        let now = Instant::now();
+        let first = asked(&access, asker(20, None), now);
+        let soon = now + ASK_AGAIN_WAIT / 2;
+        for origin in [None, Some("http://b")] {
+            assert_eq!(access.ask(asker(20, origin), "x", soon).unwrap_err(), ASKED);
+        }
+        assert_eq!(access.answer(&first.secret, soon), Some(Answer::Pending));
+        assert_eq!(access.waiting_at(soon).len(), 1);
+        // Other devices ask as before.
+        asked(&access, asker(21, None), soon);
+        // An answered request holds no one back.
+        let id = access.waiting_at(soon)[0].id.clone();
+        assert!(access.settle(&id, Answer::Allowed, soon));
+        let again = asked(&access, asker(20, None), soon);
+        assert_eq!(access.answer(&first.secret, soon), None, "replaced");
+        let later = soon + ASK_AGAIN_WAIT;
+        let last = asked(&access, asker(20, None), later);
+        assert_eq!(access.answer(&again.secret, later), None, "replaced");
+        assert_eq!(access.answer(&last.secret, later), Some(Answer::Pending));
+        // On this machine every app shares the address: only the same one waits.
+        asked(&access, asker(1, Some("http://a")), later);
+        let other = asked(&access, asker(1, Some("http://b")), later);
+        assert_eq!(
+            access
+                .ask(asker(1, Some("http://b")), "x", later)
+                .unwrap_err(),
+            ASKED
+        );
+        assert_eq!(access.answer(&other.secret, later), Some(Answer::Pending));
     }
 
     #[test]

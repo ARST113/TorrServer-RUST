@@ -250,6 +250,20 @@ pub struct Services {
     pub natpmp: bool,
 }
 
+impl Services {
+    /// What is left of these when peer traffic leaves only through an egress
+    /// (`egress`), a SOCKS5 proxy when `proxy`: a proxy carries no DHT, and
+    /// with any egress nothing talks to the LAN.
+    pub fn through(self, egress: bool, proxy: bool) -> Self {
+        Self {
+            dht: self.dht && !proxy,
+            lsd: self.lsd && !egress,
+            upnp: self.upnp && !egress,
+            natpmp: self.natpmp && !egress,
+        }
+    }
+}
+
 impl EngineConfig {
     /// Fit the listen address to where peer traffic may leave
     /// ([`EngineConfig::egress`]), as every start does: none behind a proxy.
@@ -262,19 +276,18 @@ impl EngineConfig {
     /// where its traffic may leave: a proxy carries no DHT, and with any
     /// egress set nothing talks to the LAN.
     pub fn services(&self) -> Services {
+        let wanted = Services {
+            dht: self.dht,
+            lsd: self.lsd,
+            upnp: self.upnp,
+            natpmp: self.natpmp,
+        };
         #[cfg(feature = "proxy")]
-        let (lan, dht) = (
-            self.egress.is_none(),
-            !matches!(self.egress, Some(seedpipe_wire::Egress::Socks5(_))),
+        let wanted = wanted.through(
+            self.egress.is_some(),
+            matches!(self.egress, Some(seedpipe_wire::Egress::Socks5(_))),
         );
-        #[cfg(not(feature = "proxy"))]
-        let (lan, dht) = (true, true);
-        Services {
-            dht: self.dht && dht,
-            lsd: self.lsd && lan,
-            upnp: self.upnp && lan,
-            natpmp: self.natpmp && lan,
-        }
+        wanted
     }
 
     /// The largest payload cap a torrent may require (4 pieces).

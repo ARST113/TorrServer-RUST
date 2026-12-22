@@ -355,6 +355,7 @@ final class I18nFr {
         "Allow", "Autoriser",
         "Don't allow", "Refuser",
         "Could not answer the request.", "Impossible de répondre à la demande.",
+        "Access allowed. Control from network is on now.", "Accès autorisé. Le contrôle réseau est maintenant activé.",
         "DLNA for smart TVs", "DLNA pour téléviseurs connectés",
         "Smart TVs and players on this network can browse and play the library, without a sign-in.",
         "Les téléviseurs connectés et les lecteurs de ce réseau peuvent parcourir la bibliothèque et lire son contenu sans s’identifier.",
@@ -407,6 +408,8 @@ final class I18nFr {
         "Turn off", "Désactiver",
         "Restarting Seedpipe…", "Redémarrage de Seedpipe…",
         "Could not save the setting.", "Impossible d’enregistrer le paramètre.",
+        "Persistence is off, so engine settings cannot be saved.", "La persistance est désactivée. Impossible d’enregistrer les paramètres du moteur.",
+        "Could not save the settings. Try again.", "Impossible d’enregistrer les paramètres. Réessayez.",
         "Seedpipe did not come back. Select Retry on Home.", "Seedpipe n’a pas redémarré. Sélectionnez Réessayer sur l’écran d’accueil.",
         "Make a new sign-in code?", "Créer un nouveau code de connexion ?",
         "Phones and browsers signed in now are signed out and must sign in again with a code from the Phone button."

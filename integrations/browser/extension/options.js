@@ -46,6 +46,8 @@ async function leaveSites() {
 
 /** The access/claim answers are polled this often, as the API asks. */
 const CLAIM_EVERY_MS = 2000;
+// How long the server holds back a second question from this device (Retry-After of access-request-waiting).
+const ASK_AGAIN_MS = 10_000;
 /** Bumped to drop an access request in flight: another profile shown, or Connect pressed again. */
 let asking = 0;
 
@@ -76,7 +78,18 @@ async function connect() {
   say(t('connecting'));
   const anonymous = { server, token: '' };
   try {
-    const asked = (await call(anonymous, '/api/v1/access/ask', { method: 'POST', json: { name: 'Browser extension' } })).data;
+    let asked;
+    for (;;) {
+      try {
+        asked = (await call(anonymous, '/api/v1/access/ask', { method: 'POST', json: { name: 'Browser extension' } })).data;
+        break;
+      } catch (error) {
+        // This device's last question still waits, unanswered: ask afresh once it may, as Lampa does.
+        if (error.code !== 'access-request-waiting') throw error;
+        await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
+        if (mine !== asking) return;
+      }
+    }
     if (mine !== asking) return;
     if (!asked?.secret) throw new Failure(t('errorStatus', 201));
     $('code').textContent = asked.code;

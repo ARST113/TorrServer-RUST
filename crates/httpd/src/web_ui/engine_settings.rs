@@ -3,6 +3,10 @@
 //! effect when the engine next starts; the rate limits apply at once. A host
 //! that can restart its engine in place (`seedpipe serve`, the Android TV app)
 //! passes a [`Restart`] hook, and the form offers "Save and restart".
+//!
+//! The form carries the values it showed as hidden `orig_*` inputs, and a save
+//! changes only the fields edited since: one the TV app or the API changed
+//! meanwhile keeps its new value.
 
 use std::fmt::Write;
 
@@ -17,35 +21,25 @@ use seedpipe_engine::{
 };
 use serde::Deserialize;
 
+use crate::settings_api::SettingsPatch;
+
 use super::{Ui, actions, views};
 use crate::settings_api::SaveError;
 
 /// Raw form fields: blank numbers mean "default"; an unchecked box is absent.
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default)]
 pub(super) struct EngineInput {
-    #[serde(default)]
     cache_mib: String,
-    #[serde(default)]
     cache_burst_mib: String,
-    #[serde(default)]
     peers: String,
-    #[serde(default)]
     bt_port: String,
-    #[serde(default)]
     stall_timeout_secs: String,
-    #[serde(default)]
     download_limit_kib: String,
-    #[serde(default)]
     upload_limit_kib: String,
-    #[serde(default)]
     dht: Option<String>,
-    #[serde(default)]
     public_trackers: Option<String>,
-    #[serde(default)]
     upnp: Option<String>,
-    #[serde(default)]
     natpmp: Option<String>,
-    #[serde(default)]
     update_check: Option<String>,
 }
 
@@ -56,6 +50,68 @@ pub(super) struct SaveQuery {
 }
 
 impl EngineInput {
+    /// The fields of a submitted form whose names start with `prefix`, and
+    /// whether there was any. A box is on when sent with a value: a checked
+    /// one sends "on", its hidden `orig_*` twin "on" or "".
+    fn from_pairs(pairs: &[(String, String)], prefix: &str) -> (Self, bool) {
+        let mut input = Self::default();
+        let mut any = false;
+        for (name, value) in pairs {
+            let Some(name) = name.strip_prefix(prefix) else {
+                continue;
+            };
+            let text = value.clone();
+            let on = (!value.is_empty()).then(|| value.clone());
+            match name {
+                "cache_mib" => input.cache_mib = text,
+                "cache_burst_mib" => input.cache_burst_mib = text,
+                "peers" => input.peers = text,
+                "bt_port" => input.bt_port = text,
+                "stall_timeout_secs" => input.stall_timeout_secs = text,
+                "download_limit_kib" => input.download_limit_kib = text,
+                "upload_limit_kib" => input.upload_limit_kib = text,
+                "dht" => input.dht = on,
+                "public_trackers" => input.public_trackers = on,
+                "upnp" => input.upnp = on,
+                "natpmp" => input.natpmp = on,
+                "update_check" => input.update_check = on,
+                _ => continue,
+            }
+            any = true;
+        }
+        (input, any)
+    }
+
+    /// Every field by its API name, as the form sends it: a number's text
+    /// (trimmed), a box's "on" or "".
+    fn fields(&self) -> [(&'static str, &str); 12] {
+        let on = |value: &Option<String>| if value.is_some() { "on" } else { "" };
+        [
+            ("cache_mib", self.cache_mib.trim()),
+            ("cache_burst_mib", self.cache_burst_mib.trim()),
+            ("peers", self.peers.trim()),
+            ("bt_port", self.bt_port.trim()),
+            ("dht", on(&self.dht)),
+            ("public_trackers", on(&self.public_trackers)),
+            ("upnp", on(&self.upnp)),
+            ("natpmp", on(&self.natpmp)),
+            ("stall_timeout_secs", self.stall_timeout_secs.trim()),
+            ("download_limit_kib", self.download_limit_kib.trim()),
+            ("upload_limit_kib", self.upload_limit_kib.trim()),
+            ("update_check", on(&self.update_check)),
+        ]
+    }
+
+    /// The fields that differ from `shown`, by API name.
+    fn changed_from(&self, shown: &Self) -> Vec<&'static str> {
+        self.fields()
+            .into_iter()
+            .zip(shown.fields())
+            .filter(|(new, old)| new.1 != old.1)
+            .map(|((name, _), _)| name)
+            .collect()
+    }
+
     /// What the form shows for `saved`. A field a launch option fixes shows
     /// that value (`defaults` has it), not one saved before it was fixed.
     fn from_saved(saved: &EngineSettings, defaults: &EngineConfig, locked: Locked) -> Self {
@@ -132,34 +188,45 @@ pub(super) async fn section(ui: &Ui, profile: Option<&str>) -> String {
     let saved = ui.engine_settings.saved().await;
     let settings = &ui.engine_settings;
     let input = EngineInput::from_saved(&saved, settings.defaults(), settings.locked());
-    form(ui, profile, &input, &saved, "", false)
+    form(ui, profile, &input, &input, &saved, "", false)
 }
 
 pub(super) async fn save(
     State(ui): State<Ui>,
     Query(query): Query<SaveQuery>,
     profile: Option<axum::Extension<crate::telemetry::ProfileName>>,
-    input: Result<Form<EngineInput>, FormRejection>,
+    pairs: Result<Form<Vec<(String, String)>>, FormRejection>,
 ) -> Response {
     let profile = profile.map(|axum::Extension(name)| name.0);
     let settings = &ui.engine_settings;
     let saved = settings.saved().await;
-    let Ok(Form(input)) = input else {
+    let Ok(Form(pairs)) = pairs else {
         let input = EngineInput::from_saved(&saved, settings.defaults(), settings.locked());
         return patch(form(
             &ui,
             profile,
+            &input,
             &input,
             &saved,
             "Could not read the settings form.",
             true,
         ));
     };
+    let (input, _) = EngineInput::from_pairs(&pairs, "");
+    // A form without the values it showed (one posted by a script) replaces
+    // every field, as it always did.
+    let (shown, has_shown) = EngineInput::from_pairs(&pairs, "orig_");
     let new = match input.parse(settings.locked()) {
         Ok(new) => new,
-        Err(error) => return patch(form(&ui, profile, &input, &saved, &error, true)),
+        Err(error) => return patch(form(&ui, profile, &input, &shown, &saved, &error, true)),
     };
-    let new = match settings.save(&ui.engine, new).await {
+    let changed = if has_shown {
+        input.changed_from(&shown)
+    } else {
+        EngineSettings::names().to_vec()
+    };
+    let new = SettingsPatch::of(new, |field| changed.contains(&field));
+    let new = match settings.merge(&ui.engine, new).await {
         Ok(new) => new,
         Err(error) => {
             let message = match error {
@@ -172,7 +239,7 @@ pub(super) async fn save(
                     "Could not save the settings. Try again.".to_owned()
                 }
             };
-            return patch(form(&ui, profile, &input, &saved, &message, true));
+            return patch(form(&ui, profile, &input, &shown, &saved, &message, true));
         }
     };
     let input = EngineInput::from_saved(&new, settings.defaults(), settings.locked());
@@ -189,7 +256,7 @@ pub(super) async fn save(
         (true, false) => "Saved. Restart the engine to apply.",
         (false, _) => "Saved. Restart seedpipe to apply.",
     };
-    patch(form(&ui, profile, &input, &new, message, false))
+    patch(form(&ui, profile, &input, &input, &new, message, false))
 }
 
 fn patch(html: String) -> Response {
@@ -233,10 +300,13 @@ impl Running {
     }
 }
 
+/// The form with `input` in its fields and `shown` as the values they started
+/// from: after an error, the user's edits stay edits.
 fn form(
     ui: &Ui,
     profile: Option<&str>,
     input: &EngineInput,
+    shown: &EngineInput,
     saved: &EngineSettings,
     message: &str,
     failed: bool,
@@ -635,6 +705,14 @@ fn form(
             );
         }
     }
+    let mut shown_fields = String::new();
+    for (id, value) in shown.fields() {
+        let _ = write!(
+            shown_fields,
+            r#"<input type="hidden" name="orig_{id}" value="{}">"#,
+            views::escape(value)
+        );
+    }
     let message = if message.is_empty() {
         String::new()
     } else {
@@ -655,7 +733,7 @@ fn form(
         r#"<form id="engine-settings" class="flex flex-col gap-4" method="post" action="/ui/settings/engine"
       data-indicator:_engine-saving data-on:submit__prevent="@post('/ui/settings/engine', {{contentType: 'form', retryMaxCount: 0}})">
   <p class="text-sm text-base-content/75">Profile: <strong>{profile}</strong>. Leave a number blank to use the default.</p>
-  {not_listening}<div class="grid gap-x-6 gap-y-2 sm:grid-cols-2">{fields}</div>
+  {shown_fields}{not_listening}<div class="grid gap-x-6 gap-y-2 sm:grid-cols-2">{fields}</div>
   <p class="text-sm text-base-content/75">{hint}</p>
   <div class="flex flex-wrap items-center gap-3">{buttons}{message}</div>
 </form>"#,
@@ -726,6 +804,69 @@ mod tests {
         assert_eq!(input.upload_limit_kib, "", "its placeholder is what runs");
         assert!(input.dht.is_none(), "off at launch");
         assert_eq!(input.download_limit_kib, "128", "not locked");
+    }
+
+    fn pairs(form: &str) -> Vec<(String, String)> {
+        form.split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect()
+    }
+
+    /// A save changes only what was edited since the form was rendered, so a
+    /// field another client saved meanwhile keeps its value.
+    #[test]
+    fn only_fields_edited_since_render_change() {
+        let shown = EngineInput::from_saved(
+            &EngineSettings {
+                cache_mib: Some(96),
+                upload_limit_kib: Some(64),
+                ..EngineSettings::default()
+            },
+            &EngineConfig {
+                dht: true,
+                upnp: false,
+                ..EngineConfig::default()
+            },
+            Locked::default(),
+        );
+        let mut form = String::new();
+        for (id, value) in shown.fields() {
+            let _ = write!(form, "orig_{id}={value}&");
+        }
+        // Peers typed, the cache's text padded, DHT switched off, UPnP on.
+        form.push_str("cache_mib= 96 &peers=40&upload_limit_kib=64&upnp=on&public_trackers=on&natpmp=on&update_check=on");
+        let pairs = pairs(&form);
+        let (input, _) = EngineInput::from_pairs(&pairs, "");
+        let (orig, has_orig) = EngineInput::from_pairs(&pairs, "orig_");
+        assert!(has_orig);
+        assert_eq!(input.changed_from(&orig), ["peers", "dht", "upnp"]);
+        let new = SettingsPatch::of(input.parse(Locked::default()).unwrap(), |field| {
+            input.changed_from(&orig).contains(&field)
+        });
+        // Since the form was rendered, another client set the upload limit and the cache.
+        let saved = EngineSettings {
+            cache_mib: Some(128),
+            upload_limit_kib: Some(256),
+            ..EngineSettings::default()
+        };
+        let merged = new.onto(saved);
+        assert_eq!(merged.cache_mib, Some(128), "not edited here");
+        assert_eq!(merged.upload_limit_kib, Some(256), "not edited here");
+        assert_eq!(merged.peers, Some(40));
+        assert_eq!(merged.dht, Some(false));
+        assert_eq!(merged.upnp, Some(true));
+        assert_eq!(merged.natpmp, None, "unchanged: still the default");
+    }
+
+    #[test]
+    fn a_form_without_orig_fields_says_so() {
+        let (input, any) = EngineInput::from_pairs(&pairs("cache_mib=96&dht=on"), "orig_");
+        assert!(!any);
+        assert!(input.dht.is_none());
+        let (input, any) = EngineInput::from_pairs(&pairs("orig_dht=&colour=red"), "");
+        assert!(!any, "orig_ fields and unknown names are not form fields");
+        assert!(input.dht.is_none());
     }
 
     #[test]

@@ -307,6 +307,11 @@ impl EngineSettings {
         self
     }
 
+    /// Every field's API name, in order.
+    pub fn names() -> [&'static str; 12] {
+        Self::default().fields().map(|(name, _)| name)
+    }
+
     /// Every field by its API name; a switch is 0 or 1.
     fn fields(&self) -> [(&'static str, Option<u32>); 12] {
         let switch = |on: Option<bool>| on.map(u32::from);

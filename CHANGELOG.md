@@ -83,6 +83,10 @@ date when cutting the release.
   applies, even when the client disconnects while saving.
 - TV app: **Save and restart** sends only what you changed, so it no longer
   undoes a setting changed in the web console since the screen was opened.
+- Web console: saving **Network & cache** changes only the settings you
+  edited, so it no longer undoes one changed in the TV app or the API since
+  the page was opened. `PATCH /api/v1/settings` does the same for API clients:
+  it changes only the fields it names (`PUT` still replaces them all).
 - TV app: **Save and restart** did nothing after the size of the cache burst
   was changed in the web console, and a cache or peer target above what the
   device allows always showed as waiting for a restart.

@@ -1676,6 +1676,58 @@ async fn a_locked_field_never_blocks_a_settings_save() {
     engine.shutdown().await;
 }
 
+/// PATCH changes only the fields it names, as the TV app's save does: a client
+/// that read the settings before another saved does not undo that save.
+#[tokio::test]
+async fn a_settings_patch_keeps_the_fields_it_does_not_name() {
+    let cfg = EngineConfig {
+        dht: false,
+        upnp: false,
+        ..EngineConfig::default()
+    };
+    let engine = Engine::start(cfg.clone()).await;
+    let store = std::sync::Arc::new(seedpipe_engine::MemStore::default());
+    let addr = serve_settings(&engine, store, cfg, Default::default()).await;
+    let json = [("Content-Type", "application/json")];
+    let send = async |method: &str, body: &[u8]| {
+        request_with_body(addr, method, "/api/v1/settings", &json, body).await
+    };
+    let r = send(
+        "PUT",
+        br#"{"cache_mib":96,"upload_limit_kib":64,"peers":40}"#,
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let r = send("PATCH", br#"{"download_limit_kib":512,"peers":null}"#).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let view: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+    let saved = &view["saved"];
+    assert_eq!(saved["cache_mib"], 96, "{view}");
+    assert_eq!(saved["upload_limit_kib"], 64, "{view}");
+    assert_eq!(saved["download_limit_kib"], 512, "{view}");
+    assert!(saved["peers"].is_null(), "null is the default: {view}");
+    assert_eq!(
+        view["running"]["download_limit_kib"], 512,
+        "applies at once"
+    );
+    // Nothing named, nothing changed.
+    let r = send("PATCH", b"{}").await;
+    let view: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(view["saved"]["cache_mib"], 96, "{view}");
+    for bad in [
+        &br#"{"colour":"red"}"#[..],
+        b"[]",
+        b"7",
+        br#"{"peers":"many"}"#,
+    ] {
+        let r = send("PATCH", bad).await;
+        assert_eq!(r.status, 400, "{}", String::from_utf8_lossy(bad));
+    }
+    let r = send("PATCH", br#"{"peers":0}"#).await;
+    assert_eq!(r.status, 422);
+    engine.shutdown().await;
+}
+
 /// A cache burst at or under the cache is off, whatever its size: moving
 /// between two such sizes changes nothing, so no restart is asked for.
 #[tokio::test]

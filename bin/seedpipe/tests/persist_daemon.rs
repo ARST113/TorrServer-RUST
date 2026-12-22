@@ -955,6 +955,36 @@ async fn settings_change_generated_links_and_persist_alongside_api_reference() {
     assert_eq!(view["restart_required"], true);
     assert_eq!(view["restart_supported"], true);
     assert_eq!(view["persisted"], true);
+    // A form rendered before another client saved keeps that save: it changes
+    // only what was edited in it.
+    let other = api(reqwest::Method::PATCH, "/api/v1/settings")
+        .json(&serde_json::json!({"upload_limit_kib": 64}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(other.status(), 200);
+    let saved = engine(
+        "orig_cache_mib=96&cache_mib=128&orig_upload_limit_kib=&upload_limit_kib=\
+         &orig_stall_timeout_secs=45&stall_timeout_secs=45&orig_dht=on&dht=on",
+    )
+    .send()
+    .await
+    .unwrap()
+    .text()
+    .await
+    .unwrap();
+    assert!(saved.contains("Saved."), "{saved}");
+    assert!(saved.contains(r#"name="orig_upload_limit_kib" value="64""#));
+    let view = api(reqwest::Method::GET, "/api/v1/settings")
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(view["saved"]["cache_mib"], 128, "{view}");
+    assert_eq!(view["saved"]["upload_limit_kib"], 64, "{view}");
+    assert_eq!(view["saved"]["stall_timeout_secs"], 45, "{view}");
     let rejected = api(reqwest::Method::PUT, "/api/v1/settings")
         .json(&serde_json::json!({"cache_mib": 8}))
         .send()

@@ -6,8 +6,8 @@ use seedpipe_engine::{
     CACHE_MIB_RANGE, Engine, EngineConfig, EngineSettings, Locked, MetaStore, PEERS_RANGE,
 };
 use seedpipe_httpd::{
-    AccessRequests, Authenticator, NetworkAccess, SaveError, SettingsService, TokenAuth,
-    router_with, serve_router, with_host_metrics, with_profile,
+    AccessRequests, Authenticator, NetworkAccess, SaveError, SettingsPatch, SettingsService,
+    TokenAuth, router_with, serve_router, with_host_metrics, with_profile,
 };
 use seedpipe_persist_redb::RedbStore;
 
@@ -410,13 +410,11 @@ impl Server {
     /// rate limits and the update check.
     pub(crate) fn save_settings(&self, json: &str) -> Result<(), String> {
         let invalid = |error: serde_json::Error| format!("invalid settings: {error}");
-        let named: serde_json::Map<String, serde_json::Value> =
+        let json: serde_json::Map<String, serde_json::Value> =
             serde_json::from_str(json).map_err(invalid)?;
-        let new: EngineSettings = serde_json::from_str(json).map_err(invalid)?;
+        let patch = SettingsPatch::from_json(json.into()).map_err(invalid)?;
         self.settings
-            .update_blocking(&self.engine, |saved| {
-                saved.with(&new, |field| named.contains_key(field))
-            })
+            .update_blocking(&self.engine, |saved| patch.onto(saved))
             .map(drop)
             .map_err(|error| match error {
                 SaveError::NoStore => "the settings cannot be saved".to_owned(),

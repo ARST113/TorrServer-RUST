@@ -193,19 +193,38 @@ impl SettingsService {
         Ok(settings)
     }
 
-    /// Replace the saved settings ([`update_blocking`](Self::update_blocking)),
-    /// off the async threads. Once started it finishes, whether or not the
-    /// caller still waits: a client that disconnects never leaves the engine
-    /// behind what was saved.
+    /// [`update_blocking`](Self::update_blocking), off the async threads.
+    /// Once started it finishes, whether or not the caller still waits: a
+    /// client that disconnects never leaves the engine behind what was saved.
+    pub async fn update(
+        self: &Arc<Self>,
+        engine: &Engine,
+        edit: impl FnOnce(EngineSettings) -> EngineSettings + Send + 'static,
+    ) -> Result<EngineSettings, SaveError> {
+        let (service, engine) = (self.clone(), engine.clone());
+        tokio::task::spawn_blocking(move || service.update_blocking(&engine, edit))
+            .await
+            .map_err(|error| SaveError::Store(error.to_string()))?
+    }
+
+    /// Replace the saved settings as a whole ([`update`](Self::update)).
     pub async fn save(
         self: &Arc<Self>,
         engine: &Engine,
         settings: EngineSettings,
     ) -> Result<EngineSettings, SaveError> {
-        let (service, engine) = (self.clone(), engine.clone());
-        tokio::task::spawn_blocking(move || service.update_blocking(&engine, |_| settings))
-            .await
-            .map_err(|error| SaveError::Store(error.to_string()))?
+        self.update(engine, move |_| settings).await
+    }
+
+    /// Change only the fields `patch` names ([`update`](Self::update)); the
+    /// others keep their saved value, which another client may have changed
+    /// since this one read it.
+    pub async fn merge(
+        self: &Arc<Self>,
+        engine: &Engine,
+        patch: SettingsPatch,
+    ) -> Result<EngineSettings, SaveError> {
+        self.update(engine, move |saved| patch.onto(saved)).await
     }
 
     /// What the engine runs with now.
@@ -275,6 +294,43 @@ impl SettingsService {
     }
 }
 
+/// Some engine settings, by name: what `PATCH /api/v1/settings` and the TV app
+/// send. A named field takes its value (null is the default); the others keep
+/// theirs.
+#[derive(Clone, Debug)]
+pub struct SettingsPatch {
+    values: EngineSettings,
+    named: Vec<String>,
+}
+
+impl SettingsPatch {
+    /// The fields of a JSON object in the shape of [`EngineSettings`]; an
+    /// unknown field or a value that does not fit its field is an error.
+    pub fn from_json(json: serde_json::Value) -> Result<Self, serde_json::Error> {
+        let named = match &json {
+            serde_json::Value::Object(map) => map.keys().cloned().collect(),
+            _ => Vec::new(),
+        };
+        let values = serde_json::from_value(json)?;
+        Ok(Self { values, named })
+    }
+
+    /// `values` for the fields `changed` picks (by API name).
+    pub fn of(values: EngineSettings, changed: impl Fn(&str) -> bool) -> Self {
+        let named = EngineSettings::names()
+            .into_iter()
+            .filter(|name| changed(name))
+            .map(str::to_owned)
+            .collect();
+        Self { values, named }
+    }
+
+    /// `saved` with the named fields changed.
+    pub fn onto(&self, saved: EngineSettings) -> EngineSettings {
+        saved.with(&self.values, |field| self.named.iter().any(|n| n == field))
+    }
+}
+
 #[derive(Serialize)]
 pub struct SettingsView {
     pub saved: EngineSettings,
@@ -307,7 +363,7 @@ pub fn with_settings_api(
     settings: Arc<SettingsService>,
 ) -> Router {
     let routes = Router::new()
-        .route("/api/v1/settings", get(show).put(replace))
+        .route("/api/v1/settings", get(show).put(replace).patch(change))
         .route("/api/v1/restart", post(restart))
         .route("/api/v1/shutdown", post(shutdown));
     router.merge(crate::protect(routes, auth).with_state(ApiState { engine, settings }))
@@ -322,13 +378,38 @@ async fn replace(
     body: Result<Json<EngineSettings>, JsonRejection>,
 ) -> Response {
     let Ok(Json(settings)) = body else {
-        return problem(
-            StatusCode::BAD_REQUEST,
-            "invalid-settings",
-            "send a JSON object with only cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib and update_check".into(),
-        );
+        return invalid_body();
     };
-    match state.settings.save(&state.engine, settings).await {
+    saved(&state, state.settings.save(&state.engine, settings).await)
+}
+
+/// Change only the fields the body names, as the TV app does: a client that
+/// read the settings before another changed them does not undo that change.
+async fn change(
+    State(state): State<ApiState>,
+    body: Result<Json<serde_json::Value>, JsonRejection>,
+) -> Response {
+    let patch = body
+        .ok()
+        .filter(|Json(json)| json.is_object())
+        .and_then(|Json(json)| SettingsPatch::from_json(json).ok());
+    let Some(patch) = patch else {
+        return invalid_body();
+    };
+    saved(&state, state.settings.merge(&state.engine, patch).await)
+}
+
+fn invalid_body() -> Response {
+    problem(
+        StatusCode::BAD_REQUEST,
+        "invalid-settings",
+        "send a JSON object with only cache_mib, cache_burst_mib, peers, bt_port, dht, public_trackers, upnp, natpmp, stall_timeout_secs, download_limit_kib, upload_limit_kib and update_check".into(),
+    )
+}
+
+/// The response to a save: the new view, or why it failed.
+fn saved(state: &ApiState, result: Result<EngineSettings, SaveError>) -> Response {
+    match result {
         Ok(saved) => no_store(Json(state.settings.view_of(&state.engine, saved)).into_response()),
         Err(SaveError::NoStore) => problem(
             StatusCode::CONFLICT,

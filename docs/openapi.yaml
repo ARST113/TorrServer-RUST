@@ -947,9 +947,49 @@ paths:
       operationId: saveEngineSettings
       summary: Replace saved engine settings
       description: >-
-        Replaces every saved value: an omitted or null field returns to its default.
+        Replaces every saved value: an omitted or null field returns to its default,
+        including one another client saved after this one read the settings. To change
+        some fields and keep the others, use PATCH.
         Values for locked fields are ignored, even out of range, and not saved. Rate limits and
         update_check apply at once; restart the engine (or seedpipe) to apply the rest.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EngineSettings'}
+      responses:
+        '200':
+          description: The settings after saving.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EngineSettingsView'}
+        '400':
+          description: Not a JSON object of known fields, or a number that does not fit its field (invalid-settings).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: Persistence is off (persistence-disabled).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '422':
+          description: A value is out of range (invalid-settings).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      tags: [Server]
+      operationId: changeEngineSettings
+      summary: Change some saved engine settings
+      description: >-
+        Changes only the fields the body names: a named null returns that field to its
+        default, and an omitted field keeps its saved value, even one another client
+        (the web console, the TV app) saved after this one read the settings. The web
+        console and the TV app save this way. Values for locked fields are ignored, even
+        out of range, and not saved. Rate limits and update_check apply at once; restart
+        the engine (or seedpipe) to apply the rest.
       requestBody:
         required: true
         content:

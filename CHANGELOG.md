@@ -119,7 +119,7 @@ date when cutting the release.
   "the matrix" finds `The.Matrix.1999`, by voice too. Accents no longer matter
   and the original title counts, as in the web console and the API.
 - TV app: the library puts "Show 2" before "Show 10".
-- The CLI matches torrent names as search does: `seedpipe play the matrix` finds
+- The CLI matches torrent names as search does: `seedpipe play "the matrix"` finds
   `The.Matrix.1999`.
 - Search folds accents and Cyrillic letters the same way in the web console,
   the TV app, the API and the CLI, and sorting by name ignores accents and

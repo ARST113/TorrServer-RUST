@@ -14,6 +14,13 @@ date when cutting the release.
 
 ## [Unreleased]
 
+### Fixed
+
+- The Android app lists every installed video player again when a default
+  browser is set. Before, Android left out players that open any web link,
+  such as Vimu, VLC and Just Player, and Seedpipe offered only the browser
+  or a file manager's player.
+
 ## [1.5.0] - 2026-12-22
 
 ### Added

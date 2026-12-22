@@ -2859,12 +2859,17 @@ public final class LibraryActivity extends Activity {
     /** Android TV's placeholder ("None"): it claims video/* but only says it is unsupported. */
     private static final java.util.Set<String> NOT_PLAYERS = java.util.Set.of("com.android.tv.frameworkpackagestubs");
 
-    /** Players for `view`, one per app, by name. */
+    /**
+     * Players for `view`, one per app, by name. MATCH_ALL: players that take any http link
+     * (Vimu, VLC, Just Player) count as browsers to Android, which otherwise lists only the
+     * default browser among them once one is set (Opera, say), and so drops every such player.
+     */
     List<Player> players(Intent view) {
         var pm = getPackageManager();
         var out = new ArrayList<Player>();
         var seen = new java.util.HashSet<String>();
-        for (var info : pm.queryIntentActivities(view, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)) {
+        int flags = android.content.pm.PackageManager.MATCH_DEFAULT_ONLY | android.content.pm.PackageManager.MATCH_ALL;
+        for (var info : pm.queryIntentActivities(view, flags)) {
             var activity = info.activityInfo;
             if (activity == null || getPackageName().equals(activity.packageName)
                     || NOT_PLAYERS.contains(activity.packageName) || !seen.add(activity.packageName)) continue;

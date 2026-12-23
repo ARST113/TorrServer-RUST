@@ -202,6 +202,10 @@
       return null;
     },
 
+    // The info hashes of the torrents that match the search and category.
+    shown: () =>
+      [...document.querySelectorAll("#library li[data-search]:not([hidden])")].map((card) => card.id.slice(8)),
+
     // Show the cards that match the search and category, and say how many.
     filter(search, category) {
       const words = fold(search).split(" ").filter(Boolean);
@@ -222,6 +226,12 @@
           words.length || category !== ""
             ? shownOf(shown, total)
             : summary.dataset.all;
+      }
+      // One torrent has Remove in its menu.
+      const removeAll = document.getElementById("remove-all");
+      if (removeAll) {
+        removeAll.hidden = shown < 2;
+        document.getElementById("remove-all-count").textContent = shown;
       }
     },
   };

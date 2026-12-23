@@ -1322,6 +1322,26 @@ pub(super) fn confirm_remove(entry: &Entry) -> String {
     dialog_content("Remove torrent", &content)
 }
 
+/// The question before removing the `count` torrents the page keeps in
+/// `$_removeHashes`.
+pub(super) fn confirm_remove_all(count: u32) -> String {
+    let title = if count == 1 {
+        "Remove 1 torrent?".to_owned()
+    } else {
+        format!("Remove {count} torrents?")
+    };
+    dialog_content(
+        &title,
+        r#"
+<p>Any open streams for these torrents will stop.</p>
+<div class="modal-action">
+  <button class="btn btn-ghost" type="button" data-init="el.closest('dialog').open &amp;&amp; el.focus()" data-on:click="$_dialogOpen = false">Cancel</button>
+  <button class="btn btn-error" type="button" data-indicator:_removing-all data-attr:disabled="$_removingAll"
+          data-on:click="@post('/ui/library/remove', {payload: {torrents: $_removeHashes}, retryMaxCount: 0})">Remove all</button>
+</div>"#,
+    )
+}
+
 /// The magnet link, selected for copying by hand.
 pub(super) fn magnet(entry: &Entry, uri: &str) -> String {
     let trackers = match entry.trackers().len() {

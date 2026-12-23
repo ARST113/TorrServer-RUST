@@ -1,7 +1,7 @@
 use std::convert::Infallible;
 
 use axum::{
-    Extension, Form,
+    Extension, Form, Json,
     extract::{
         Multipart, Path, Query, State, multipart::MultipartRejection, rejection::FormRejection,
     },
@@ -586,6 +586,53 @@ pub(super) async fn remove(State(ui): State<Ui>, Path(ih): Path<String>) -> Resp
             Some(r#"{"_dialogOpen":false}"#),
         ),
         Err(problem) => dialog(Err(problem)),
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct RemoveCount {
+    count: u32,
+}
+
+pub(super) async fn confirm_remove_all(Query(input): Query<RemoveCount>) -> Response {
+    dialog(Ok(views::confirm_remove_all(input.count)))
+}
+
+/// The torrents to remove: those the page showed when it asked, by info hash.
+#[derive(Deserialize)]
+pub(super) struct RemoveAll {
+    torrents: Vec<String>,
+}
+
+/// Remove the listed torrents. One that is already gone is fine; any other
+/// failure stops there and is shown.
+pub(super) async fn remove_all(State(ui): State<Ui>, Json(input): Json<RemoveAll>) -> Response {
+    let Ok(hashes) = input
+        .torrents
+        .iter()
+        .map(|hash| hash.parse::<Id20>())
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    // On its own task: closing the page does not leave the job half done.
+    let engine = ui.engine.clone();
+    let removal = tokio::spawn(async move {
+        for hash in hashes {
+            match api::remove_torrent(&engine, hash).await {
+                Err(problem) if problem != api::NOT_FOUND => return Err(problem),
+                _ => {}
+            }
+        }
+        Ok(())
+    });
+    match removal.await {
+        Ok(Ok(())) => patches(
+            views::message("Torrents removed.", false),
+            Some(r#"{"_dialogOpen":false}"#),
+        ),
+        Ok(Err(problem)) => dialog(Err(problem)),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 

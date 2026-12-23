@@ -739,6 +739,19 @@ pub(super) const UI: &[(&str, &str)] = &[
         "? Усе адкрытыя патокі гэтага торэнта спыняцца.",
     ),
     ("Remove torrent", "Выдаліць торэнт"),
+    ("Remove all", "Выдаліць усе"),
+    (
+        "Remove {n} torrents?",
+        "Выдаліць {0} {0:торэнт|торэнты|торэнтаў}?",
+    ),
+    (
+        "Remove {n} torrent?",
+        "Выдаліць {0} {0:торэнт|торэнты|торэнтаў}?",
+    ),
+    (
+        "Any open streams for these torrents will stop.",
+        "Усе адкрытыя патокі гэтых торэнтаў спыняцца.",
+    ),
     ("no trackers", "няма трэкераў"),
     ("{n} trackers", "{0} {0:трэкер|трэкеры|трэкераў}"),
     ("1 tracker", "1 трэкер"),
@@ -988,6 +1001,7 @@ pub(super) const UI: &[(&str, &str)] = &[
     ),
     ("Torrent details saved.", "Звесткі пра торэнт захаваны."),
     ("Torrent removed.", "Торэнт выдалены."),
+    ("Torrents removed.", "Торэнты выдалены."),
     ("This file is empty.", "Гэты файл пусты."),
     (
         "This file is no longer in the torrent.",

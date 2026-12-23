@@ -745,6 +745,19 @@ pub(super) const UI: &[(&str, &str)] = &[
         "? Tous les flux ouverts pour ce torrent seront interrompus.",
     ),
     ("Remove torrent", "Supprimer le torrent"),
+    ("Remove all", "Tout supprimer"),
+    (
+        "Remove {n} torrents?",
+        "Supprimer {0} {0:torrent|torrents} ?",
+    ),
+    (
+        "Remove {n} torrent?",
+        "Supprimer {0} {0:torrent|torrents} ?",
+    ),
+    (
+        "Any open streams for these torrents will stop.",
+        "Tous les flux ouverts de ces torrents s’arrêteront.",
+    ),
     ("no trackers", "aucun tracker"),
     ("{n} trackers", "{0} {0:tracker|trackers}"),
     ("1 tracker", "1 tracker"),
@@ -997,6 +1010,7 @@ pub(super) const UI: &[(&str, &str)] = &[
     ),
     ("Torrent details saved.", "Détails du torrent enregistrés."),
     ("Torrent removed.", "Torrent supprimé."),
+    ("Torrents removed.", "Torrents supprimés."),
     ("This file is empty.", "Ce fichier est vide."),
     (
         "This file is no longer in the torrent.",

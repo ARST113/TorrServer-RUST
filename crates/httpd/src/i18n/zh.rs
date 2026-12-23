@@ -683,6 +683,13 @@ pub(super) const UI: &[(&str, &str)] = &[
         "？此种子的所有串流都会停止。",
     ),
     ("Remove torrent", "移除种子"),
+    ("Remove all", "全部移除"),
+    ("Remove {n} torrents?", "移除 {0} 个种子？"),
+    ("Remove {n} torrent?", "移除 {0} 个种子？"),
+    (
+        "Any open streams for these torrents will stop.",
+        "这些种子的所有串流都会停止。",
+    ),
     ("no trackers", "无 Tracker"),
     ("{n} trackers", "{0} 个 Tracker"),
     ("1 tracker", "1 个 Tracker"),
@@ -875,6 +882,7 @@ pub(super) const UI: &[(&str, &str)] = &[
     ("Could not read the edit form.", "无法读取编辑表单。"),
     ("Torrent details saved.", "已保存种子详情。"),
     ("Torrent removed.", "已移除种子。"),
+    ("Torrents removed.", "已移除这些种子。"),
     ("This file is empty.", "此文件为空。"),
     (
         "This file is no longer in the torrent.",

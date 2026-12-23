@@ -297,6 +297,10 @@ pub async fn with_web_ui(
             "/torrents/{ih}",
             get(actions::detail).delete(actions::remove),
         )
+        .route(
+            "/library/remove",
+            get(actions::confirm_remove_all).post(actions::remove_all),
+        )
         .route("/access/{id}/allow", post(actions::allow_access))
         .route("/access/{id}/deny", post(actions::deny_access))
         .route("/torrents/{ih}/watch", get(actions::watch))
@@ -1884,6 +1888,74 @@ mod tests {
         engine.shutdown().await;
     }
 
+    /// Remove all removes the torrents the page listed and no others; one
+    /// already gone does not stop it, and a bad hash removes nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn remove_all_removes_only_the_listed_torrents() {
+        use tower::ServiceExt;
+        let engine = Engine::start(seedpipe_engine::EngineConfig::default()).await;
+        let mut hashes = Vec::new();
+        for n in 1..=3_u8 {
+            let mut torrent =
+                b"d4:infod6:lengthi1048576e4:name5:a.mkv12:piece lengthi262144e6:pieces80:"
+                    .to_vec();
+            torrent.extend_from_slice(&[n; 80]);
+            torrent.extend_from_slice(b"ee");
+            let meta = seedpipe_engine::Meta::from_torrent(&torrent).expect("valid torrent");
+            let added = engine
+                .add(meta, seedpipe_engine::AddOptions::default())
+                .expect("added");
+            hashes.push(added.info_hash().as_string());
+        }
+        let auth: Arc<dyn Authenticator> = Arc::new(crate::NoAuth);
+        let app = with_web_ui(Router::new(), engine.clone(), auth, WebUiOptions::default())
+            .await
+            .unwrap_or_default()
+            .layer(Extension(LoopbackPeer(true)));
+        let remove = |torrents: Vec<&str>, origin: &'static str| {
+            let app = app.clone();
+            let body = serde_json::json!({ "torrents": torrents }).to_string();
+            async move {
+                let request = axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/ui/library/remove")
+                    .header(header::HOST, "127.0.0.1:7373")
+                    .header(header::ORIGIN, origin)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(axum::body::Body::from(body))
+                    .unwrap_or_default();
+                let response = match app.oneshot(request).await {
+                    Ok(response) => response,
+                    Err(never) => match never {},
+                };
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), 1 << 16)
+                    .await
+                    .unwrap_or_default();
+                (status, String::from_utf8_lossy(&body).into_owned())
+            }
+        };
+        const HERE: &str = "http://127.0.0.1:7373";
+        let (status, _) = remove(vec![&hashes[0], "nonsense"], HERE).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = remove(vec![&hashes[0]], "http://evil.example").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(engine.entries().len(), 3);
+
+        let gone = "0000000000000000000000000000000000000000";
+        let (status, body) = remove(vec![&hashes[0], gone, &hashes[1]], HERE).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("Torrents removed."), "{body}");
+        assert!(body.contains(r#""_dialogOpen":false"#), "{body}");
+        let left: Vec<String> = engine
+            .entries()
+            .iter()
+            .map(|entry| entry.info_hash().as_string())
+            .collect();
+        assert_eq!(left, [hashes[2].clone()]);
+        engine.shutdown().await;
+    }
+
     /// Words a localized page keeps in Latin letters: names, units and commands.
     const KEPT_LATIN: [&str; 29] = [
         "seedpipe.example.net",
@@ -2036,6 +2108,8 @@ mod tests {
             ),
             (Method::GET, format!("/ui/torrents/{mkv_hash}/edit")),
             (Method::GET, format!("/ui/torrents/{mkv_hash}/remove")),
+            (Method::GET, "/ui/library/remove?count=1".to_owned()),
+            (Method::GET, "/ui/library/remove?count=12".to_owned()),
             (Method::GET, format!("/ui/torrents/{mkv_hash}/magnet")),
             (
                 Method::GET,

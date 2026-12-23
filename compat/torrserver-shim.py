@@ -299,6 +299,13 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('/gst/'):
             self._json(404, {'error': 'gstreamer not available'})
             return
+        if path.startswith('/download/'):
+            m = re.match(r'^/download/(\d+)$', path)
+            if m:
+                self.download_test(method, int(m.group(1)))
+            else:
+                self._json(400, {'error': 'bad size'})
+            return
         if path.startswith('/stream/'):
             if 'link' in q and 'index' in q:
                 self.proxy_stream(parsed, method)
@@ -306,6 +313,52 @@ class Handler(BaseHTTPRequestHandler):
                 self.proxy_raw(method, parsed)
             return
         self._json(404, {'error': 'not found'})
+
+    def download_test(self, method, size_mb):
+        """TorrServer's /download/<size> speed-test endpoint: stream size_mb MB."""
+        size_mb = max(1, min(int(size_mb), 4096))
+        total = size_mb * 1024 * 1024
+        start, end = 0, total - 1
+        status = 200
+        rng = self.headers.get('Range')
+        if rng:
+            m = re.match(r'bytes=(\d*)-(\d*)$', rng.strip())
+            if m and (m.group(1) or m.group(2)):
+                if m.group(1):
+                    start = int(m.group(1))
+                    if m.group(2):
+                        end = min(int(m.group(2)), total - 1)
+                else:
+                    start = max(0, total - int(m.group(2)))
+                if start > end or start >= total:
+                    self.send_response(416)
+                    self._cors()
+                    self.send_header('Content-Range', 'bytes */%d' % total)
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                status = 206
+        length = end - start + 1
+        self.send_response(status)
+        self._cors()
+        self.send_header('Content-Type', 'application/octet-stream')
+        self.send_header('Content-Length', str(length))
+        self.send_header('Accept-Ranges', 'bytes')
+        self.send_header('Cache-Control', 'no-store')
+        if status == 206:
+            self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, total))
+        self.end_headers()
+        if method == 'HEAD':
+            return
+        block = os.urandom(256 * 1024)
+        remaining = length
+        try:
+            while remaining > 0:
+                n = min(len(block), remaining)
+                self.wfile.write(block if n == len(block) else block[:n])
+                remaining -= n
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def proxy_stream(self, parsed, method):
         q = urllib.parse.parse_qs(parsed.query)

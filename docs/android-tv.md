@@ -84,7 +84,7 @@ Open a torrent and hold **OK** on a file, or press the remote's **Menu** key whi
 
 ## Phone and web console
 
-The app's **Phone** button shows the console's network address, a one-time pairing code such as `XXXX-XXXX`, and a QR code with both. Scan the code with a phone on the same network to open the console already signed in, or open the address in any browser there and type the code under **Or a pairing code**. A code signs in one browser, within five minutes; **New code** makes another. Changes made in the browser appear on the TV within about 5 seconds.
+The app's **Phone** button shows the console's network address, a one-time pairing code such as `XXXX-XXXX`, and a QR code with both. Scan the code with a phone on the same network to open the console already signed in, or open the address in any browser there and type the code under **Or a pairing code**. A code signs in one browser, within five minutes; **New code** makes another. The browser then stays signed in until it has not used the console for 90 days, so a bookmark is enough; if the device's IP address changes, sign in again (reserve the address in your router to avoid that). **New sign-in code** in [Settings](#settings) signs every browser out. Changes made in the browser appear on the TV within about 5 seconds.
 
 The **Phone** screen also shows the [Lampa plugin](lampa.md) addresses: **Lampa plugin on this device**, and, while other devices can reach the TV, **Lampa plugin on another device**.
 

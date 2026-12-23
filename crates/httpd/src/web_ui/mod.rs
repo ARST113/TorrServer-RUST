@@ -47,7 +47,12 @@ const SESSION_COOKIE: &str = "seedpipe_ui";
 /// consoles on the same host would overwrite each other's (port-bound)
 /// cookie, and a `Secure` one would shadow the HTTP sign-in for good.
 const SECURE_SESSION_COOKIE: &str = "__Secure-seedpipe_ui";
-const SESSION_SECONDS: u64 = 3600;
+/// How long a browser stays signed in without using the console: a phone is
+/// paired once, not on every visit. A new token ends every session sooner.
+const SESSION_SECONDS: u64 = 90 * 24 * 3600;
+/// A session with less than this left (one last renewed over a day ago) is
+/// renewed by the next request.
+const RENEW_BELOW_SECONDS: u64 = SESSION_SECONDS - 24 * 3600;
 /// Meta-store key of the session-signing key, so an engine or daemon restart
 /// does not sign everyone out.
 const SESSION_KEY: &str = "web_ui_session_key_v1";
@@ -428,11 +433,11 @@ async fn browser_access(State(ui): State<Ui>, mut req: Request, next: Next) -> R
             Redirect::to("/ui").into_response()
         };
     }
-    // Sliding sessions: a request in the second half of a session's lifetime
-    // renews it, so the console signs out only after about an hour unused.
+    // Sliding sessions: a request renews a session about once a day, so the
+    // console signs out only after about 90 days unused.
     let renewal = match (&ui.session_key, expiry, super::auth::unix_seconds()) {
         (Some(key), Some(current), Some(now))
-            if current < now + SESSION_SECONDS / 2 && path != "/ui/sign-out" =>
+            if current < now + RENEW_BELOW_SECONDS && path != "/ui/sign-out" =>
         {
             expiry = Some(now + SESSION_SECONDS);
             Some(session_cookie(
@@ -909,9 +914,9 @@ fn library_event(patch: views::Patch) -> axum::response::sse::Event {
 }
 
 /// When a stream opened with a session that `expires` should end, so that its
-/// reconnect lands in the second half of the session, where it renews.
+/// reconnect lands where a request renews the session.
 fn renewal_due(expires: u64) -> u64 {
-    expires.saturating_sub(SESSION_SECONDS / 2) + 1
+    expires.saturating_sub(RENEW_BELOW_SECONDS) + 1
 }
 
 /// Events that add a new reconnect element, so its `data-init` surely runs (a
@@ -1260,7 +1265,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn update_streams_end_at_half_life_and_reconnect() {
+    async fn update_streams_end_when_renewal_is_due_and_reconnect() {
         let engine = Engine::start(seedpipe_engine::EngineConfig::default()).await;
         let store = Arc::new(seedpipe_engine::MemStore::default());
         let app = console(&engine, &store).await;
@@ -1275,9 +1280,9 @@ mod tests {
         let derived = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &secret), &binding);
         let key = hmac::Key::new(hmac::HMAC_SHA256, derived.as_ref());
         let now = crate::auth::unix_seconds().unwrap_or_default();
-        // Just in the first half, so this request does not renew it and the
-        // stream reaches half-life two seconds from now.
-        let expiry = now + SESSION_SECONDS / 2 + 1;
+        // Just too fresh for this request to renew it, so the stream reaches
+        // the renewal two seconds from now.
+        let expiry = now + RENEW_BELOW_SECONDS + 1;
         assert_eq!(renewal_due(expiry), now + 2);
         let cookie = session_cookie(&key, "192.168.0.9:7373", expiry, false);
         let cookie = cookie.split(';').next().unwrap_or_default().to_owned();
@@ -1380,9 +1385,14 @@ mod tests {
         let rotated = console_with(&engine, &store, "NEWT-0K3N").await;
         let signed_out = send(&rotated, "/ui/settings", Some(&fresh), false).await;
         assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
-        // Fresh sessions are not re-issued; ones past half their life are.
+        // Fresh sessions are not re-issued; ones over a day old are.
         assert!(page.headers().get(header::SET_COOKIE).is_none());
-        let old = session_cookie(&key, "192.168.0.9:7373", now + 60, false);
+        let old = session_cookie(
+            &key,
+            "192.168.0.9:7373",
+            now + RENEW_BELOW_SECONDS - 1,
+            false,
+        );
         let old = old.split(';').next().unwrap_or_default().to_owned();
         let page = send(&restarted, "/ui/settings", Some(&old), false).await;
         assert_eq!(page.status(), StatusCode::OK);

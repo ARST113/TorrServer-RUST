@@ -23,6 +23,13 @@ date when cutting the release.
   every torrent shown there at once, after asking. With a category or a
   search it removes only the ones shown.
 
+### Changed
+
+- The web console keeps a browser signed in for 90 days after its last use
+  instead of an hour, so a phone is paired once and then just opens the
+  address. A new token, or **New sign-in code** in the Android app, still
+  signs every browser out.
+
 ## [1.5.1] - 2026-12-22
 
 ### Added

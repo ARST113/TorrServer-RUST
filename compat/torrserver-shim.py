@@ -229,6 +229,17 @@ class Handler(BaseHTTPRequestHandler):
                 or path == '/healthz' or path == '/metrics' or path.startswith('/api/docs') \
                 or path.startswith('/playlist/'):
             return self.proxy_raw(method, parsed)
+        if path in ('/', '/robots.txt', '/favicon.ico'):
+            body = (b'<!doctype html><html><head><title>Seedpipe</title></head>'
+                    b'<body>Seedpipe TorrServer-compatible API</body></html>') if path == '/' else b'User-agent: *\nDisallow:\n'
+            self.send_response(200)
+            self._cors()
+            self.send_header('Content-Type', 'text/html; charset=utf-8' if path == '/' else 'text/plain; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            if method != 'HEAD':
+                self.wfile.write(body)
+            return
         if path in ('/echo',):
             body = b'Seedpipe'
             self.send_response(200); self._cors()

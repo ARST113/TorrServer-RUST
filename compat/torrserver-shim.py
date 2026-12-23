@@ -164,6 +164,49 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
+    def proxy_raw(self, method, parsed):
+        """Pass seedpipe's own API / plugin / stream paths through unchanged."""
+        upstream_path = parsed.path
+        if parsed.query:
+            upstream_path += '?' + parsed.query
+        conn = http.client.HTTPConnection(urllib.parse.urlparse(UPSTREAM).hostname,
+                                          urllib.parse.urlparse(UPSTREAM).port or 80,
+                                          timeout=3600)
+        headers = dict(TOKEN_HDR)
+        for h in ('Content-Type', 'Content-Length', 'Range', 'If-Range', 'Accept', 'User-Agent'):
+            if self.headers.get(h):
+                headers[h] = self.headers.get(h)
+        body = None
+        if method in ('POST', 'PUT', 'PATCH'):
+            n = int(self.headers.get('Content-Length') or 0)
+            body = self.rfile.read(n) if n else b''
+        try:
+            conn.request(method, upstream_path, body=body, headers=headers)
+            resp = conn.getresponse()
+            self.send_response(resp.status)
+            self._cors()
+            for h in ('Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges',
+                      'ETag', 'Last-Modified', 'Content-Disposition', 'Cache-Control',
+                      'Location', 'Retry-After', 'X-Stream-Id', 'X-Next-Cursor',
+                      'X-Total-Count', 'Content-Security-Policy'):
+                v = resp.getheader(h)
+                if v:
+                    self.send_header(h, v)
+            self.end_headers()
+            if method != 'HEAD':
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+        except Exception as e:
+            try:
+                self._json(502, {'error': repr(e)})
+            except Exception:
+                pass
+        finally:
+            conn.close()
+
     def do_GET(self):
         self.route('GET')
 
@@ -179,6 +222,13 @@ class Handler(BaseHTTPRequestHandler):
     def route(self, method):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        q = urllib.parse.parse_qs(parsed.query)
+        # seedpipe's own API and Lampa plugin share this listener so old/cached
+        # seedpipe plugins keep working while TorrServer clients use the shim.
+        if path == '/seedpipe.js' or path.startswith('/api/v1/') or path.startswith('/ui') \
+                or path == '/healthz' or path == '/metrics' or path.startswith('/api/docs') \
+                or path.startswith('/playlist/'):
+            return self.proxy_raw(method, parsed)
         if path in ('/echo',):
             body = b'Seedpipe'
             self.send_response(200); self._cors()
@@ -239,7 +289,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {'error': 'gstreamer not available'})
             return
         if path.startswith('/stream/'):
-            self.proxy_stream(parsed, method)
+            if 'link' in q and 'index' in q:
+                self.proxy_stream(parsed, method)
+            else:
+                self.proxy_raw(method, parsed)
             return
         self._json(404, {'error': 'not found'})
 

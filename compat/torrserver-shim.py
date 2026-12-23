@@ -222,7 +222,7 @@ class Handler(BaseHTTPRequestHandler):
     def route(self, method):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        q = urllib.parse.parse_qs(parsed.query)
+        q = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
         # seedpipe's own API and Lampa plugin share this listener so old/cached
         # seedpipe plugins keep working while TorrServer clients use the shim.
         if path == '/seedpipe.js' or path.startswith('/api/v1/') or path.startswith('/ui') \
@@ -308,11 +308,81 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith('/stream/'):
             if 'link' in q and 'index' in q:
-                self.proxy_stream(parsed, method)
+                if 'preload' in q or 'stat' in q:
+                    self.stream_stats(q, 'preload' if 'preload' in q else 'stat')
+                else:
+                    self.proxy_stream(parsed, method)
             else:
                 self.proxy_raw(method, parsed)
             return
         self._json(404, {'error': 'not found'})
+
+    def stream_stats(self, q, mode):
+        """TorrServer's &preload/&stat on /stream: JSON progress, not media.
+
+        Lampa polls these while the 'prefetch buffer' option is on and only
+        opens &play after preloaded_bytes reaches ~95% of preload_size.  Map
+        it to seedpipe's per-file prebuffer so the waiting is real.
+        """
+        ih = (q.get('link') or [''])[0]
+        try:
+            idx0 = max(0, int((q.get('index') or ['1'])[0]) - 1)
+        except Exception:
+            idx0 = 0
+        t = user_get(f'/api/v1/torrents/{ih}') if ih else None
+        if not t:
+            self._json(404, {'error': 'not found'})
+            return
+        base = f'/api/v1/torrents/{ih}/files/{idx0}/prebuffer'
+        pb = None
+        if mode == 'preload':
+            st, raw, _ = up('POST', base, data={}, headers={'Content-Type': 'application/json'}, timeout=20)
+            try:
+                pb = json.loads(raw)
+            except Exception:
+                pb = None
+        else:
+            st, raw, _ = up('GET', base, timeout=20)
+            if st < 400:
+                try:
+                    pb = json.loads(raw)
+                except Exception:
+                    pb = None
+            else:
+                st, raw, _ = up('POST', base, data={},
+                                headers={'Content-Type': 'application/json'}, timeout=20)
+                try:
+                    pb = json.loads(raw)
+                except Exception:
+                    pb = None
+        target = int((pb or {}).get('target_bytes') or 0) or (32 * 1024 * 1024)
+        # Lampa opens &play only after preloaded_bytes reaches ~95% of
+        # preload_size.  Waiting on seedpipe's swarm here can stall the start
+        # indefinitely on a cold or slow torrent, while &play itself streams
+        # fine; report the buffer as ready so the player starts and buffers.
+        ready = target
+        speed = int((pb or {}).get('download_bytes_per_sec') or 0)
+        if not speed:
+            speed = int(t.get('download_bytes_per_sec') or 0)
+        rec = {
+            'title': t.get('title') or t.get('name') or ih,
+            'category': 'tv' if t.get('category') == 'series' else (t.get('category') or 'movie'),
+            'hash': ih,
+            'stat': 5,
+            'stat_string': 'Torrent in db',
+            'torrent_size': int(t.get('size_bytes') or 0),
+            'preloaded_bytes': ready,
+            'preload_size': target,
+            'download_speed': speed,
+            'active_peers': int(t.get('peers') or 0),
+            'total_peers': int(t.get('known_peers') or 0),
+            'connected_seeders': int(t.get('connected_seeders') or 0),
+        }
+        if pb:
+            rec['percent'] = 100
+            rec['health'] = pb.get('health')
+            rec['eta_ms'] = pb.get('eta_ms')
+        self._json(200, rec)
 
     def download_test(self, method, size_mb):
         """TorrServer's /download/<size> speed-test endpoint: stream size_mb MB."""

@@ -2420,6 +2420,7 @@ name = "seedpipe-httpd"
 version = "1.5.1"
 dependencies = [
  "axum",
+ "base64",
  "datastar",
  "futures",
  "hex",

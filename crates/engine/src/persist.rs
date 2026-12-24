@@ -1004,6 +1004,22 @@ impl Engine {
         }
     }
 
+    /// Ask the existing idle lifecycle to release one registered handle now,
+    /// without removing a durable library record or interrupting other readers.
+    /// Temporary entries are removed only when idle; an in-memory-only library
+    /// keeps a non-temporary entry instead of losing it. A concurrent open wins.
+    /// True if no live handle remains when the call returns.
+    pub async fn unload_if_idle(&self, ih: &Id20) -> bool {
+        if let Some(t) = self.get(ih) {
+            if t.is_temporary() {
+                self.drop_temporary(ih, t.opened()).await;
+            } else {
+                self.unload(ih, t.opened()).await;
+            }
+        }
+        self.get(ih).is_none()
+    }
+
     /// Stop a loaded torrent and keep only its record, unless it was used since
     /// it was found idle (`opened` streams then). Its next use loads it again.
     async fn unload(&self, ih: &Id20, opened: u64) {

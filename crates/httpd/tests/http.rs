@@ -3049,6 +3049,24 @@ async fn torrserver_padding_does_not_shift_file_ids_or_become_playable() {
         .map(|f| f["id"].as_u64().unwrap())
         .collect();
     assert_eq!(ids, [1, 3]);
+    let file_stats = record["file_stats"].as_array().unwrap();
+    let signed = file_stats[1]["play_url"]
+        .as_str()
+        .expect("signed non-padding file");
+    assert!(signed.starts_with(&format!("play/{hash}/3?playback=")));
+    let signed = format!("/torrserver/{signed}");
+    assert_eq!(request(addr, "HEAD", &signed, &[]).await.status, 200);
+    assert_eq!(
+        request(
+            addr,
+            "HEAD",
+            &signed.replace(&format!("/{hash}/3?"), &format!("/{hash}/2?")),
+            &[]
+        )
+        .await
+        .status,
+        401
+    );
     let hidden = request(
         addr,
         "HEAD",
@@ -3254,5 +3272,214 @@ async fn torrserver_opt_in_external_player_key_grants_only_the_preloaded_file() 
             "{unavailable}"
         );
     }
+    engine.shutdown().await;
+}
+
+// A normal Basic-authenticated Lampa address returns a relative, scoped media
+// URL. A headerless player can open it without the optional private namespace
+// and without having first warmed any engine reader.
+#[tokio::test]
+async fn torrserver_basic_returns_scoped_play_link_without_preload() {
+    use serde_json::json;
+    let fx = Fixture::new(64 * 1024, &[512 * 1024, 1024 * 1024], 198);
+    let another = Fixture::new(64 * 1024, &[512 * 1024, 1024 * 1024], 199);
+    let engine = Engine::start(EngineConfig {
+        dht: false,
+        listen: None,
+        cache_bytes: 32 << 20,
+        ..EngineConfig::default()
+    })
+    .await;
+    let t = engine
+        .add(
+            fx.meta(),
+            AddOptions {
+                peers: vec![seeder(&fx, Faults::default()).await],
+                ..AddOptions::default()
+            },
+        )
+        .unwrap();
+    let other = engine.add(another.meta(), AddOptions::default()).unwrap();
+    let addr = compat_listener(&engine).await;
+    let hash = t.info_hash().as_string();
+    let other_hash = other.info_hash().as_string();
+    let path = format!("/torrserver/play/{hash}/2");
+
+    let added = resp_value(
+        &compat_json(
+            addr,
+            "torrents",
+            json!({
+                "action":"add", "link":format!("magnet:?xt=urn:btih:{hash}"), "save_to_db":true
+            }),
+        )
+        .await,
+    );
+    let fetched =
+        resp_value(&compat_json(addr, "torrents", json!({"action":"get","hash":hash})).await);
+    let first = &added["file_stats"][1];
+    let row = &fetched["file_stats"][1];
+    assert_eq!(first["id"], 2);
+    assert_eq!(row["id"], 2);
+    let added_link = first["play_url"]
+        .as_str()
+        .expect("signed compatibility play_url on add");
+    let fetched_link = row["play_url"]
+        .as_str()
+        .expect("signed compatibility play_url on get");
+    let prefix = format!("play/{hash}/2?playback=");
+    assert!(added_link.starts_with(&prefix));
+    assert!(fetched_link.starts_with(&prefix));
+    // Resolve as a real client would, retaining the non-root mounting path.
+    let base = url::Url::parse(&format!("http://{addr}/torrserver/")).unwrap();
+    let resolved = base.join(fetched_link).unwrap();
+    assert_eq!(resolved.path(), path);
+    let query = resolved.query().unwrap();
+    assert!(query.starts_with("playback="));
+    let signed = format!("{}?{query}", resolved.path());
+    let add_resolved = base.join(added_link).unwrap();
+    let add_signed = format!("{}?{}", add_resolved.path(), add_resolved.query().unwrap());
+
+    // A genuine cold engine: no reader has ever opened or requested prebuffer.
+    assert!(t.stream_statuses().is_empty());
+    let head = request(addr, "HEAD", &signed, &[]).await;
+    assert_eq!(head.status, 200);
+    assert_eq!(head.header("content-length"), Some("1048576"));
+    assert!(head.body.is_empty());
+    assert!(t.stream_statuses().is_empty());
+    let part = request(addr, "GET", &signed, &[("Range", "bytes=17-4112")]).await;
+    assert_eq!(part.status, 206);
+    assert_eq!(part.header("content-range"), Some("bytes 17-4112/1048576"));
+    let offset = fx.file_offset(1) as usize;
+    assert_eq!(part.body, fx.data[offset + 17..offset + 4113]);
+    assert!(!part.truncated);
+    let entire = request(addr, "GET", &add_signed, &[]).await;
+    assert_eq!(entire.status, 200);
+    assert_eq!(
+        support::sha1(&entire.body),
+        support::sha1(&fx.data[offset..])
+    );
+    assert_eq!(entire.body, fx.data[offset..]);
+    let invalid_range = request(addr, "GET", &signed, &[("Range", "bytes=1048576-")]).await;
+    assert_eq!(invalid_range.status, 416);
+    assert_eq!(
+        invalid_range.header("content-range"),
+        Some("bytes */1048576")
+    );
+
+    // Ordinary Basic without a URL token is still supported; a bare media
+    // path/hash is not a credential, and invalid Basic cannot be rescued by
+    // a token in the URL.
+    let wrong = [("Authorization", "Basic bGFtcGE6d3Jvbmc=")];
+    let native = [("Authorization", "Bearer native")];
+    let basic = request(
+        addr,
+        "GET",
+        &path,
+        &[COMPAT_AUTH[0], ("Range", "bytes=17-4112")],
+    )
+    .await;
+    assert_eq!(basic.status, 206);
+    assert_eq!(basic.body, part.body);
+    for (url, headers) in [
+        (&path[..], &[][..]),
+        (&path[..], &wrong[..]),
+        (&signed[..], &wrong[..]),
+        (&signed[..], &native[..]),
+    ] {
+        let reply = request(addr, "HEAD", url, headers).await;
+        assert_eq!(reply.status, 401, "unexpected auth acceptance: {url}");
+    }
+    assert_eq!(
+        request(
+            addr,
+            "HEAD",
+            &format!("/torrserver/play/{hash}/0"),
+            COMPAT_AUTH
+        )
+        .await
+        .status,
+        400
+    );
+    assert_eq!(
+        request(
+            addr,
+            "HEAD",
+            &format!("/torrserver/play/{hash}/3"),
+            COMPAT_AUTH
+        )
+        .await
+        .status,
+        404
+    );
+    assert_eq!(
+        request(addr, "HEAD", "/torrserver/play/invalid/1", COMPAT_AUTH)
+            .await
+            .status,
+        400
+    );
+
+    let mut tampered = query.to_string();
+    let last = tampered.pop().unwrap();
+    tampered.push(if last == 'a' { 'b' } else { 'a' });
+    // Exact hash, file and route scope; alternate index spells are rejected,
+    // a second real registered torrent cannot borrow the first one's grant,
+    // and no management/prebuffer endpoints accept it.
+    for bad in [
+        format!("/torrserver/play/{hash}/1?{query}"),
+        format!("/torrserver/play/{hash}/3?{query}"),
+        format!("/torrserver/play/{hash}/02?{query}"),
+        format!("/torrserver/play/{other_hash}/2?{query}"),
+        format!("{path}?{tampered}"),
+        format!("{path}?{query}&{query}"),
+        format!("{path}?{query}&play"),
+        format!("/torrserver/torrents?{query}"),
+        format!("/torrserver/settings?{query}"),
+        format!("/torrserver/echo?{query}"),
+        format!("/torrserver/stream/f1.bin?link={hash}&index=2&preload&{query}"),
+        format!("/torrserver/stream/f1.bin?link={hash}&index=2&play&{query}"),
+        format!("/stream/{hash}/1?{query}"),
+        format!("/api/v1/torrents?{query}"),
+    ] {
+        let rejected = request(addr, "GET", &bad, &[]).await;
+        assert_eq!(
+            rejected.status, 401,
+            "unexpected credential scope for {bad}"
+        );
+    }
+    let post = request_with_body(
+        addr,
+        "POST",
+        &format!("/torrserver/torrents?{query}"),
+        &[],
+        json!({"action":"rem","hash":hash}).to_string().as_bytes(),
+    )
+    .await;
+    assert_eq!(post.status, 401);
+    assert!(engine.entry(&t.info_hash()).is_some());
+
+    // Conversely, a native API media credential cannot authorize the
+    // compatibility route; the original signed native link remains usable.
+    let native_link = row["playback_url"].as_str().unwrap();
+    let native_query = native_link.split_once('?').unwrap().1;
+    assert_eq!(
+        request(addr, "HEAD", &format!("{path}?{native_query}"), &[])
+            .await
+            .status,
+        401
+    );
+    assert_eq!(request(addr, "HEAD", native_link, &[]).await.status, 200);
+    let untrusted = request(
+        addr,
+        "GET",
+        &signed,
+        &[
+            ("Origin", "https://unknown.example"),
+            ("Sec-Fetch-Site", "cross-site"),
+            ("Range", "bytes=0-5"),
+        ],
+    )
+    .await;
+    assert_eq!(untrusted.status, 403);
     engine.shutdown().await;
 }

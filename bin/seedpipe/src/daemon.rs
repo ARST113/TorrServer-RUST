@@ -825,6 +825,7 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
     let lan_control = options.lan_control_flag().unwrap_or(file.lan_control);
     let token = options.token.or(file.token);
     let remote_https_control = token.is_some();
+    let torrserver = seedpipe_httpd::TorrServerAuth::from_env()?;
     if token.as_deref() == Some("") {
         return Err("token must be nonempty".to_owned());
     }
@@ -899,6 +900,7 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
         Some((dir, store)) => (Some(dir), store),
         None => (None, None),
     };
+    let torrserver = torrserver.map(|config| config.with_card_store(store.clone()));
     // The web console's About shows this run's warnings and, kept here, the
     // previous run's, with whether it stopped cleanly.
     if let Some(dir) = &state_dir {
@@ -1174,6 +1176,15 @@ pub(crate) async fn serve(options: ServeOptions) -> Result<(), String> {
             auth.clone(),
             settings.clone(),
         );
+        let router = match &torrserver {
+            Some(config) => seedpipe_httpd::with_torrserver(
+                router,
+                engine.clone(),
+                auth.clone(),
+                config.clone(),
+            ),
+            None => router,
+        };
         let router = match &pairing {
             Some(pairing) => {
                 seedpipe_httpd::with_pairing_api(router, auth.clone(), pairing.clone())

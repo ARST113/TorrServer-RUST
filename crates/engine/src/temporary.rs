@@ -51,7 +51,7 @@ impl Engine {
 
     /// Remove a temporary torrent unless it was kept or used since it was
     /// found idle (`opened` streams then), as [`Engine::remove`] would.
-    async fn drop_temporary(&self, ih: &Id20, opened: u64) {
+    pub(crate) async fn drop_temporary(&self, ih: &Id20, opened: u64) {
         let _lifecycle = self.inner.wake.lock().await;
         let handle = {
             let mut registry = self.registry_mut();

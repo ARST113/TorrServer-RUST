@@ -1,0 +1,9 @@
+# Approved design: native TorrServer-compatible API
+
+Confirmed direction (2026-12-24): replace the Python compatibility path with an in-process Rust adapter without changing the existing high-performance engine. Work is isolated on `feat/native-torrserver-rust` from `976fba233868e02c9ed8fdf239cfbf1c1c7dfa57`; no merge, deployment, server change or release is part of this task.
+
+- Adapter: Axum routes in `crates/httpd`, namespaced under `/torrserver` so the existing web UI, `/api/v1`, native `/stream`, signed playback and `seedpipe.js` are not shadowed. Use native engine APIs directly, preserving scheduler, cache and media-reader behavior.
+- Lampa contract: connection checks, JSON action body handling, settings get, add/get/list/rem/drop, real file list, preload/stat, play GET/HEAD with Range, speed test. Keep file IDs stable and one-based; reject malformed requests. GStreamer probes fail explicitly. Optional viewed/cache support only maps state actually available in Seedpipe.
+- Authentication: opt-in separate Basic credentials, actual HTTPS for non-loopback, existing native remote-control restrictions and native authentication unchanged. Apply CORS and cross-site safeguards; no hidden public management. Signed native file links can support players incapable of Basic authentication, but unmodified Lampa cannot be assumed to consume a new response field.
+- Prebuffer uses real engine progress (target, ready bytes and health), never forced completion. Data streaming uses existing body/reader and range handling, without buffering an entire file in memory. Slow/missing metadata and unavailable operations report real errors.
+- Verification: automated synthetic local torrent/fixture and auth tests, regression suite and reproducible native vs compatibility timings when execution is possible. Record measured results and actual limits, not assumed throughput. No protected content needed.

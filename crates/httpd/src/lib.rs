@@ -42,6 +42,11 @@ mod settings_api;
 mod start_file;
 mod subtitles;
 mod telemetry;
+mod torrserver;
+mod torrserver_auth;
+mod torrserver_cards;
+mod torrserver_player;
+mod torrserver_warming;
 pub mod update;
 #[cfg(feature = "web-ui")]
 mod web_ui;
@@ -73,6 +78,7 @@ pub use cors::{CorsOrigins, parse_cors_origin, parse_public_origin, with_cors};
 pub use dlna::{DlnaServer, Ssdp, start_ssdp, with_dlna};
 #[cfg(all(feature = "hls", not(target_os = "android")))]
 pub use hls::{Hls, with_hls};
+pub use torrserver_auth::{TorrServerAuth, with_torrserver};
 mod network_access;
 pub use i18n::Lang;
 pub use metrics::{HostSample, HostSampler};

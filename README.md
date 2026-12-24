@@ -38,6 +38,8 @@ The same engine runs as a single command-line binary, as a daemon with a REST AP
 
 The Android TV app, web console, API errors, Lampa plugin and browser extension come in English, Russian, Ukrainian, Belarusian, French and Simplified Chinese; the guides in English and Russian (see [Documentation](#documentation)).
 
+Standard Lampa TorrServer clients can use the optional [native Rust compatibility endpoint](docs/torrserver.md); no Python sidecar is required.
+
 ## Quick start
 
 Install it ([every other way](docs/install.md), including Docker and release archives):

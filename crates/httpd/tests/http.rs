@@ -2502,3 +2502,757 @@ async fn watched_needs_persistence() {
     assert_eq!(files[0]["watched"], false);
     eng.shutdown().await;
 }
+
+// Exercise the actual TorrServer protocol over HTTP, using the same engine as
+// the native API and deterministic synthetic file bytes (not fetched media).
+const COMPAT_AUTH: &[(&str, &str)] = &[("Authorization", "Basic bGFtcGE6c2VjcmV0")];
+
+async fn compat_listener(engine: &Engine) -> SocketAddr {
+    compat_listener_with_key(engine, None).await
+}
+
+async fn compat_listener_with_key(engine: &Engine, key: Option<&str>) -> SocketAddr {
+    use std::sync::Arc;
+    let native: Arc<dyn seedpipe_httpd::Authenticator> =
+        Arc::new(seedpipe_httpd::TokenAuth::new("native"));
+    let conf = seedpipe_httpd::TorrServerAuth::new("lampa", "secret").unwrap();
+    let conf = if let Some(key) = key {
+        conf.with_player_key(key).unwrap()
+    } else {
+        conf
+    };
+    let router = seedpipe_httpd::with_torrserver(
+        seedpipe_httpd::router_with(engine.clone(), native.clone()),
+        engine.clone(),
+        native,
+        conf,
+    );
+    let router = seedpipe_httpd::with_cors(
+        router,
+        seedpipe_httpd::CorsOrigins::new(["https://lampa.example".to_owned()]).unwrap(),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(seedpipe_httpd::serve_router(
+        router,
+        listener,
+        std::future::pending(),
+    ));
+    addr
+}
+
+async fn compat_json(addr: SocketAddr, route: &str, body: serde_json::Value) -> Resp {
+    request_with_body(
+        addr,
+        "POST",
+        &format!("/torrserver/{route}"),
+        &[
+            COMPAT_AUTH[0],
+            // Lampa uses jQuery AJAX: a JSON string can have this content type.
+            (
+                "Content-Type",
+                "application/x-www-form-urlencoded; charset=UTF-8",
+            ),
+        ],
+        body.to_string().as_bytes(),
+    )
+    .await
+}
+
+fn resp_value(r: &Resp) -> serde_json::Value {
+    assert!(
+        (200..300).contains(&r.status),
+        "{}: {}",
+        r.status,
+        String::from_utf8_lossy(&r.body)
+    );
+    serde_json::from_slice(&r.body).unwrap()
+}
+
+#[tokio::test]
+async fn torrserver_lampa_flow_uses_native_reader_and_preserves_auth() {
+    use seedpipe_engine::MemStore;
+    use serde_json::json;
+    use std::sync::Arc;
+    let fx = Fixture::new(64 * 1024, &[512 * 1024, 1024 * 1024], 192);
+    let engine = Engine::start_with_store(
+        EngineConfig {
+            dht: false,
+            listen: None,
+            cache_bytes: 32 << 20,
+            ..EngineConfig::default()
+        },
+        Arc::new(MemStore::default()),
+    )
+    .await;
+    let t = engine
+        .add_link(
+            &seedpipe_engine::Link::Torrent(
+                [&b"d4:info"[..], fx.meta_info.as_slice(), &b"e"[..]].concat(),
+            ),
+            AddOptions {
+                peers: vec![seeder(&fx, Faults::default()).await],
+                ..AddOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+    let addr = compat_listener(&engine).await;
+    let hash = t.info_hash().as_string();
+    let native = [("Authorization", "Bearer native")];
+
+    let unauthorized = request(addr, "GET", "/torrserver/echo", &[]).await;
+    assert_eq!(unauthorized.status, 401);
+    assert!(
+        unauthorized
+            .header("www-authenticate")
+            .unwrap()
+            .starts_with("Basic")
+    );
+    assert_eq!(
+        request(addr, "GET", "/torrserver/echo", COMPAT_AUTH)
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        request(addr, "GET", "/api/v1/torrents", COMPAT_AUTH)
+            .await
+            .status,
+        401
+    );
+    assert_eq!(
+        request(addr, "GET", "/api/v1/torrents", &native)
+            .await
+            .status,
+        200
+    );
+
+    let cors = request(
+        addr,
+        "OPTIONS",
+        "/torrserver/torrents",
+        &[
+            ("Origin", "https://lampa.example"),
+            ("Access-Control-Request-Method", "POST"),
+            (
+                "Access-Control-Request-Headers",
+                "authorization,content-type",
+            ),
+        ],
+    )
+    .await;
+    assert!(
+        (200..300).contains(&cors.status),
+        "preflight {}",
+        cors.status
+    );
+    assert_eq!(
+        cors.header("access-control-allow-origin"),
+        Some("https://lampa.example")
+    );
+
+    let untrusted = request_with_body(
+        addr,
+        "POST",
+        "/torrserver/torrents",
+        &[
+            COMPAT_AUTH[0],
+            ("Origin", "https://unknown.example"),
+            ("Sec-Fetch-Site", "cross-site"),
+        ],
+        json!({"action":"rem","hash":hash}).to_string().as_bytes(),
+    )
+    .await;
+    assert_eq!(untrusted.status, 403);
+    assert!(engine.entry(&t.info_hash()).is_some());
+
+    let settings = resp_value(&compat_json(addr, "settings", json!({"action": "get"})).await);
+    assert!(settings["CacheSize"].as_u64().unwrap() > 0);
+    let added = resp_value(
+        &compat_json(
+            addr,
+            "torrents",
+            json!({
+                "action":"add", "link":format!("magnet:?xt=urn:btih:{hash}"),
+                "title":"[LAMPA] Synthetic", "category":"tv", "save_to_db":"true",
+                "data":json!({"lampa":true,"movie":{"id":123,"title":"Synthetic","private":"ignore"},"TorrServer":{"Files":[{"id":99,"path":"forged","length":9}]}}).to_string()
+            }),
+        )
+        .await,
+    );
+    assert_eq!(added["hash"], hash);
+    let list = resp_value(&compat_json(addr, "torrents", json!({"action":"list"})).await);
+    assert!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["hash"] == hash)
+    );
+    let entry =
+        resp_value(&compat_json(addr, "torrents", json!({"action":"get","hash":hash})).await);
+    let listed = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["hash"] == hash)
+        .unwrap();
+    for row in [&added, listed, &entry] {
+        let data: serde_json::Value = serde_json::from_str(row["data"].as_str().unwrap()).unwrap();
+        assert_eq!(data["movie"]["id"], 123);
+        assert!(data["movie"].get("private").is_none());
+        let file_ids: Vec<_> = data["TorrServer"]["Files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(
+            file_ids,
+            [1, 2],
+            "metadata must never supply engine file IDs"
+        );
+    }
+    let files = entry["file_stats"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0]["id"], 1);
+    assert_eq!(files[1]["id"], 2);
+    assert_eq!(files[1]["length"], 1024 * 1024);
+
+    let path = format!("/torrserver/stream/f1.bin?link={hash}&index=2&play");
+    let head = request(addr, "HEAD", &path, COMPAT_AUTH).await;
+    assert_eq!(head.status, 200);
+    assert_eq!(head.header("content-length"), Some("1048576"));
+    assert!(head.body.is_empty());
+    assert_eq!(request(addr, "GET", &path, &[]).await.status, 401);
+    let part = request(
+        addr,
+        "GET",
+        &path,
+        &[COMPAT_AUTH[0], ("Range", "bytes=17-4112")],
+    )
+    .await;
+    assert_eq!(part.status, 206);
+    assert_eq!(part.header("content-range"), Some("bytes 17-4112/1048576"));
+    let offset = fx.file_offset(1) as usize;
+    assert_eq!(part.body, fx.data[offset + 17..offset + 4113]);
+    assert!(!part.truncated);
+    let entire = request(addr, "GET", &path, COMPAT_AUTH).await;
+    assert_eq!(entire.status, 200);
+    assert_eq!(entire.body, fx.data[offset..]);
+    assert!(!entire.truncated);
+    let outside = request(
+        addr,
+        "GET",
+        &path,
+        &[COMPAT_AUTH[0], ("Range", "bytes=1048576-")],
+    )
+    .await;
+    assert_eq!(outside.status, 416);
+    assert_eq!(outside.header("content-range"), Some("bytes */1048576"));
+    assert_eq!(
+        request(
+            addr,
+            "GET",
+            &path.replace("index=2", "index=0"),
+            COMPAT_AUTH
+        )
+        .await
+        .status,
+        400
+    );
+    assert_eq!(
+        request(
+            addr,
+            "GET",
+            &path.replace("index=2", "index=3"),
+            COMPAT_AUTH
+        )
+        .await
+        .status,
+        404
+    );
+
+    // File-scoped signed playback: a fresh external player without credentials
+    // can use the returned URL, but it does not gain access to management.
+    let playback = files[1]["playback_url"]
+        .as_str()
+        .expect("signed playback URL");
+    assert!(playback.starts_with("/stream/"));
+    let signed = request(addr, "GET", playback, &[("Range", "bytes=17-4112")]).await;
+    assert_eq!(signed.status, 206);
+    assert_eq!(signed.body, part.body);
+    let ordinary = request(
+        addr,
+        "GET",
+        &path.replace("index=2", "index=1"),
+        COMPAT_AUTH,
+    )
+    .await;
+    assert_eq!(ordinary.body, fx.data[..offset]);
+
+    let set = compat_json(
+        addr,
+        "viewed",
+        json!({
+            "action":"set", "hash":hash, "file_index":2, "timecode":12.5
+        }),
+    )
+    .await;
+    assert!(
+        (200..300).contains(&set.status),
+        "{}",
+        String::from_utf8_lossy(&set.body)
+    );
+    let viewed =
+        resp_value(&compat_json(addr, "viewed", json!({"action":"list","hash":hash})).await);
+    assert!(
+        viewed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["file_index"] == 2 && entry["timecode"].as_f64() == Some(12.5))
+    );
+    let rem_viewed = compat_json(
+        addr,
+        "viewed",
+        json!({"action":"rem","hash":hash,"file_index":2}),
+    )
+    .await;
+    assert!((200..300).contains(&rem_viewed.status));
+    let viewed =
+        resp_value(&compat_json(addr, "viewed", json!({"action":"list","hash":hash})).await);
+    assert!(
+        !viewed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["file_index"] == 2)
+    );
+    assert!(engine.entry(&t.info_hash()).is_some());
+
+    let cache = resp_value(&compat_json(addr, "cache", json!({"action":"get","hash":hash})).await);
+    assert_eq!(cache["Hash"], hash);
+    assert!(cache["Readers"].is_array());
+    assert!(cache["Pieces"].is_object());
+
+    let download = request(addr, "HEAD", "/torrserver/download/1", COMPAT_AUTH).await;
+    assert_eq!(download.status, 200);
+    assert_eq!(download.header("content-length"), Some("1048576"));
+    let download = request(addr, "GET", "/torrserver/download/1", COMPAT_AUTH).await;
+    assert_eq!(download.status, 200);
+    assert_eq!(download.body.len(), 1 << 20);
+    assert!(!download.truncated);
+    assert_eq!(
+        compat_json(addr, "torrents", json!({"action":"unknown"}))
+            .await
+            .status,
+        400
+    );
+    assert_eq!(
+        compat_json(addr, "torrents", json!({"action":"get","hash":"bad"}))
+            .await
+            .status,
+        400
+    );
+    assert!(
+        (200..300).contains(
+            &compat_json(addr, "torrents", json!({"action":"drop","hash":hash}))
+                .await
+                .status
+        )
+    );
+    assert!(
+        engine.entry(&t.info_hash()).is_some(),
+        "drop must not delete"
+    );
+    assert!(
+        (200..300).contains(
+            &compat_json(addr, "torrents", json!({"action":"rem","hash":hash}))
+                .await
+                .status
+        )
+    );
+    assert!(engine.entry(&t.info_hash()).is_none());
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn torrserver_preload_does_not_fake_completion_for_a_stalled_swarm() {
+    let fx = Fixture::new(64 * 1024, &[8 << 20], 193);
+    let (peer, _hit) = stalling_seeder(&fx).await;
+    let engine = Engine::start(EngineConfig {
+        dht: false,
+        listen: None,
+        cache_bytes: 32 << 20,
+        ..EngineConfig::default()
+    })
+    .await;
+    let torrent = engine
+        .add(
+            fx.meta(),
+            AddOptions {
+                peers: vec![peer],
+                ..AddOptions::default()
+            },
+        )
+        .unwrap();
+    let addr = compat_listener(&engine).await;
+    let hash = torrent.info_hash().as_string();
+    let stream = format!("/torrserver/stream/fixture?link={hash}&index=1");
+    // Native callers and TorrServer callers independently own warm sessions.
+    let native_route = format!("/api/v1/torrents/{hash}/files/0/prebuffer");
+    let native_auth = [("Authorization", "Bearer native")];
+    let native = resp_value(
+        &request_with_body(
+            addr,
+            "POST",
+            &native_route,
+            &[native_auth[0], ("Content-Type", "application/json")],
+            b"{}",
+        )
+        .await,
+    );
+    let native_session = native["session_id"].as_u64().unwrap();
+    let start = request(addr, "GET", &format!("{stream}&preload"), COMPAT_AUTH).await;
+    let start = resp_value(&start);
+    assert!(start["preload_size"].as_u64().unwrap() > 0);
+    for mode in ["preload", "stat", "stat"] {
+        let reply =
+            resp_value(&request(addr, "GET", &format!("{stream}&{mode}"), COMPAT_AUTH).await);
+        assert!(
+            reply["preloaded_bytes"].as_u64().unwrap() < reply["preload_size"].as_u64().unwrap(),
+            "{reply}"
+        );
+        assert!(reply["percent"].as_u64().unwrap() < 100, "{reply}");
+    }
+    let dropped = compat_json(
+        addr,
+        "torrents",
+        serde_json::json!({"action":"drop","hash":hash}),
+    )
+    .await;
+    assert_eq!(dropped.status, 202, "native prebuffer remains active");
+    let retained = resp_value(&request(addr, "GET", &native_route, &native_auth).await);
+    assert_eq!(retained["session_id"], native_session);
+    assert_eq!(retained["shared"], true);
+    assert_eq!(
+        request(addr, "GET", &format!("{stream}&stat"), COMPAT_AUTH)
+            .await
+            .status,
+        404
+    );
+    engine.shutdown().await;
+}
+
+/// Optional local benchmark: compare native and compat for the same warmed
+/// synthetic torrent under identical conditions. This is not a WAN benchmark.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "manual warm-reader loopback benchmark"]
+async fn torrserver_reader_loopback_benchmark() {
+    let fx = Fixture::new(256 * 1024, &[8 << 20], 194);
+    let engine = Engine::start(EngineConfig {
+        dht: false,
+        listen: None,
+        cache_bytes: 32 << 20,
+        ..EngineConfig::default()
+    })
+    .await;
+    let torrent = engine
+        .add(
+            fx.meta(),
+            AddOptions {
+                peers: vec![seeder(&fx, Faults::default()).await],
+                ..AddOptions::default()
+            },
+        )
+        .unwrap();
+    let addr = compat_listener(&engine).await;
+    let hash = torrent.info_hash().as_string();
+    let routes = [
+        (
+            format!("/stream/{hash}/0/fixture"),
+            [("Authorization", "Bearer native")],
+        ),
+        (
+            format!("/torrserver/stream/fixture?link={hash}&index=1&play"),
+            [COMPAT_AUTH[0]],
+        ),
+    ];
+    let warm = request(addr, "GET", &routes[0].0, &routes[0].1).await;
+    assert_eq!(warm.body, *fx.data);
+    let mut measurements: [Vec<f64>; 2] = Default::default();
+    for trial in 0..8 {
+        for j in [trial % 2, 1 - trial % 2] {
+            let start = std::time::Instant::now();
+            let reply = request(addr, "GET", &routes[j].0, &routes[j].1).await;
+            let elapsed = start.elapsed().as_secs_f64();
+            assert_eq!(reply.status, 200);
+            assert!(!reply.truncated);
+            assert_eq!(reply.body, *fx.data);
+            measurements[j].push((reply.body.len() as f64) / (1024.0 * 1024.0) / elapsed);
+        }
+    }
+    for (name, trials) in ["native", "compat"].into_iter().zip(&mut measurements) {
+        trials.sort_by(f64::total_cmp);
+        let median = (trials[3] + trials[4]) / 2.0;
+        println!("{name}: median {median:.1} MiB/s (8 trials), {trials:?}");
+    }
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn torrserver_padding_does_not_shift_file_ids_or_become_playable() {
+    // Fixture metadata for a three-file pack; turn the middle file into an
+    // explicit BEP 47 padding file without changing the piece data.
+    let mut fx = Fixture::named(
+        64 * 1024,
+        &[
+            ("first.bin".into(), 64 * 1024),
+            ("padding".into(), 4096),
+            ("second.bin".into(), 64 * 1024),
+        ],
+        195,
+    );
+    let needle = b"d6:lengthi4096e4:pathl7:paddingee";
+    let at = fx
+        .meta_info
+        .windows(needle.len())
+        .position(|bytes| bytes == needle)
+        .unwrap();
+    fx.meta_info
+        .splice(at..at + 1, b"d4:attr1:p".iter().copied());
+    fx.info_hash = seedpipe_wire::Id20::new(support::sha1(&fx.meta_info));
+    let meta = fx.meta();
+    assert!(meta.files[1].padding);
+    let engine = Engine::start(EngineConfig {
+        dht: false,
+        listen: None,
+        ..EngineConfig::default()
+    })
+    .await;
+    let torrent = engine.add(meta, AddOptions::default()).unwrap();
+    let addr = compat_listener(&engine).await;
+    let hash = torrent.info_hash().as_string();
+    let record = resp_value(
+        &compat_json(
+            addr,
+            "torrents",
+            serde_json::json!({"action":"get","hash":hash}),
+        )
+        .await,
+    );
+    let ids: Vec<u64> = record["file_stats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ids, [1, 3]);
+    let hidden = request(
+        addr,
+        "HEAD",
+        &format!("/torrserver/stream/padding?link={hash}&index=2&play"),
+        COMPAT_AUTH,
+    )
+    .await;
+    assert_eq!(hidden.status, 404);
+    let last = request(
+        addr,
+        "HEAD",
+        &format!("/torrserver/stream/second.bin?link={hash}&index=3&play"),
+        COMPAT_AUTH,
+    )
+    .await;
+    assert_eq!(last.status, 200);
+    assert_eq!(last.header("content-length"), Some("65536"));
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn torrserver_drop_defers_unload_while_two_independent_readers_need_data() {
+    use seedpipe_engine::MemStore;
+    use std::sync::Arc;
+    let fx = Fixture::new(64 * 1024, &[512 * 1024], 196);
+    let engine = Engine::start_with_store(
+        EngineConfig {
+            dht: false,
+            listen: None,
+            cache_bytes: 32 << 20,
+            ..EngineConfig::default()
+        },
+        Arc::new(MemStore::default()),
+    )
+    .await;
+    let t = engine
+        .add_link(
+            &seedpipe_engine::Link::Torrent(
+                [&b"d4:info"[..], fx.meta_info.as_slice(), &b"e"[..]].concat(),
+            ),
+            AddOptions {
+                peers: vec![seeder(&fx, Faults::default()).await],
+                ..AddOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+    let addr = compat_listener(&engine).await;
+    let hash = t.info_hash().as_string();
+    let mut a = t
+        .open_range(seedpipe_types::FileIdx(0), 0, 128 * 1024)
+        .unwrap();
+    let mut b = t
+        .open_range(seedpipe_types::FileIdx(0), 128 * 1024, 256 * 1024)
+        .unwrap();
+    let busy = compat_json(
+        addr,
+        "torrents",
+        serde_json::json!({"action":"drop","hash":hash}),
+    )
+    .await;
+    assert_eq!(busy.status, 202, "{}", String::from_utf8_lossy(&busy.body));
+    assert!(engine.entry(&t.info_hash()).unwrap().is_loaded());
+
+    async fn drain(reader: &mut seedpipe_engine::FileReader) -> Vec<u8> {
+        use futures::StreamExt;
+        let mut bytes = Vec::new();
+        while let Some(frame) = tokio::time::timeout(READ_TIMEOUT, reader.next())
+            .await
+            .unwrap()
+        {
+            bytes.extend_from_slice(&frame.unwrap());
+        }
+        bytes
+    }
+    let (a_bytes, b_bytes) = tokio::join!(drain(&mut a), drain(&mut b));
+    assert_eq!(a_bytes, fx.data[..128 * 1024]);
+    assert_eq!(b_bytes, fx.data[128 * 1024..256 * 1024]);
+    drop((a, b));
+    // Give the actor and durable record save a chance to observe the closure.
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while engine.persisted(&t.info_hash()) != Some(true)
+            || !t.stream_statuses().is_empty()
+            || !t.counters().asleep.load(Ordering::Acquire)
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let released = compat_json(
+        addr,
+        "torrents",
+        serde_json::json!({"action":"drop","hash":hash}),
+    )
+    .await;
+    assert_eq!(
+        released.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&released.body)
+    );
+    assert!(!engine.entry(&t.info_hash()).unwrap().is_loaded());
+    let stream = format!("/torrserver/stream/fixture?link={hash}&index=1&play");
+    let head = request(addr, "HEAD", &stream, COMPAT_AUTH).await;
+    assert_eq!(head.status, 200);
+    assert!(
+        !engine.entry(&t.info_hash()).unwrap().is_loaded(),
+        "HEAD must not load a dormant entry"
+    );
+    let added = compat_json(addr,"torrents",serde_json::json!({"action":"add","link":format!("magnet:?xt=urn:btih:{hash}"),"save_to_db":true})).await;
+    assert_eq!(resp_value(&added)["hash"], hash);
+    assert!(engine.entry(&t.info_hash()).unwrap().is_loaded());
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn torrserver_opt_in_external_player_key_grants_only_the_preloaded_file() {
+    const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let fx = Fixture::new(64 * 1024, &[512 * 1024, 128 * 1024], 197);
+    let engine = Engine::start(EngineConfig {
+        dht: false,
+        listen: None,
+        cache_bytes: 32 << 20,
+        ..EngineConfig::default()
+    })
+    .await;
+    let t = engine
+        .add(
+            fx.meta(),
+            AddOptions {
+                peers: vec![seeder(&fx, Faults::default()).await],
+                ..AddOptions::default()
+            },
+        )
+        .unwrap();
+    let addr = compat_listener_with_key(&engine, Some(KEY)).await;
+    let hash = t.info_hash().as_string();
+    let stream = format!("/torrserver/p/{KEY}/stream/f0.bin?link={hash}&index=1");
+    assert!(
+        (400..500).contains(
+            &request(addr, "GET", &format!("{stream}&play"), &[])
+                .await
+                .status
+        )
+    );
+    let wrong = [("Authorization", "Basic bGFtcGE6d3Jvbmc=")];
+    assert_eq!(
+        request(addr, "GET", &format!("{stream}&preload"), &wrong)
+            .await
+            .status,
+        401
+    );
+    assert!(
+        (400..500).contains(
+            &request(addr, "GET", &format!("{stream}&play"), &[])
+                .await
+                .status
+        )
+    );
+    let download = request(
+        addr,
+        "HEAD",
+        &format!("/torrserver/p/{KEY}/download/1"),
+        COMPAT_AUTH,
+    )
+    .await;
+    assert_eq!(download.status, 200);
+    assert_eq!(download.header("content-length"), Some("1048576"));
+    let preload =
+        resp_value(&request(addr, "GET", &format!("{stream}&preload"), COMPAT_AUTH).await);
+    assert!(preload["preload_size"].as_u64().unwrap() > 0);
+    let player = request(
+        addr,
+        "GET",
+        &format!("{stream}&play"),
+        &[("Range", "bytes=0-4095")],
+    )
+    .await;
+    assert_eq!(
+        player.status,
+        206,
+        "{}",
+        String::from_utf8_lossy(&player.body)
+    );
+    assert_eq!(player.body, fx.data[..4096]);
+    assert_eq!(
+        request(addr, "HEAD", &format!("{stream}&play"), &[])
+            .await
+            .status,
+        200
+    );
+    for unavailable in [
+        format!("{stream}&stat"),
+        format!("{stream}&preload"),
+        format!("{stream}&play").replace("index=1", "index=2"),
+        format!("/torrserver/p/{KEY}/torrents"),
+        format!("{stream}&play").replace(KEY, &"a".repeat(64)),
+        format!("/torrserver/stream/f0.bin?link={hash}&index=1&play"),
+    ] {
+        assert!(
+            (400..500).contains(&request(addr, "GET", &unavailable, &[]).await.status),
+            "{unavailable}"
+        );
+    }
+    engine.shutdown().await;
+}

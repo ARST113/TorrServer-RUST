@@ -1558,24 +1558,24 @@ pub(crate) fn playback_link(
     })
 }
 
-const PREBUFFER_NOT_FOUND: Problem = Problem::new(
+pub(crate) const PREBUFFER_NOT_FOUND: Problem = Problem::new(
     StatusCode::NOT_FOUND,
     "prebuffer-not-found",
     "no prebuffer session for this file",
 );
-const BAD_PREBUFFER: Problem = Problem::new(
+pub(crate) const BAD_PREBUFFER: Problem = Problem::new(
     StatusCode::BAD_REQUEST,
     "invalid-prebuffer-request",
     "send no body or a JSON object with optional start_bytes (below the file size) and seconds (non-negative, or \"auto\")",
 );
-const TORRENT_UNAVAILABLE: Problem = Problem::new(
+pub(crate) const TORRENT_UNAVAILABLE: Problem = Problem::new(
     StatusCode::SERVICE_UNAVAILABLE,
     "torrent-unavailable",
     "the torrent is loading or busy; retry",
 )
 .with_retry_after("1");
 /// The torrent failed (its actor kept panicking): retrying will not help.
-const TORRENT_FAILED: Problem = Problem::new(
+pub(crate) const TORRENT_FAILED: Problem = Problem::new(
     StatusCode::INTERNAL_SERVER_ERROR,
     "torrent-failed",
     "the torrent failed; remove it and add it again",
@@ -1726,7 +1726,7 @@ pub(crate) async fn prebuffer(
     prebuffer_in(engine, ih, file, start, ask.into(), Session::Shared).await
 }
 
-const PREBUFFER_SESSIONS_FULL: Problem = Problem::new(
+pub(crate) const PREBUFFER_SESSIONS_FULL: Problem = Problem::new(
     StatusCode::SERVICE_UNAVAILABLE,
     "prebuffer-sessions-full",
     "the torrent already has four prebuffer sessions of callers' own; cancel one or wait for one to end",
@@ -2005,7 +2005,10 @@ async fn set_watched(
     )
 }
 
-fn resume_result(engine: &Engine, result: Result<(), EngineError>) -> Result<StatusCode, Problem> {
+pub(crate) fn resume_result(
+    engine: &Engine,
+    result: Result<(), EngineError>,
+) -> Result<StatusCode, Problem> {
     match result {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(EngineError::NotFound) => Err(NOT_FOUND),

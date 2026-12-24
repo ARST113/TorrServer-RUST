@@ -131,7 +131,7 @@ impl TokenAuth {
         }
     }
 
-    fn matches(&self, given: &[u8]) -> bool {
+    pub(crate) fn matches(&self, given: &[u8]) -> bool {
         // Constant time in the token's content (length is not secret).
         !self.token.is_empty()
             && given.len() == self.token.len()

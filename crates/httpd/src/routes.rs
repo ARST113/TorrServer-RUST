@@ -79,6 +79,15 @@ const SPEC_ALIASES: &[(&str, &str, &[&str])] = &[(
 /// file of this crate is scanned.
 const NOT_API: &[(&str, &str)] = &[
     ("routes.rs", "this table"),
+    ("torrserver.rs", "optional TorrServer-compatible namespace"),
+    (
+        "torrserver_auth.rs",
+        "mount of optional TorrServer-compatible namespace",
+    ),
+    (
+        "torrserver_player.rs",
+        "optional file-scoped TorrServer player namespace",
+    ),
     ("web_ui", "the console's pages"),
     (
         "api_docs",

@@ -1977,7 +1977,22 @@ pub struct TorrentHandle {
     inner: Arc<TorrentInner>,
 }
 
+/// Weak identity of one registered handle, distinct even when the same
+/// metadata is removed and added again. Does not keep its actor/cache alive.
+#[derive(Clone)]
+pub struct TorrentInstance(std::sync::Weak<TorrentInner>);
+
+impl TorrentInstance {
+    pub fn matches(&self, handle: &TorrentHandle) -> bool {
+        self.0.ptr_eq(&Arc::downgrade(&handle.inner))
+    }
+}
+
 impl TorrentHandle {
+    pub fn instance(&self) -> TorrentInstance {
+        TorrentInstance(Arc::downgrade(&self.inner))
+    }
+
     pub fn meta(&self) -> &Arc<Meta> {
         &self.inner.meta
     }

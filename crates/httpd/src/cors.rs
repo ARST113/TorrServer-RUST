@@ -3,9 +3,10 @@
 //! receivers). Off unless origins are configured; never for the console.
 //!
 //! Credentials stay headers (a token, or a signed playback URL): no cookie
-//! is honoured cross-origin, so `Access-Control-Allow-Credentials` is never
-//! sent. Without a token, a listed origin also passes the cross-site guard
-//! on state-changing requests: listing an origin trusts every page on it to
+//! is honoured cross-origin. The optional TorrServer compatibility namespace
+//! allows HTTP Basic credentials only from explicitly listed origins. Without
+//! a token, a listed origin also passes the cross-site guard on state-changing
+//! requests: listing an origin trusts every page on it to
 //! manage this server.
 //!
 //! `*` admits every origin, `null` included (web apps such as Lampa run from
@@ -85,7 +86,8 @@ impl CorsOrigins {
     /// Whether `origin` may call `path`. Pairing is the console's own,
     /// same-origin: `*` does not let any page burn a live code (NEW-SEC-2).
     fn allows(&self, origin: &str, path: &str) -> bool {
-        self.lists(origin) || (self.any && !path.starts_with("/api/v1/pairing/"))
+        self.lists(origin)
+            || (self.any && !path.starts_with("/api/v1/pairing/") && !compat_path(path))
     }
 }
 
@@ -125,9 +127,14 @@ fn parse_origin(input: &str, what: &str) -> Result<String, String> {
 #[derive(Clone, Copy)]
 pub(crate) struct AllowedOrigin;
 
+fn compat_path(path: &str) -> bool {
+    path == "/torrserver" || path.starts_with("/torrserver/")
+}
+
 /// Whether CORS applies to `path`: the API and playback, not the console.
 fn covered(path: &str) -> bool {
-    (path.starts_with("/api/v1/") && !crate::network_access::is_configuration_path(path))
+    compat_path(path)
+        || (path.starts_with("/api/v1/") && !crate::network_access::is_configuration_path(path))
         || path == "/stream"
         || path.starts_with("/stream/")
         || path.starts_with("/playlist/")
@@ -161,6 +168,27 @@ pub fn with_cors(router: Router, origins: CorsOrigins) -> Router {
 }
 
 pub(crate) async fn cors(origins: &CorsOrigins, mut req: Request, next: Next) -> Response {
+    // Don't advertise Basic credential support over remote plaintext or on a
+    // loopback-only listener, including on unauthenticated preflights.
+    if compat_path(req.uri().path()) {
+        let local = req
+            .extensions()
+            .get::<crate::auth::LoopbackPeer>()
+            .is_some_and(|peer| peer.0);
+        let https = req
+            .extensions()
+            .get::<crate::playlist::Scheme>()
+            .is_some_and(|scheme| scheme.0 == "https");
+        if !local
+            && (!https
+                || req
+                    .extensions()
+                    .get::<crate::auth::LocalControl>()
+                    .is_some())
+        {
+            return next.run(req).await;
+        }
+    }
     let origin = req
         .headers()
         .get(header::ORIGIN)
@@ -171,6 +199,7 @@ pub(crate) async fn cors(origins: &CorsOrigins, mut req: Request, next: Next) ->
     let Some((origin, listed)) = origin else {
         return next.run(req).await;
     };
+    let allow_credentials = listed && compat_path(req.uri().path());
     if req.method() == Method::OPTIONS
         && req
             .headers()
@@ -179,6 +208,12 @@ pub(crate) async fn cors(origins: &CorsOrigins, mut req: Request, next: Next) ->
         let mut response = StatusCode::NO_CONTENT.into_response();
         let headers = response.headers_mut();
         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        if allow_credentials {
+            headers.insert(
+                header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
+                HeaderValue::from_static("true"),
+            );
+        }
         headers.insert(
             header::ACCESS_CONTROL_ALLOW_METHODS,
             HeaderValue::from_static(ALLOW_METHODS),
@@ -212,6 +247,12 @@ pub(crate) async fn cors(origins: &CorsOrigins, mut req: Request, next: Next) ->
     let mut response = next.run(req).await;
     let headers = response.headers_mut();
     headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    if allow_credentials {
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
+            HeaderValue::from_static("true"),
+        );
+    }
     headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
         HeaderValue::from_static(EXPOSE_HEADERS),
@@ -249,6 +290,8 @@ mod tests {
         let any = CorsOrigins::new(["*".to_owned(), "https://a.example".to_owned()]).unwrap();
         assert!(any.admits_any() && any.allows("null", "/api/v1/play"));
         assert!(any.allows("https://b.example", "/stream/x"));
+        assert!(!any.allows("https://b.example", "/torrserver/torrents"));
+        assert!(any.allows("https://a.example", "/torrserver/torrents"));
         let redeem = "/api/v1/pairing/redeem";
         assert!(
             !any.allows("https://b.example", redeem),

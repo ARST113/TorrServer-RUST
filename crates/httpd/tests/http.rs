@@ -2569,6 +2569,64 @@ fn resp_value(r: &Resp) -> serde_json::Value {
     serde_json::from_slice(&r.body).unwrap()
 }
 
+/// PidTor NextGen's direct client TorrServer path builds
+/// `/stream?link=<magnet>&index=1&play`; it does not add to Seedpipe first.
+/// Basic auth may register that magnet temporarily and stream the requested file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn torrserver_magnet_stream_accepts_pidtor_direct_link() {
+    let fx = Fixture::new(64 * 1024, &[1024 * 1024], 197);
+    let peer = seeder(&fx, Faults::default()).await;
+    let tracker_addr = tracker(vec![peer]).await;
+    let engine = Engine::start(EngineConfig {
+        dht: false,
+        upnp: false,
+        listen: Some("127.0.0.1:0".parse().unwrap()),
+        metadata_timeout: Duration::from_secs(60),
+        ..EngineConfig::default()
+    })
+    .await;
+    let addr = compat_listener(&engine).await;
+    let magnet = format!(
+        "magnet:?xt=urn:btih:{}&tr=http%3A%2F%2F{tracker_addr}%2Fannounce",
+        fx.info_hash.as_string()
+    );
+    let link: String = url::form_urlencoded::byte_serialize(magnet.as_bytes()).collect();
+    let path = format!("/torrserver/stream?link={link}&index=1&play");
+
+    let denied = request(addr, "GET", &path, &[]).await;
+    assert_eq!(denied.status, 401);
+    assert!(
+        engine.entry(&fx.info_hash).is_none(),
+        "an unauthenticated request must not add the magnet"
+    );
+
+    let played = request(addr, "GET", &path, COMPAT_AUTH).await;
+    assert_eq!(
+        played.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&played.body)
+    );
+    assert!(!played.truncated && played.body == *fx.data, "bytes differ");
+    assert!(
+        engine
+            .get(&fx.info_hash)
+            .is_some_and(|torrent| torrent.is_temporary()),
+        "the stream shortcut keeps its PidTor magnet addition temporary"
+    );
+
+    // An info-hash-only stream URL still never registers a missing torrent.
+    let unknown = "cd".repeat(20);
+    let hash_only = format!("/torrserver/stream?link={unknown}&index=1&play");
+    assert_eq!(
+        request(addr, "GET", &hash_only, COMPAT_AUTH).await.status,
+        404
+    );
+    let unknown_hash: seedpipe_wire::Id20 = unknown.parse().unwrap();
+    assert!(engine.entry(&unknown_hash).is_none());
+    engine.shutdown().await;
+}
+
 #[tokio::test]
 async fn torrserver_lampa_flow_uses_native_reader_and_preserves_auth() {
     use seedpipe_engine::MemStore;

@@ -27,21 +27,23 @@ The earlier optional `SEEDPIPE_TORRSERVER_PLAYER_KEY` mode remains for backward 
 
 ## Compatibility scope
 
-The compatibility surface targets the stock Lampa TorrServer workflow; it is not a claim of full equivalence to Go TorrServer.
+The compatibility surface targets the stock Lampa TorrServer workflow; it is not a claim of full equivalence to Go TorrServer. It also accepts the magnet-bearing `/stream` links that PidTor NextGen's client-side TorrServer path builds.
 
 | Request relative to `/torrserver` | Contract |
 | --- | --- |
 | `GET /`, `GET /echo` | Connection checks |
 | `POST /settings` action `get` | Read-compatible settings, including actual engine cache size; engine configuration stays native |
 | `POST /torrents` actions `add`, `get`, `list`, `rem`, `drop` | Use existing engine library, torrent lookup and handles. `add` supports native valid magnet/HTTP(S) torrent links; `drop` is a playback/prebuffer lifecycle operation, not a request to erase a saved torrent. `rem` is the explicit removal operation. |
-| `GET /stream/<filename>?link=<40-hex-hash>&index=1&preload` | Begin or refresh the real prebuffer; compatible fields are derived from actual state |
-| `GET /stream/<filename>?link=<40-hex-hash>&index=1&stat` | Report actual prebuffer and torrent statistics |
-| `GET`/`HEAD /stream/<filename>?link=<40-hex-hash>&index=1&play` | Use the native media reader and byte-range machinery |
+| `GET /stream/<filename>?link=<info-hash-or-magnet>&index=1&preload` | Begin or refresh the real prebuffer; compatible fields are derived from actual state |
+| `GET /stream/<filename>?link=<info-hash-or-magnet>&index=1&stat` | Report actual prebuffer and torrent statistics |
+| `GET`/`HEAD /stream/<filename>?link=<info-hash-or-magnet>&index=1&play` | Use the native media reader and byte-range machinery |
 | `GET`/`HEAD /play/<hash>/<1-based-id>` | Direct Basic-authenticated or automatically signed single-file playback, native Range reader; no preload required. |
 | `GET`/`HEAD /download/<size>` | Synthetic transfer for the client speed test; this measures HTTP transfer, **not** torrent swarm performance |
 | `/gst/echo` | GStreamer is not part of this adapter |
 
 Lampa's action POSTs send JSON text, including from code paths with form-style content types. Files on this surface retain TorrServer's one-based IDs, even if a padding entry is excluded; native `/api/v1` file indices remain zero-based. The display filename is not a local filesystem path. Invalid indices, missing torrents, unsupported actions, untrusted requests and failed metadata retrieval must remain errors, not successful empty responses.
+
+For `/stream`, `link` may be either the stock 40-character hex info hash or a percent-encoded magnet URI. A magnet URI from PidTor NextGen's direct client TorrServer path is temporarily registered before its requested file is streamed, just as the native `GET /stream?...&temporary=true` shortcut does. This add requires a Basic-authenticated request; the optional player-grant namespace cannot use its `AuthorizedPlay` exemption to start a new download. Hash-only URLs still address registered torrents only and never add. Percent-encode the magnet as one parameter, otherwise its trackers are lost at the first `&`.
 
 Cache and viewed features are derived from native state rather than invented statistics. Full Go TorrServer settings, search backends, exact Go cache internals, and arbitrary custom card attributes are not part of this adapter. Unsupported operations fail explicitly. The native API remains the authoritative source for configuration, library editing, resumes, diagnostics, and signed links.
 

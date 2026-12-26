@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use seedpipe_engine::{Engine, Entry, TorrentCategory, TorrentDetails};
+use seedpipe_engine::{Engine, Entry, Link, TorrentCategory, TorrentDetails};
 use seedpipe_types::FileIdx;
 use seedpipe_wire::Id20;
 use serde::Deserialize;
@@ -361,13 +361,24 @@ pub(super) enum Mode {
     Stat,
 }
 
+/// A parsed `/stream` query. `magnet` is present only when the caller supplied
+/// a magnet URI rather than the usual 40-character info hash; only that form
+/// may register an unknown torrent in the compatibility streaming shortcut.
+#[derive(Clone, Debug)]
+pub(super) struct StreamQuery {
+    pub(super) info_hash: Id20,
+    pub(super) file: u32,
+    pub(super) mode: Mode,
+    pub(super) magnet: Option<Link>,
+}
+
 /// Parsed identity is shared with the optional scoped player gate, so the
 /// two layers cannot disagree on duplicate keys or ambiguous modes.
-pub(super) fn parse_query(query: Option<&str>) -> Result<(Id20, u32, Mode), Problem> {
-    let (mut h, mut i, mut op) = (None, None, None);
+pub(super) fn parse_query(query: Option<&str>) -> Result<StreamQuery, Problem> {
+    let (mut target, mut i, mut op) = (None::<(Id20, Option<Link>)>, None::<u32>, None::<Mode>);
     for (key, val) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
         match key.as_ref() {
-            "link" if h.is_none() => h = Some(hash(&val)?),
+            "link" if target.is_none() => target = Some(stream_link(&val)?),
             "index" if i.is_none() => i = Some(idx(val.parse().map_err(|_| BAD_INDEX)?)?),
             "play" | "preload" | "stat" if op.is_none() && val.is_empty() => {
                 op = Some(match key.as_ref() {
@@ -380,12 +391,29 @@ pub(super) fn parse_query(query: Option<&str>) -> Result<(Id20, u32, Mode), Prob
             _ => {} // harmless client cache-busters
         }
     }
-    Ok((
-        h.ok_or(BAD_QUERY)?,
-        i.ok_or(BAD_QUERY)?,
-        op.ok_or(BAD_QUERY)?,
-    ))
+    let (info_hash, magnet) = target.ok_or(BAD_QUERY)?;
+    Ok(StreamQuery {
+        info_hash,
+        file: i.ok_or(BAD_QUERY)?,
+        mode: op.ok_or(BAD_QUERY)?,
+        magnet,
+    })
 }
+
+/// The stock Lampa client sends a 40-character info hash. PidTor NextGen's
+/// client-side TorrServer path sends the full magnet (with its trackers);
+/// accepting that form here lets it open a file without a prior `add`.
+fn stream_link(value: &str) -> Result<(Id20, Option<Link>), Problem> {
+    if value.starts_with("magnet:") {
+        let link = Link::parse(value).map_err(|_| BAD_HASH)?;
+        if let Link::Magnet { info_hash, .. } = &link {
+            return Ok((*info_hash, Some(link)));
+        }
+        return Err(BAD_HASH);
+    }
+    Ok((hash(value)?, None))
+}
+
 /// Parse the same canonical media target in both the auth gate and handler.
 /// No percent aliases, ambiguous trailing segments or alternate index spelling.
 pub(super) fn play_target(uri: &axum::http::Uri) -> Option<(Id20, u32)> {
@@ -437,25 +465,52 @@ async fn stream(
     method: Method,
     headers: HeaderMap,
 ) -> Reply {
-    let (h, i, mode) = parse_query(q.as_deref())?;
-    let hash = h.as_string();
-    let index = i.to_string();
-    if mode == Mode::Play {
-        return Ok(playback_headers(
-            crate::serve_stream(state.engine, &hash, &index, &method, &headers).await,
-        )
-        .await);
-    }
-    if method == Method::HEAD {
+    let StreamQuery {
+        info_hash,
+        file,
+        mode,
+        magnet,
+    } = parse_query(q.as_deref())?;
+    let hash = info_hash.as_string();
+    let index = file.to_string();
+    if mode != Mode::Play && method == Method::HEAD {
         return Err(Problem::new(
             StatusCode::METHOD_NOT_ALLOWED,
             "get-required",
             "preload and stat require GET",
         ));
     }
+    // PidTor NextGen's direct client TorrServer link is
+    // `/stream?link=<magnet>&index=N&play`; it does not announce the torrent to
+    // this server first. Register that link as the native stream shortcut's
+    // temporary play does, but only for a request that carries Basic auth:
+    // the private player namespace's AuthorizedPlay grant must not start a
+    // download of its own. Reopening the same magnet URL joins the lookup or
+    // re-adds a temporary torrent later.
+    if let Some(link) = magnet
+        && state.engine.entry(&info_hash).is_none()
+        && headers.contains_key(header::AUTHORIZATION)
+    {
+        let wait = crate::play::play_wait(state.engine.config().metadata_timeout);
+        let (torrent, _) = api::resolve(
+            &state.engine,
+            link,
+            TorrentDetails::default(),
+            wait,
+            api::Keeping::Temporary,
+        )
+        .await?;
+        torrent.touch();
+    }
+    if mode == Mode::Play {
+        return Ok(playback_headers(
+            crate::serve_stream(state.engine, &hash, &index, &method, &headers).await,
+        )
+        .await);
+    }
     let pb = state
         .warmups
-        .progress(&state.engine, h, i, mode == Mode::Preload)
+        .progress(&state.engine, info_hash, file, mode == Mode::Preload)
         .await?;
     if pb.target_bytes == 0 {
         return Err(NULL_TARGET);

@@ -155,17 +155,17 @@ pub(crate) async fn namespace_guard(
     let method = req.method().clone();
 
     let mut issue = None;
-    if let Some((hash, file, mode)) = parsed {
-        let target = (hash, file);
+    if let Some(query) = parsed {
+        let target = (query.info_hash, query.file);
         if matches!(method, Method::GET | Method::HEAD)
-            && mode == Mode::Play
+            && query.mode == Mode::Play
             && !req.headers().contains_key(header::AUTHORIZATION)
             && grants.has_at(target, Instant::now())
         {
             // No other mode, route, or method can acquire the bypass marker.
             req.extensions_mut().insert(AuthorizedPlay);
         } else if method == Method::GET
-            && mode == Mode::Preload
+            && query.mode == Mode::Preload
             && req.headers().contains_key(header::AUTHORIZATION)
         {
             // require_compat must authenticate this request. A forbidden or

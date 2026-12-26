@@ -16,6 +16,11 @@ date when cutting the release.
 
 ### Added
 
+- The TorrServer-compatible `/stream` endpoint accepts a percent-encoded magnet
+  in `link` for a Basic-authenticated direct play, registering the torrent
+  temporarily before streaming the requested file. PidTor NextGen's
+  client-side TorrServer path uses this form; hash-only stream URLs remain
+  registered-torrent lookups and never add.
 - The Android app's Home has **Remove all** below the last row: it removes
   every torrent shown there at once, after asking. On a category tab or with a
   search it removes only the ones shown.

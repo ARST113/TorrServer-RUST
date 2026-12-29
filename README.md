@@ -44,7 +44,17 @@ The main branch contains the merged [native compatibility implementation (PR #1)
 </p>
 <p align="center"><sub>Seedpipe interface screenshots inherited from upstream; films and posters © Blender Foundation, CC BY.</sub></p>
 
-## Build and run
+## Install with one command (Debian / Ubuntu)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ARST113/TorrServer-RUST/main/install.sh -o install-torrserver-rust.sh && sudo bash install-torrserver-rust.sh
+```
+
+The [installer](install.sh) installs build prerequisites, builds this fork from source, creates a dedicated autostarting `torrserver-rust.service`, generates credentials and checks the local API. It prints the address, username and password on success. Re-running preserves the credentials and library; omit `sudo` when already root. Source compilation may take several minutes or longer on a small VPS.
+
+Default listener: `127.0.0.1:7373`. For remote clients configure trusted HTTPS separately. The installer does not open ports or change firewall/proxy settings. Options include `--port 8091`, `--jobs 2`, and `--dry-run` (preview only).
+
+## Manual build and run
 
 The fork currently has no separate published release binaries. Build the default branch from source with Rust 1.95 or newer and the [required platform build tools](docs/install.md#from-source):
 
@@ -62,16 +72,13 @@ For remote use, follow the [daemon configuration guide](docs/guide.md) and enabl
 
 **Note:** the Homebrew, Scoop, Docker and Android APK links in inherited installation documentation refer to original Seedpipe builds, not necessarily this fork or its compatibility API. For the native adapter, build this repository or use a verifiably fork-specific build.
 
-## Connect a TorrServer client such as Lampa
+## Connect Lampa
 
-1. Configure separate `SEEDPIPE_TORRSERVER_USER` and `SEEDPIPE_TORRSERVER_PASSWORD` in the daemon's private environment. Both must be set.
-2. Start the daemon and use its HTTPS address followed by `/torrserver`, for example `https://server.example.org:7443/torrserver`. For a client on the same machine, local loopback is supported.
-3. Enable TorrServer authorization in Lampa and enter the compatibility username and password.
-4. If the external player does not forward Basic credentials, consult [Native TorrServer compatibility](docs/torrserver.md) for the current scoped playback options and preload requirements.
+Enter the server address (ending in `/torrserver`), username and password printed by the installer in Lampa's standard TorrServer settings. Use HTTPS for remote clients. Additional daemon configuration is an administrator task, not a Lampa user setting.
 
-Never put real credentials in the repository or public URLs. Remote Basic authentication requires HTTPS; the original Seedpipe management token is separate.
+On current main, external players that do not forward HTTP Basic during playback may need [additional configuration](docs/torrserver.md). Automatic file links without a separate player key or mandatory preload are being developed in [PR #2](https://github.com/ARST113/TorrServer-RUST/pull/2), not yet merged into main. For manual installations see the [API guide](docs/torrserver.md).
 
-The original Seedpipe Lampa plugin at `/seedpipe.js` remains available as an alternative integration.
+The original Seedpipe Lampa plugin at `/seedpipe.js` remains available.
 
 ## Compatibility surface
 

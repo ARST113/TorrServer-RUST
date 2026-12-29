@@ -24,10 +24,10 @@ This is not a port of the original Go [TorrServer](https://github.com/YouROK/Tor
 - Compatibility routes for connection checks, torrent registration and listing, settings reads, viewing state, cache information, preloading, streaming with HTTP Range requests, and HTTP speed tests.
 - Lampa card metadata support and prebuffer statistics derived from the native engine, not simulated progress.
 - Separate HTTP Basic username/password for the compatibility interface; the native API and its authentication remain independent.
-- Optional scoped playback authorization for media players that cannot send Basic headers. See the [compatibility guide](docs/torrserver.md) for precise limitations and setup.
-- A simpler Basic-only connection workflow is being developed in [PR #2](https://github.com/ARST113/TorrServer-RUST/pull/2). It is not part of the current default branch.
+- Ordinary connection using the server address, username and password. No separate player key or mandatory preload.
+- Automatic temporary, single-file playback URLs for media players that do not forward Basic headers; [Lampa bridge](compat/lampa-simple-basic.js) when needed.
 
-The main branch contains the merged [native compatibility implementation (PR #1)](https://github.com/ARST113/TorrServer-RUST/pull/1). We target the standard Lampa workflow; full Go TorrServer API parity and universal device compatibility are not claimed.
+The main branch contains the merged [native compatibility implementation (PR #1)](https://github.com/ARST113/TorrServer-RUST/pull/1) and [ordinary Basic login (PR #2)](https://github.com/ARST113/TorrServer-RUST/pull/2). We target the standard Lampa workflow; full Go TorrServer API parity and universal device compatibility are not claimed.
 
 ## Engine features inherited from Seedpipe
 
@@ -76,7 +76,7 @@ For remote use, follow the [daemon configuration guide](docs/guide.md) and enabl
 
 Enter the server address (ending in `/torrserver`), username and password printed by the installer in Lampa's standard TorrServer settings. Use HTTPS for remote clients. Additional daemon configuration is an administrator task, not a Lampa user setting.
 
-On current main, external players that do not forward HTTP Basic during playback may need [additional configuration](docs/torrserver.md). Automatic file links without a separate player key or mandatory preload are being developed in [PR #2](https://github.com/ARST113/TorrServer-RUST/pull/2), not yet merged into main. For manual installations see the [API guide](docs/torrserver.md).
+Preloading is optional; no separate player key is required. If a Lampa version does not forward Basic headers to its external player, include the [bridge](compat/lampa-simple-basic.js) once in the Lampa integration. No additional user settings are required. The server automatically issues temporary single-file URLs. See the [API guide](docs/torrserver.md) for manual installation and limitations.
 
 The original Seedpipe Lampa plugin at `/seedpipe.js` remains available.
 
@@ -89,6 +89,7 @@ The original Seedpipe Lampa plugin at `/seedpipe.js` remains available.
 | `/torrents` | Add, get, list, remove and release operations |
 | `/viewed`, `/cache` | Supported viewing and cache operations |
 | `/stream` | Preload, statistics and Range-based playback |
+| `/play/<hash>/<id>` | Single-file playback with Basic or a temporary URL, no mandatory preload |
 | `/download/<size>` | HTTP throughput test, not swarm throughput |
 
 The original `/api/v1` endpoints remain available. Full documentation: [TorrServer compatibility scope](docs/torrserver.md) and [REST API](docs/http-api.md).

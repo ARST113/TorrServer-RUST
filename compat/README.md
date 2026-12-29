@@ -1,3 +1,5 @@
+> Legacy Python bridge. The preferred implementation is the native Rust API described in [docs/torrserver.md](../docs/torrserver.md). The optional [Lampa Basic media-link bridge](lampa-simple-basic.js) is client-side JavaScript, not a Python/runtime proxy or another login.
+
 # TorrServer compatibility shim
 
 `torrserver-shim.py` exposes the subset of the TorrServer API that Lampa's

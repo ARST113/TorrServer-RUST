@@ -104,3 +104,172 @@ fn p521_key_is_refused_with_the_supported_kinds() {
         "{message}"
     );
 }
+
+/// Test the ordinary TorrServer address over a real, verified TLS connection:
+/// Basic credentials are enough for the control API, and native API auth is
+/// still independent. No private player key or preload is involved.
+#[tokio::test]
+async fn tls_torrserver_ordinary_basic_control() {
+    use reqwest::{Method, StatusCode};
+    use std::sync::Arc;
+    let dir = std::env::temp_dir().join(format!("seedpipe-tls-compat-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = (dir.join("cert.pem"), dir.join("key.pem"));
+    std::fs::write(&cert, CERT).unwrap();
+    std::fs::write(&key, KEY).unwrap();
+    let tls = seedpipe_httpd::tls_acceptor(&cert, &key);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let engine = seedpipe_engine::Engine::start(seedpipe_engine::EngineConfig {
+        dht: false,
+        listen: None,
+        ..Default::default()
+    })
+    .await;
+    let native: Arc<dyn seedpipe_httpd::Authenticator> =
+        Arc::new(seedpipe_httpd::TokenAuth::new("native-tls-test"));
+    let app = seedpipe_httpd::with_torrserver(
+        seedpipe_httpd::router_with(engine.clone(), native.clone()),
+        engine.clone(),
+        native,
+        seedpipe_httpd::TorrServerAuth::new("lampa", "compat-tls-test").unwrap(),
+    );
+    let app = seedpipe_httpd::with_cors(
+        app,
+        seedpipe_httpd::CorsOrigins::new(["https://lampa.example".to_owned()]).unwrap(),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("https://{}", listener.local_addr().unwrap());
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(seedpipe_httpd::serve_tls_router(
+        app,
+        listener,
+        async {
+            let _ = stopped.await;
+        },
+        tls.unwrap(),
+    ));
+
+    let client = seedpipe_engine::http_client()
+        .tls_certs_only([reqwest::Certificate::from_pem(CERT.as_bytes()).unwrap()])
+        .no_proxy()
+        .build()
+        .unwrap();
+    let settings = format!("{origin}/torrserver/settings");
+    let request = || {
+        client
+            .post(&settings)
+            .header(
+                "Content-Type",
+                "application/x-www-form-urlencoded; charset=UTF-8",
+            )
+            .body(r#"{"action":"get"}"#)
+    };
+    let response = request().send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        response
+            .headers()
+            .get("www-authenticate")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("Basic")
+    );
+    assert_eq!(
+        request()
+            .basic_auth("lampa", Some("wrong"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let response = request()
+        .basic_auth("lampa", Some("compat-tls-test"))
+        .header("Origin", "https://lampa.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get("access-control-allow-origin")
+            .unwrap(),
+        "https://lampa.example"
+    );
+    let value: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
+    assert!(value["CacheSize"].as_u64().unwrap() > 0);
+
+    let cors = client
+        .request(Method::OPTIONS, &settings)
+        .header("Origin", "https://lampa.example")
+        .header("Access-Control-Request-Method", "POST")
+        .header(
+            "Access-Control-Request-Headers",
+            "authorization,content-type",
+        )
+        .send()
+        .await
+        .unwrap();
+    assert!(cors.status().is_success());
+    assert_eq!(
+        cors.headers().get("access-control-allow-origin").unwrap(),
+        "https://lampa.example"
+    );
+    let echo = client
+        .get(format!("{origin}/torrserver/echo"))
+        .basic_auth("lampa", Some("compat-tls-test"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(echo.status(), StatusCode::OK);
+    let native_route = format!("{origin}/api/v1/torrents");
+    assert_eq!(
+        client
+            .get(&native_route)
+            .basic_auth("lampa", Some("compat-tls-test"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        client
+            .get(&native_route)
+            .bearer_auth("native-tls-test")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        request()
+            .bearer_auth("native-tls-test")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let range = client
+        .get(format!("{origin}/torrserver/download/1"))
+        .basic_auth("lampa", Some("compat-tls-test"))
+        .header("Range", "bytes=0-4095")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(range.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        range.headers().get("content-range").unwrap(),
+        "bytes 0-4095/1048576"
+    );
+    assert_eq!(range.bytes().await.unwrap().len(), 4096);
+
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
+    engine.shutdown().await;
+}

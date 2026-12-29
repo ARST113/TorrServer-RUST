@@ -25,11 +25,17 @@ use crate::{
 struct Compat {
     engine: Engine,
     native: Arc<dyn Authenticator>,
+    compat_auth: Arc<dyn Authenticator>,
     cards: Cards,
     warmups: crate::torrserver_warming::Warmups,
 }
 
-pub(super) fn routes(engine: Engine, native: Arc<dyn Authenticator>, cards: Cards) -> Router {
+pub(super) fn routes(
+    engine: Engine,
+    native: Arc<dyn Authenticator>,
+    compat_auth: Arc<dyn Authenticator>,
+    cards: Cards,
+) -> Router {
     Router::new()
         .route("/", get(|| async { "Seedpipe TorrServer-compatible API" }))
         .route("/echo", get(|| async { "Seedpipe" }))
@@ -37,6 +43,7 @@ pub(super) fn routes(engine: Engine, native: Arc<dyn Authenticator>, cards: Card
         .route("/torrents", get(list_get).post(torrents))
         .route("/viewed", post(viewed))
         .route("/cache", post(cache))
+        .route("/play/{hash}/{id}", get(play).head(play))
         .route("/stream", get(stream).head(stream))
         .route("/stream/", get(stream).head(stream))
         .route("/stream/{*name}", get(stream).head(stream))
@@ -46,6 +53,7 @@ pub(super) fn routes(engine: Engine, native: Arc<dyn Authenticator>, cards: Card
         .with_state(Compat {
             engine,
             native,
+            compat_auth,
             cards,
             warmups: Default::default(),
         })
@@ -210,6 +218,14 @@ fn full_record(state: &Compat, entry: &Entry, with_stats: bool, card: Option<Val
                 let path = crate::entry_stream_path(entry, file);
                 detailed["playback_url"] = Value::String(format!("{path}?{query}"));
             }
+            if let Ok(Some(query)) =
+                state
+                    .compat_auth
+                    .playback_query(hash, Some(file), DEFAULT_PLAYBACK_TTL_SECS)
+            {
+                detailed["play_url"] =
+                    Value::String(format!("play/{}/{}?{query}", hash.as_string(), index + 1));
+            }
             stats.push(detailed);
         }
         listing.push(row);
@@ -301,7 +317,7 @@ async fn torrents(State(state): State<Compat>, bytes: Bytes) -> Reply {
         let ih = handle.info_hash();
         state.cards.put(ih, card, keep).await?;
         let card = state.cards.get(vec![ih]).await?.remove(&ih);
-        return Ok(Json(full_record(&state, &Entry::Active(handle), false, card)).into_response());
+        return Ok(Json(full_record(&state, &Entry::Active(handle), true, card)).into_response());
     }
     if !matches!(c.action.as_str(), "get" | "drop" | "rem") {
         return Err(BAD_BODY);
@@ -370,6 +386,51 @@ pub(super) fn parse_query(query: Option<&str>) -> Result<(Id20, u32, Mode), Prob
         op.ok_or(BAD_QUERY)?,
     ))
 }
+/// Parse the same canonical media target in both the auth gate and handler.
+/// No percent aliases, ambiguous trailing segments or alternate index spelling.
+pub(super) fn play_target(uri: &axum::http::Uri) -> Option<(Id20, u32)> {
+    let relative = uri.path().strip_prefix("/torrserver/")?;
+    let relative = if let Some(private) = relative.strip_prefix("p/") {
+        let (key, rest) = private.split_once('/')?;
+        if key.len() != 64 || !key.bytes().all(|c| matches!(c,b'0'..=b'9'|b'a'..=b'f')) {
+            return None;
+        }
+        rest
+    } else {
+        relative
+    };
+    let (h, id) = relative.strip_prefix("play/")?.split_once('/')?;
+    let hash = hash(h).ok()?;
+    if hash.as_string() != h {
+        return None;
+    }
+    let one: u32 = id.parse().ok()?;
+    if one.to_string() != id {
+        return None;
+    }
+    Some((hash, idx(one).ok()?))
+}
+
+async fn play(
+    State(state): State<Compat>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
+    method: Method,
+    headers: HeaderMap,
+) -> Reply {
+    let (hash, file) = play_target(&uri).ok_or(BAD_QUERY)?;
+    Ok(playback_headers(
+        crate::serve_stream(
+            state.engine,
+            &hash.as_string(),
+            &file.to_string(),
+            &method,
+            &headers,
+        )
+        .await,
+    )
+    .await)
+}
+
 async fn stream(
     State(state): State<Compat>,
     RawQuery(q): RawQuery,

@@ -1,0 +1,10 @@
+# Simple TorrServer Basic login
+
+User-visible settings remain the ordinary server URL, username and password. The actual upstream TorrServer enables uncredentialed play of known infohashes; this is not a confidential playback protocol, and stock Lampa intentionally constructs media URLs without Authorization even while management AJAX sends Basic. We will not expose file bytes or management on the basis of an infohash alone.
+
+- Keep native API, bearer, engine data paths and the existing mounted compatibility namespace intact. On the dedicated external TorrServer origin a reverse proxy may map its root to the compatibility namespace; no route collision with the native console.
+- Basic credentials remain in the private server environment and existing device settings. No additional key, PIN, pairing, forced preload or master password embedded in a URL, global JS, or logs.
+- Ordinary authenticated play and optional preload continue. Automatically issue an independent, expiring, exact-file media URL in the authenticated file listing, valid for GET and HEAD with real ranges. A media capability never authenticates actions, stat, cache, other files or native API.
+- Because current Lampa's player dispatch loses Basic, ship a tiny adapter using the existing Torserver.files/toPlayUrl interface. It uses the automatically returned media URL only for the selected registered origin/hash/index, without changing settings, normal TorrServer behavior, or making preload mandatory. Other clients that forward Basic need no adapter. Stock unmodified devices lacking Basic forwarding cannot be claimed compatible; verify physical target before rollout.
+- Real TLS (or actual loopback behind a trusted TLS proxy), explicit browser origins, request limits, separate native control, and honest status remain. Never silently trust arbitrary forwarded headers. Keep optional old-key mode backward compatible but no longer recommended.
+- No live deployment, Harness changes, main merge, payment, or copying of protected media as part of this branch.

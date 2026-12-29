@@ -39,6 +39,49 @@ impl Authenticator for BasicCredential {
             })
     }
 
+    fn playback_query(
+        &self,
+        hash: seedpipe_wire::Id20,
+        file: Option<seedpipe_types::FileIdx>,
+        ttl_secs: u64,
+    ) -> Result<Option<String>, &'static str> {
+        if file.is_none() {
+            return Err("compatibility playback permits one file only");
+        }
+        self.0.playback_query(hash, file, ttl_secs)
+    }
+
+    fn validate_playback(&self, req: &Parts, credential: &str) -> bool {
+        if !matches!(
+            req.method,
+            axum::http::Method::GET | axum::http::Method::HEAD
+        ) {
+            return false;
+        }
+        let uri = req
+            .extensions
+            .get::<axum::extract::OriginalUri>()
+            .map_or(&req.uri, |original| &original.0);
+        let Some((hash, file)) = crate::torrserver::play_target(uri) else {
+            return false;
+        };
+        // Require an explicit canonical file scope, never a library-wide or
+        // playlist token. The native TokenAuth validator sees only the
+        // unambiguous canonical target selected by our own path parser.
+        if credential.split('.').nth(1) != Some(file.to_string().as_str()) {
+            return false;
+        }
+        let Ok(request) = axum::http::Request::builder()
+            .method(req.method.clone())
+            .uri(format!("/stream/{}/{file}", hash.as_string()))
+            .body(())
+        else {
+            return false;
+        };
+        self.0
+            .validate_playback(&request.into_parts().0, credential)
+    }
+
     fn guess_throttle(&self) -> Option<&auth::LoginThrottle> {
         self.0.guess_throttle()
     }
@@ -160,8 +203,24 @@ pub(crate) async fn require_compat(State(gate): State<Gate>, req: Request, next:
             parts.method,
             axum::http::Method::GET | axum::http::Method::HEAD
         );
+    // Signed compatibility links are minted by Basic-authenticated file
+    // listings and authorize only this new exact GET/HEAD media path. An
+    // explicit invalid header is not rescued by a token in the URL.
+    let original_uri = parts
+        .extensions
+        .get::<axum::extract::OriginalUri>()
+        .map_or(&parts.uri, |original| &original.0);
+    let no_header = !parts.headers.contains_key(header::AUTHORIZATION)
+        && !parts.headers.contains_key("x-seedpipe-token");
+    let signed_play = no_header
+        && original_uri
+            .query()
+            .and_then(|query| query.strip_prefix("playback="))
+            .is_some_and(|credential| {
+                !credential.contains('&') && gate.basic.validate_playback(&parts, credential)
+            });
     let req = Request::from_parts(parts, body);
-    let mut res = if scoped_play {
+    let mut res = if (scoped_play && no_header) || signed_play {
         next.run(req).await
     } else {
         auth::require(State(gate.basic), req, next).await
@@ -192,7 +251,8 @@ pub fn with_torrserver(
     native: Arc<dyn Authenticator>,
     config: TorrServerAuth,
 ) -> Router {
-    let routes = crate::torrserver::routes(engine, native.clone(), config.2.clone());
+    let routes =
+        crate::torrserver::routes(engine, native.clone(), config.0.clone(), config.2.clone());
     let gate = Gate::new(config.clone(), native.as_ref());
     let compat = Router::new()
         .nest("/torrserver", routes.clone())
@@ -230,6 +290,146 @@ mod tests {
             .into_parts();
         assert!(config.0.allow(&parts));
         assert!(!TokenAuth::new("lampa:pass:word").allow(&parts));
+    }
+
+    #[tokio::test]
+    async fn basic_signed_playback_links_are_file_scoped_and_do_not_authorize_control() {
+        let config = TorrServerAuth::new("lampa", "secret").unwrap();
+        let native = TokenAuth::new("native");
+        let hash: seedpipe_wire::Id20 = "0123456789abcdef0123456789abcdef01234567".parse().unwrap();
+        let query = config
+            .0
+            .playback_query(hash, Some(seedpipe_types::FileIdx(0)), 60)
+            .unwrap()
+            .unwrap();
+        let native_query = native
+            .playback_query(hash, Some(seedpipe_types::FileIdx(0)), 60)
+            .unwrap()
+            .unwrap();
+        let expiring = config
+            .0
+            .playback_query(hash, Some(seedpipe_types::FileIdx(0)), 1)
+            .unwrap()
+            .unwrap();
+        assert!(config.0.playback_query(hash, None, 60).is_err());
+        let hash = hash.as_string();
+        let bare = format!("/torrserver/play/{hash}/1");
+        let path = format!("{bare}?{query}");
+        let wrong_hash = format!("/torrserver/play/{}/1?{query}", "a".repeat(40));
+        let native_signed = format!("{bare}?{native_query}");
+        let normalized_alias = format!("/torrserver/play/{hash}/01?{query}");
+
+        let wrong_file = format!("/torrserver/play/{hash}/2?{query}");
+        let invalid = format!("/torrserver/play/{hash}/1?{query}&playback=extra");
+        let expiring = format!("{bare}?{expiring}");
+        let control = format!("/torrserver/torrents?{query}");
+        let routes = Router::new()
+            .route("/play/{hash}/{id}", get(|| async { "media" }))
+            .route("/torrents", get(|| async { "control" }));
+        let app =
+            Router::new()
+                .nest("/torrserver", routes)
+                .route_layer(middleware::from_fn_with_state(
+                    Gate::new(config, &native),
+                    require_compat,
+                ));
+        let make = |raw: &str, method: axum::http::Method, secure, credential: Option<&str>| {
+            let mut req = Request::builder()
+                .uri(raw)
+                .method(method)
+                .extension(crate::playlist::Scheme(if secure {
+                    "https"
+                } else {
+                    "http"
+                }))
+                .extension(auth::LoopbackPeer(false));
+            if let Some(auth) = credential {
+                req = req.header(header::AUTHORIZATION, auth);
+            }
+            req.body(Body::empty()).unwrap()
+        };
+        use axum::http::Method;
+        for method in [Method::GET, Method::HEAD] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(make(&path, method, true, None))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::OK
+            );
+        }
+        assert_eq!(
+            app.clone()
+                .oneshot(make(
+                    &bare,
+                    Method::GET,
+                    true,
+                    Some("Basic bGFtcGE6c2VjcmV0")
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        for uri in [
+            &wrong_file,
+            &invalid,
+            &control,
+            &wrong_hash,
+            &native_signed,
+            &normalized_alias,
+            &bare,
+        ] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(make(uri, Method::GET, true, None))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        // A genuine signature with a short real lifetime must stop working,
+        // not just a forged token with a changed timestamp.
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        assert_eq!(
+            app.clone()
+                .oneshot(make(&expiring, Method::GET, true, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(make(
+                    &path,
+                    Method::GET,
+                    true,
+                    Some("Basic bm90OmNvcnJlY3Q=")
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(make(&path, Method::GET, false, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            crate::local_control(app)
+                .oneshot(make(&path, Method::GET, true, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
     }
 
     #[tokio::test]
